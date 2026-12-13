@@ -1,6 +1,7 @@
 package main
 
 import (
+	"archive/zip"
 	"bytes"
 	"compress/gzip"
 	"crypto/sha256"
@@ -17,11 +18,13 @@ import (
 	"time"
 )
 
-const hotfixVersion = "1.1.0"
-const hotfixRelease = "https://github.com/Dergash/arcanum-uap-hotfixes/releases/download/1.1.0/"
+const hotfixVersion = "1.2.0"
+const hotfixPackage = "uap-hotfixes-ce.zip"
+const hotfixRelease = "https://github.com/Dergash/arcanum-uap-hotfixes/releases/download/" + hotfixVersion + "/" + hotfixPackage
 
 type hotfixCatalog struct {
 	Version string                 `json:"version"`
+	Archive backupEntry            `json:"archive"`
 	Assets  map[string]backupEntry `json:"assets"`
 	Inputs  map[string][]string    `json:"inputs"`
 }
@@ -39,6 +42,9 @@ func loadHotfixCatalog() (hotfixCatalog, error) {
 	raw, err := assets.ReadFile("data/hotfix-catalog.json")
 	if err == nil {
 		err = json.Unmarshal(raw, &c)
+	}
+	if err == nil && (c.Version != hotfixVersion || c.Archive.Size <= 0 || len(c.Assets) != 2) {
+		err = fmt.Errorf("incompatible hotfix catalog")
 	}
 	return c, err
 }
@@ -207,7 +213,7 @@ func inspectHotfixBase(game, stage, lang string, c catalog) (*hotfixBase, error)
 	return b, nil
 }
 
-// These two original prototype layouts are fixed. ObjectID padding and the
+// These original prototype layouts are fixed. ObjectID padding and the
 // SizeableArray allocator IDs are process-local; all field values and bitsets
 // remain part of the fingerprint. Unknown layouts are compared byte-for-byte.
 func canonicalHotfixPrototype(raw []byte, name string) []byte {
@@ -216,7 +222,7 @@ func canonicalHotfixPrototype(raw []byte, name string) []byte {
 	switch canonical(name) {
 	case "proto/008219 - armor.pro":
 		size, ids = 534, []int{98, 204, 274, 365}
-	case "proto/010114 - food.pro":
+	case "proto/010114 - food.pro", "proto/010115 - food.pro":
 		size, ids = 464, []int{98, 151, 204, 274}
 	}
 	if len(raw) != size || size == 0 || binary.LittleEndian.Uint32(raw) != 119 ||
@@ -269,7 +275,7 @@ func checkHotfixInputs(b *hotfixBase, c hotfixCatalog) error {
 }
 func hotfixReady(b *hotfixBase, c hotfixCatalog) bool {
 	marker, err := os.ReadFile(filepath.Join(b.destination, "ready"))
-	if err != nil || string(marker) != hotfixMarker(b.language) {
+	if err != nil || string(marker) != c.Version+"-"+b.language+"-1\n" {
 		return false
 	}
 	for name, want := range c.Assets {
@@ -282,10 +288,17 @@ func hotfixReady(b *hotfixBase, c hotfixCatalog) bool {
 		return false
 	}
 	var manifest struct {
-		Files map[string]backupEntry `json:"files"`
+		Version, Language, Base string
+		Files                   map[string]backupEntry `json:"files"`
 	}
-	if json.Unmarshal(raw, &manifest) != nil {
+	if json.Unmarshal(raw, &manifest) != nil || manifest.Version != c.Version ||
+		manifest.Language != b.language || manifest.Base != "UAP 2.0.2" {
 		return false
+	}
+	for name, want := range c.Assets {
+		if manifest.Files[name] != want {
+			return false
+		}
 	}
 	if b.language == "fr" {
 		want, ok := manifest.Files["french-module.dat"]
@@ -294,6 +307,40 @@ func hotfixReady(b *hotfixBase, c hotfixCatalog) bool {
 		}
 	}
 	return true
+}
+
+// Only migrate a complete, unmodified overlay created by Renaissance. The
+// French archive is generated locally and checked against its own manifest.
+func previousHotfix(b *hotfixBase) bool {
+	old := hotfixCatalog{Version: "1.1.0", Assets: map[string]backupEntry{
+		"Arcanum8.dat":   {558, "6d39c02f5f529b8606d62afe8e660f8d5d8e218d02b2a8e94b29bf312cbfd3fa"},
+		"Arcanum.PATCH8": {943032, "9afba7a0ed43666e099263ee32538223f834eb1c5f8b0377c7a15aab2467f61c"},
+	}}
+	info, err := os.Lstat(b.destination)
+	if err != nil || !info.IsDir() {
+		return false
+	}
+	entries, err := os.ReadDir(b.destination)
+	count := 4
+	if b.language == "fr" {
+		count++
+	}
+	if err != nil || len(entries) != count {
+		return false
+	}
+	for _, entry := range entries {
+		if !entry.Type().IsRegular() {
+			return false
+		}
+	}
+	return hotfixReady(b, old)
+}
+
+func checkDestination(b *hotfixBase) error {
+	if _, err := os.Lstat(b.destination); os.IsNotExist(err) || (err == nil && previousHotfix(b)) {
+		return nil
+	}
+	return fmt.Errorf("unrecognized existing hotfix; leaving it unchanged: %s", b.destination)
 }
 func fetchHotfix(path, url string, want backupEntry) error {
 	client := &http.Client{Timeout: 2 * time.Minute, CheckRedirect: func(req *http.Request, via []*http.Request) error {
@@ -324,7 +371,76 @@ func fetchHotfix(path, url string, want backupEntry) error {
 	if err != nil {
 		return err
 	}
-	return verify(path, want)
+	return nil // extractHotfix verifies the ZIP before reading any entries.
+}
+
+func extractHotfix(path, output string, c hotfixCatalog) error {
+	if err := verify(path, c.Archive); err != nil {
+		return err
+	}
+	z, err := zip.OpenReader(path)
+	if err != nil {
+		return err
+	}
+	defer z.Close()
+	if len(z.File) != len(c.Assets) {
+		return fmt.Errorf("unexpected CE hotfix contents")
+	}
+	seen := map[string]bool{}
+	for _, entry := range z.File {
+		name := entry.Name
+		switch name {
+		case "Arcanum8.dat":
+		case "modules/Arcanum/Arcanum.PATCH8":
+			name = "Arcanum.PATCH8"
+		default:
+			return fmt.Errorf("unexpected CE hotfix file: %s", name)
+		}
+		want, known := c.Assets[name]
+		if !known || seen[name] || !entry.Mode().IsRegular() || entry.UncompressedSize64 != uint64(want.Size) {
+			return fmt.Errorf("unexpected CE hotfix entry: %s", name)
+		}
+		seen[name] = true
+		in, err := entry.Open()
+		if err != nil {
+			return err
+		}
+		raw, err := io.ReadAll(io.LimitReader(in, want.Size+1))
+		in.Close()
+		if err != nil {
+			return err
+		}
+		sum := sha256.Sum256(raw)
+		if int64(len(raw)) != want.Size || hex.EncodeToString(sum[:]) != want.SHA256 {
+			return fmt.Errorf("invalid hotfix checksum: %s", name)
+		}
+		if err = os.WriteFile(filepath.Join(output, name), raw, 0600); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func prepareHotfixFiles(output, downloads string, c hotfixCatalog) error {
+	path := filepath.Join(output, hotfixPackage)
+	if downloads != "" {
+		path = filepath.Join(downloads, hotfixPackage)
+		// Also support previously extracted, individually pinned offline files.
+		if _, err := os.Stat(path); os.IsNotExist(err) {
+			for name, want := range c.Assets {
+				if err := copyVerified(filepath.Join(downloads, name), filepath.Join(output, name), want); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	} else {
+		defer os.Remove(path)
+		if err := fetchHotfix(path, hotfixRelease, c.Archive); err != nil {
+			return err
+		}
+	}
+	return extractHotfix(path, output, c)
 }
 func buildHotfix(game string, b *hotfixBase, output, downloads string, c hotfixCatalog) error {
 	if err := checkHotfixInputs(b, c); err != nil {
@@ -334,18 +450,8 @@ func buildHotfix(game string, b *hotfixBase, output, downloads string, c hotfixC
 		return err
 	}
 	progress("hotfix", 0)
-	for _, name := range []string{"Arcanum8.dat", "Arcanum.PATCH8"} {
-		target := filepath.Join(output, name)
-		want := c.Assets[name]
-		var err error
-		if downloads != "" {
-			err = copyVerified(filepath.Join(downloads, name), target, want)
-		} else {
-			err = fetchHotfix(target, hotfixRelease+name, want)
-		}
-		if err != nil {
-			return err
-		}
+	if err := prepareHotfixFiles(output, downloads, c); err != nil {
+		return err
 	}
 	if b.language == "fr" {
 		progress("translate", 0)
@@ -447,8 +553,8 @@ func installHotfix(game, downloads string, c catalog) error {
 	if hotfixReady(b, h) {
 		return nil
 	}
-	if _, err = os.Stat(b.destination); !os.IsNotExist(err) {
-		return fmt.Errorf("existing hotfix directory is not recognized; keep it for inspection: %s", b.destination)
+	if err = checkDestination(b); err != nil {
+		return err
 	}
 	if err = os.MkdirAll(filepath.Dir(b.destination), 0700); err != nil {
 		return err
@@ -474,12 +580,39 @@ func installHotfix(game, downloads string, c catalog) error {
 	if err = finishHotfix(stage, b.language, backup); err != nil {
 		return err
 	}
-	if err = os.Rename(stage, b.destination); err != nil {
+	if !hotfixReady(&hotfixBase{destination: stage, language: b.language}, h) {
+		return fmt.Errorf("incomplete hotfix staging directory")
+	}
+	if err = activateHotfix(b, stage, filepath.Join(filepath.Dir(backup), "hotfix-1.1.0")); err != nil {
 		return err
 	}
 	progress("ready", 100)
 	return nil
 }
+
+func activateHotfix(b *hotfixBase, stage, previous string) error {
+	if err := checkDestination(b); err != nil {
+		return err
+	}
+	if _, err := os.Lstat(b.destination); os.IsNotExist(err) {
+		return os.Rename(stage, b.destination)
+	}
+	return replaceHotfix(b.destination, stage, previous)
+}
+
+func replaceHotfix(destination, stage, previous string) error {
+	if err := os.Rename(destination, previous); err != nil {
+		return err
+	}
+	if err := os.Rename(stage, destination); err != nil {
+		if restore := os.Rename(previous, destination); restore != nil {
+			return fmt.Errorf("activation failed: %v; restore from %s: %w", err, previous, restore)
+		}
+		return err
+	}
+	return nil
+}
+
 func probeHotfix(game string, c catalog) int {
 	b, err := inspectHotfixBase(game, "", "", c)
 	if err != nil {
@@ -493,8 +626,8 @@ func probeHotfix(game string, c catalog) int {
 	if hotfixReady(b, h) {
 		return 0
 	}
-	if _, err = os.Stat(b.destination); !os.IsNotExist(err) {
-		fmt.Println("Unrecognized existing hotfix; leaving it unchanged")
+	if err = checkDestination(b); err != nil {
+		fmt.Println(err)
 		return 0
 	}
 	choice, err := os.ReadFile(filepath.Join(hotfixWork(game, b.language), "choice"))

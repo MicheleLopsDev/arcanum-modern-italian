@@ -17,7 +17,7 @@ The News tab shows the five latest stable releases, grouped by version. The note
 ## UAP and Hotfix preparation
 
 Before starting the game, the launcher checks for an optional UAP 2.0.2 Base +
-Race Mod installation or UAP Hotfixes 1.1.0. Offers require an explicit choice;
+Race Mod installation or UAP Hotfixes 1.2.0. Offers require an explicit choice;
 automatic game startup pauses while an offer is shown. Skipping a Renaissance
 update does not skip this check. Closing an unanswered offer does not remember
 a refusal. A failed preparation leaves manual game startup available.

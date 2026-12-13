@@ -210,8 +210,9 @@ class WorldEdTests(unittest.TestCase):
             dat(active/'hotfix'/name, ('hotfix-'+name).encode())
         (active/'hotfix/ready').write_bytes(b'wrong-version\n')
         self.assertEqual(subprocess.check_output(command), b'french-module.dat')
-        (active/'hotfix/ready').write_bytes(b'1.1.0-fr-1\n')
-        self.assertEqual(subprocess.check_output(command), b'hotfix-french-module.dat')
+        for marker in (b'1.1.0-fr-1\n', b'1.2.0-fr-1\n'):
+            (active/'hotfix/ready').write_bytes(marker)
+            self.assertEqual(subprocess.check_output(command), b'hotfix-french-module.dat')
         loose = game/'modules/Arcanum/mes/x.mes';loose.parent.mkdir(parents=True);loose.write_bytes(b'project')
         self.assertEqual(subprocess.check_output(command), b'project')
 

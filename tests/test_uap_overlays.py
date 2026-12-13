@@ -51,6 +51,9 @@ int main(void){
   added=removed=0;assert(modern_uap_load());assert(added==(french?9:8));assert(strstr(paths[added-1],"hotfix/Arcanum8.dat"));
   added=removed=0;assert(modern_uap_module_load("Arcanum"));assert(added==(french?5:3));assert(strstr(paths[added-(french?2:1)],"hotfix/Arcanum.PATCH8"));
   modern_uap_module_unload();assert(removed==added);for(int i=0;i<added;i++)assert(!strcmp(removed_paths[i],paths[added-1-i]));
+  FILE* current=fopen(hotfix_path,"wb");assert(current);fputs(french?"1.2.0-fr-1\n":"1.2.0-en-1\n",current);fclose(current);
+  added=removed=0;assert(modern_uap_load());assert(added==(french?9:8));
+  added=removed=0;assert(modern_uap_module_load("Arcanum"));assert(added==(french?5:3));modern_uap_module_unload();assert(removed==added);
   added=removed=0;assert(modern_uap_module_load("Vormantown"));assert(added==1);modern_uap_module_unload();
   snprintf(hotfix_path,sizeof(hotfix_path),"%s/Arcanum8.dat",hotfix_dir);unlink(hotfix_path);
   added=removed=0;assert(modern_uap_load());assert(added==(french?8:7));

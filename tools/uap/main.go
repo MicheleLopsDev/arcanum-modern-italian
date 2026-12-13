@@ -342,7 +342,7 @@ func run() int {
 	game := flag.String("game", ".", "Installed game directory")
 	mode := flag.String("mode", "probe", "probe, install, decline, install-hotfix, decline-hotfix, localize")
 	language := flag.String("language", "auto", "auto, fr or en")
-	hotfixDownloads := flag.String("hotfix-downloads", "", "Directory with the two verified hotfix release archives (offline installation)")
+	hotfixDownloads := flag.String("hotfix-downloads", "", "Directory with the CE hotfix ZIP or both extracted archives (offline installation)")
 	installer := flag.String("installer", "", "Optional local UAP installer")
 	extracted := flag.String("extracted", "", "Extracted UAP directory for localization checks")
 	output := flag.String("output", "", "Localization check output directory")

@@ -45,8 +45,10 @@ static const char* hotfix_root(void)
         if (!file) continue;
         size_t size = fread(marker, 1, sizeof(marker) - 1, file);
         fclose(file);
-        const char* expected = i % 2 ? "1.1.0-en-1\n" : "1.1.0-fr-1\n";
-        if (size != strlen(expected) || strcmp(marker, expected)) continue;
+        // Keep the installed version active if the player declines the upgrade.
+        const char* current = i % 2 ? "1.2.0-en-1\n" : "1.2.0-fr-1\n";
+        const char* previous = i % 2 ? "1.1.0-en-1\n" : "1.1.0-fr-1\n";
+        if (size != strlen(current) || (strcmp(marker, current) && strcmp(marker, previous))) continue;
         const char* files[] = {"Arcanum8.dat", "Arcanum.PATCH8", "french-module.dat"};
         bool complete = true;
         for (int j = 0; j < (i % 2 ? 2 : 3); j++) {

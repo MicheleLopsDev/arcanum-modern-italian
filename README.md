@@ -134,11 +134,11 @@ folder. **Play now** remains available.
 ### Unofficial Arcanum Patch (UAP)
 
 - **French:** recognized original installations receive an optional launcher
-  prompt to install **UAP 2.0.2 Base + Race Mod with hotfixes 1.1.0**. It downloads the patch,
+  prompt to install **UAP 2.0.2 Base + Race Mod with hotfixes 1.2.0**. It downloads the patch,
   prepares French text and backs up saves before activation. Existing campaigns
   may be incompatible. See [installation and restoration](docs/uap-fr.md).
 - **English:** eligible original installations receive the same optional offer
-  for **UAP 2.0.2 Base + Race Mod with hotfixes 1.1.0**, using the original English text. An existing
+  for **UAP 2.0.2 Base + Race Mod with hotfixes 1.2.0**, using the original English text. An existing
   UAP installation is detected and kept. Manual installation remains available
   for additional components. See [installation and restoration](docs/uap.md).
 - Recognized existing UAP 2.0.2 installations receive a separate optional offer

@@ -81,7 +81,7 @@ with tempfile.TemporaryDirectory(prefix='uap-installer-', dir=ROOT/'build') as d
     for name, expected in catalog['original'].items():
         assert hashlib.sha256((game/name).read_bytes()).hexdigest() == originals[name]
     assert (overlay/'ready').read_text() == f'2.0.2-{language}-1\n'
-    assert (overlay/'hotfix/ready').read_text() == f'1.1.0-{language}-1\n'
+    assert (overlay/'hotfix/ready').read_text() == f'1.2.0-{language}-1\n'
     assert (overlay/'hotfix/french-module.dat').exists() == (language == 'fr')
     assert (overlay/'french-global.dat').exists() == (language == 'fr')
     assert (overlay/'french-module.dat').exists() == (language == 'fr')

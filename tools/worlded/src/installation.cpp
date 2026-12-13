@@ -82,7 +82,8 @@ Installation::Installation(const fs::path& game, const std::string& module) {
         bool fr=std::string(lang)=="fr";
         if(!manual && (active.empty() || french!=fr)) continue;
         auto candidate=manual ? game/"modern-ui"/"uap-hotfix"/lang/"active" : active/"hotfix";
-        if(marker(candidate/"ready",std::string("1.1.0-")+lang+"-1\n")
+        if((marker(candidate/"ready",std::string("1.2.0-")+lang+"-1\n")
+            || marker(candidate/"ready",std::string("1.1.0-")+lang+"-1\n"))
             && fs::is_regular_file(child(candidate,"Arcanum8.dat"))
             && fs::is_regular_file(child(candidate,"Arcanum.PATCH8"))
             && (!fr || fs::is_regular_file(child(candidate,"french-module.dat")))) {hotfix=candidate;hotfixFrench=fr;break;}
