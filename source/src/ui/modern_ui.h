@@ -143,6 +143,7 @@ typedef struct ModernOption {
 } ModernOption;
 bool modern_cyclic_state(int id,ModernOption* option);
 void modern_cyclic_adjust(int id,int direction);
+bool modern_options_in_play(void);
 bool modern_options_state(int index,ModernOption* option);
 void modern_options_adjust(int index,int direction);
 bool modern_options_select(int tab);

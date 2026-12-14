@@ -127,7 +127,7 @@ applied by Renaissance on Windows, macOS and Linux:
 
 | Option | Effect |
 | --- | --- |
-| LevelCap100 | Detected for compatibility; Renaissance continues progression beyond both level 50 and level 100 regardless of this option. |
+| LevelCap100 | Detected for compatibility. Choose 50, 100 or Uncapped under **Options → Game → Level cap**. |
 | MasterEducator | Allows the hero to teach followers up to the hero's own training rank, without requiring the Educator background. |
 | NoCombatMusic | Keeps the area's music during combat. |
 | NoXPPerHit | Uses kill rewards only when calculating combat XP. Renaissance pays the accumulated reward equally to the hero and living companions at the end of combat. |
@@ -136,8 +136,8 @@ Restart Renaissance after applying an option. Keep `Arcanum.exe` in the game
 folder: the presence of an EnginePatcher script alone does not enable its option.
 Without a recognized patched executable, MasterEducator and NoCombatMusic stay
 disabled. Combat XP includes native damage and kill rewards; its payment is
-deferred until combat ends. Level progression continues using the installed XP
-curve and extends its increasing costs up to the native XP storage limit.
+deferred until combat ends. Progression uses the installed XP curve. With **Uncapped**
+selected, increasing level costs extend up to the native XP storage limit.
 
 Renaissance supplies its own interface and combat controls. UAP changes embedded
 only in the original executable are not automatically inherited; the table above

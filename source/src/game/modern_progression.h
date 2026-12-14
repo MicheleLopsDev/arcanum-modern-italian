@@ -4,6 +4,16 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+typedef struct ProgressionRules {
+    int cap; /* Zero uses the complete installed XP curve. */
+    int rate;
+} ProgressionRules;
+
+ProgressionRules modern_progression_rules(bool defaults);
+void modern_progression_set_rules(ProgressionRules rules, bool defaults);
+int modern_progression_limit(void);
+int modern_progression_gain(int amount);
+int modern_progression_total(int64_t member, int xp, int gain);
 void modern_progression_reset(void);
 void modern_progression_tick(void);
 bool modern_progression_save(void);

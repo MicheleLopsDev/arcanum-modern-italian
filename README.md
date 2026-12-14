@@ -31,8 +31,8 @@ Download the [installer](https://github.com/adraenor/arcanum-modern/releases/lat
 - Improved ground traps avoidance for player and companions.
 - Select automatic level-up schemes for your character and companions.
   Choose None for a companion to assign their available points yourself.
-- Equal combat XP for the hero and living companions at the end of each fight;
-  progression beyond level 50.
+- Equal combat XP for the hero and living companions at the end of each fight,
+  with adjustable XP gain and an optional level cap.
 - Three rotating autosaves before and after combat and before eligible area
   transitions
 - Journal search, quest filters, favorites, quest tracking, and personal map notes.
@@ -247,12 +247,22 @@ Paths are relative to the game folder.
 
 In **Options → Graphics**, set **Camera** to **Follow Camera** to keep your character centered as you move with the keyboard. Select **Free** to pan manually. During turn-based combat, the tactical camera follows the active turn.
 
-In **Options → Graphics**, **Text size** adjusts interface text from 75% to
-150%, including the HUD, dialogues, descriptions, journal and button labels.
-The journal's **A− / A+** controls use the same setting. The choice is saved
-automatically. Long labels wrap or show their full text on hover, and reading
-panels adjust their line spacing and pagination. F9's original interface keeps
-its native fonts.
+In **Options → Graphics**, **Text size** adjusts the HUD, dialogues, descriptions
+and journal. **Button text** scales button labels independently. Both settings
+range from 75% to 150% and default to 100%. The journal’s **A− / A+** controls
+change only the reading size. Long labels wrap or show their full text on hover.
+F9’s original interface keeps its native fonts.
+
+In **Options → Game**, choose the progression rules for single-player games.
+Changes from the main menu set defaults for new games. Changes during play
+are stored with your next save. Older saves start uncapped at 100% XP gain.
+
+- **Level cap** defaults to **50**. Choose **100** or **Uncapped** to keep
+  leveling. Characters at or above the cap keep their levels and points but
+  earn no further XP until the cap is raised above their level.
+- **XP gain** can be **25%, 50%, 75% or 100%** (default). The game applies
+  the rate to combat and quest rewards after difficulty and background
+  modifiers. Fractional points carry over to the next reward.
 
 | Path | Contents |
 | --- | --- |

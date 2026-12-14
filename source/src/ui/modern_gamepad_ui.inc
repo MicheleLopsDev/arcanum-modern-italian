@@ -140,6 +140,9 @@ static int pad_value_pair(int action)
             if(action==410 || action==411)return 410;
             if(action==412 || action==413)return 412;
             if(action==426 || action==427)return 426;
+            if(action==474 || action==475)return 474;
+        } else if(options_tab==0 && action>=476 && action<=479) {
+            return action<=477?476:478;
         } else if(options_tab<3 && action>=430 && action<446)return 430+(action-430)/2*2;
         else if(options_tab==3 && key_gamepad) {
             if(action==465 || action==466)return 465;
@@ -623,7 +626,7 @@ static void pad_glyph(SDL_FRect r,SDL_GamepadButton button)
 static void pad_wheel_label(const char* label,SDL_FRect rect)
 {
     ButtonTextLayout layout=button_text_layout(BUTTON_FONT,label,rect.w,rect.h);
-    float gap=6*text_scale/100.0f;
+    float gap=6*button_scale/100.0f;
     float height=layout.ink[0].h+(layout.count==2?gap+layout.ink[1].h:0);
     float y=rect.y+(rect.h-height)/2;
     for(int i=0;i<layout.count;i++) {

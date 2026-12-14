@@ -387,8 +387,8 @@ int level_experience_points_to_next_level(int64_t obj)
     level = stat_level_get(obj, STAT_LEVEL);
 
     // Clamp at maximum.
-    if (level >= LEVEL_MAX) {
-        return 999999;
+    if (level >= modern_progression_limit()) {
+        return 0;
     }
 
     int xp = stat_level_get(obj, STAT_EXPERIENCE_POINTS);
@@ -417,7 +417,7 @@ int level_progress_towards_next_level(int64_t obj)
     level = stat_level_get(obj, STAT_LEVEL);
 
     // Clamp at maximum.
-    if (level >= LEVEL_MAX) {
+    if (level >= modern_progression_limit()) {
         return 0;
     }
 
@@ -490,7 +490,7 @@ void level_recalc(int64_t pc_obj)
 
     // Get current and maximum levels.
     cur_level = stat_base_get(pc_obj, STAT_LEVEL);
-    max_level = stat_level_max(pc_obj, STAT_LEVEL);
+    max_level = modern_progression_limit();
     if (cur_level >= max_level) {
         return;
     }
@@ -590,7 +590,7 @@ void update_follower_level(int64_t follower_obj, int old_pc_level, int new_pc_le
 
     // Get current and maximum levels.
     curr_level = stat_base_get(follower_obj, STAT_LEVEL);
-    max_level = stat_level_max(follower_obj, STAT_LEVEL);
+    max_level = modern_progression_limit();
     if (curr_level >= max_level) {
         return;
     }

@@ -1859,7 +1859,7 @@ int critter_adjust_xp_gain(int64_t obj, int amount)
     case GAME_DIFFICULTY_HARD: adjusted -= adjusted / 2; break;
     }
     adjusted = SDL_min((int64_t)2000000000, SDL_max((int64_t)-2000000000, adjusted));
-    return effect_adjust_xp_gain(obj, (int)adjusted);
+    return modern_progression_gain(effect_adjust_xp_gain(obj, (int)adjusted));
 }
 
 void critter_give_xp(int64_t obj, int xp_gain)
@@ -1877,8 +1877,7 @@ void critter_give_xp(int64_t obj, int xp_gain)
     // Single-player game - just give all reward to the local PC.
     if (!critter_is_dead(obj)) {
         xp = stat_base_get(obj, STAT_EXPERIENCE_POINTS);
-        int64_t total = (int64_t)xp + critter_adjust_xp_gain(obj, xp_gain);
-        xp = (int)SDL_min((int64_t)2000000000, SDL_max((int64_t)0, total));
+        xp = modern_progression_total(obj, xp, critter_adjust_xp_gain(obj, xp_gain));
         stat_base_set(obj, STAT_EXPERIENCE_POINTS, xp);
 
         if (player_is_local_pc_obj(obj)) {
