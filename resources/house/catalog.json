@@ -6,7 +6,8 @@
     "description_id": 61002,
     "location": {
       "en": "in the office just inside Tarant Town Hall",
-      "fr": "dans le bureau à l'entrée de l'hôtel de ville de Tarante"
+      "fr": "dans le bureau à l'entrée de l'hôtel de ville de Tarante",
+      "es": "en el despacho junto a la entrada del ayuntamiento de Tarant"
     },
     "position": {
       "x": 61991,
@@ -43,6 +44,13 @@
           "description": "Une maison de bon standing, meublée, dans la campagne entre Tristes Collines et Tarante, à l'écart du trajet principal. Elle offre un intérieur confortable et des espaces de rangement.",
           "disclosure": "Le loup apprivoisé de l'ancien propriétaire vit encore sur place. Il est inoffensif et restera dans la maison.",
           "key": "Clé de la Maison des bois"
+        },
+        "es": {
+          "name": "Casa del Bosque",
+          "standing": "De categoría",
+          "description": "Casa de campo amueblada y bien equipada entre Colinas Brumosas y Tarant, lejos del camino principal. Dispone de cómodas habitaciones y espacio de almacenamiento.",
+          "disclosure": "El lobo domesticado del dueño anterior aún vive allí. Es inofensivo y se quedará en la casa.",
+          "key": "Llave de la Casa del Bosque"
         }
       },
       "discovery_global": 1988

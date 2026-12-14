@@ -1,0 +1,14 @@
+{
+  "quests": {
+    "1980": "Lobos en la costa oriental. El guardia te pide que protejas el campamento. Tras el entrenamiento, dirígete al este de la isla y derrota a los tres lobos.",
+    "1981": "Provisiones del campamento. Se han contado las cajas y guardado las provisiones en la casa. Tarea completada.",
+    "1982": "La carta empapada. La marea se llevó una carta abandonada en la orilla. Ya es demasiado tarde para recuperarla.",
+    "1983": "Una luz en el mar. Dicen que un pescador vio una luz cerca de los arrecifes. Has oído hablar del asunto, pero no te has comprometido a investigarlo."
+  },
+  "rumors": {
+    "2980": "Opciones — Cámara. En Gráficos, elige Seguir al personaje para dirigirlo con las teclas de movimiento o Libre para desplazar la cámara. Usa la rueda del ratón para ajustar el zoom.",
+    "2981": "Opciones — Pantalla y legibilidad. En Gráficos, elige el modo de ventana o pantalla completa y una resolución. Puedes ajustar el tamaño del texto de los botones y restablecerlo. Mapas HD genera mapas detallados.",
+    "2982": "Opciones — Compañeros. En Reglas del juego, Compañeros ilimitados elimina el límite del grupo por Carisma. Recogida automática permite a los compañeros recoger objetos del suelo. Ambas opciones se aplican en partidas de un jugador.",
+    "2983": "Opciones — Controles. Puedes cambiar las teclas para adaptarlas a tu teclado. Las indicaciones de la interfaz y del tutorial muestran tus asignaciones."
+  }
+}

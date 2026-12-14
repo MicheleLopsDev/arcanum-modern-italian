@@ -235,8 +235,14 @@ static void capture_reviews(void);
 static void verify_text_layout(void);
 static bool capturing, captured;
 
+#include "game/modern_uap.h"
+#include "modern_spanish.inc"
+
 const char* modern_ui_translate(const char* fr,const char* en)
-{return strcmp(modern_intgame_text(0),"Niveau")==0?fr:en;}
+{
+    if (modern_uap_spanish()) return spanish_label(en);
+    return strcmp(modern_intgame_text(0),"Niveau")==0?fr:en;
+}
 
 #include "modern_encoding.h"
 

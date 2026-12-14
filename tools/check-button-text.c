@@ -339,6 +339,23 @@ int main(int argc,char** argv)
     puts("Initialize native interface");gamelib_splash_clear();assert(modern_ui_init());
     printf("Test process %ld, SDL window %u, isolated directory %s\n",(long)getpid(),SDL_GetWindowID(window),argv[1]);
 
+    if(SDL_getenv("ARCANUM_CHECK_SPANISH")){
+        assert(modern_uap_spanish());
+        assert(!strcmp(tr("Niveau maximum","Level cap"),"Nivel máximo"));
+        assert(!strcmp(modern_tutorial_dialog_path("dlg\\48874_guide.dlg"),"tutorial\\es\\48874_guide.dlg"));
+        assert(strstr(modern_tutorial_quest_text(1980),"Lobos"));
+        mes_file_handle_t books;
+        assert(mes_load("mes\\gamebook.mes",&books));
+        MesFileEntry entry;
+        int long_entries=0;
+        assert(mes_find_first(books,&entry));
+        do {
+            if(strlen(entry.str)>=2000)long_entries++;
+        } while(mes_find_next(books,&entry));
+        assert(long_entries==13);
+        assert(mes_unload(books));
+        puts("PASS: Spanish UI, guide, journal and 13 full-length book entries");
+    }
     capture_dir=argv[2];
     if(argc==4 && !strcmp(argv[3],"--party-fixture"))create_party_fixture();
     else assert(gamelib_load(argc==4?argv[3]:"Slot0002"));

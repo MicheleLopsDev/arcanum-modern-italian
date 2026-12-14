@@ -30,7 +30,7 @@ static const char* tactical_text(int id)
 {
     static const char* en[]={"End turn","AP","Round","Enemy turn","Move","Attack","No path / blocked","Out of range","Fatigue","Action in progress","Combat log","After approach","Maintained spells"};
     static const char* fr[]={"Fin du tour","PA","Tour","Tour adverse","Déplacement","Attaque","Chemin bloqué","Hors de portée","Fatigue","Action en cours","Journal de combat","Après approche","Sorts maintenus"};
-    return strcmp(modern_intgame_text(0),"Niveau")==0?fr[id]:en[id];
+    return tr(fr[id],en[id]);
 }
 
 static void tactical_log_append_line(const char* text)

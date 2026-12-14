@@ -16,8 +16,17 @@ import (
 )
 
 func systemLanguage() string {
-	if strings.HasPrefix(strings.ToLower(os.Getenv("LANG")), "fr") {
-		return "fr"
+	if runtime.GOOS == "darwin" {
+		if out, err := exec.Command("/usr/bin/defaults", "read", "-g", "AppleLanguages").Output(); err == nil {
+			if langs := strings.FieldsFunc(string(out), func(r rune) bool { return strings.ContainsRune("()\n\t \",", r) }); len(langs) > 0 {
+				return uiLanguage(langs[0])
+			}
+		}
+	}
+	for _, key := range []string{"LC_ALL", "LC_MESSAGES", "LANGUAGE", "LANG"} {
+		if value := os.Getenv(key); value != "" {
+			return uiLanguage(value)
+		}
 	}
 	return "en"
 }

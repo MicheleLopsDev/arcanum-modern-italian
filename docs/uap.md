@@ -6,9 +6,9 @@ Arcanum Renaissance can use an English installation with
 [Unofficial Arcanum Patch 2.0.2](https://terra-arcanum.com/drog/uap.html).
 The UAP is optional; an unmodified Arcanum 1.0.7.4 installation also works.
 
-The launcher detects the game language from its installed files. Changing the
-launcher interface between English and French does not change the UAP or
-Hotfix language. Existing installations and remembered refusals are preserved.
+The launcher detects the game edition from its installed files. English game
+files also support an optional [Spanish translation](uap-es.md). Select ES
+to see that offer. Changing the launcher language leaves installed data intact.
 Close the launcher while an offer is displayed to leave the choice undecided.
 Once installation starts, wait for preparation to finish before closing it.
 

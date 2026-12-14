@@ -108,7 +108,7 @@ def build(target, destination, cache):
     shutil.copyfile(compiler/'go/LICENSE', destination/'ArcanumModern/licenses/Go.txt')
     docs = destination/'ArcanumModern/docs'
     docs.mkdir(parents=True, exist_ok=True)
-    for name in ('uap.md', 'uap-fr.md'):
+    for name in ('uap.md', 'uap-fr.md', 'uap-es.md', 'README.fr.md', 'README.es.md', 'README.ru.md', 'README.uk.md'):
         shutil.copyfile(ROOT/'docs'/name, docs/name)
     if target == 'macos':
         for name in ('uap-helper', '7zz'):

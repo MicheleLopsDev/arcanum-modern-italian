@@ -16,10 +16,10 @@ static SDL_Texture *background, *font;
 static stbtt_bakedchar glyphs[224];
 static char *state, *status_text, *version_text, *heading, *play_text, *auto_text, *notes;
 static int percent, automatic, playable, closable = 1, offer, scroll_line, focus_item;
-static int feedback_tab, community_available, community_busy, french;
+static int feedback_tab, community_available, community_busy, language;
 static char feedback_text[8001];
 static SDL_FRect news_tab={82,303,130,30}, feedback_tab_button={222,303,140,30}, feedback_field={82,343,736,102}, send_button={608,489,210,26}, privacy_button={82,489,150,26}, github_button={244,489,350,26};
-static SDL_FRect play_button = {562,525,256,42}, auto_button = {82,530,430,32}, language_button = {735,33,82,28}, install_button = {82,525,210,42};
+static SDL_FRect play_button = {562,525,256,42}, auto_button = {82,530,430,32}, language_button = {705,33,112,28}, install_button = {82,525,210,42};
 
 static unsigned codepoint(const char** p)
 {
@@ -62,7 +62,7 @@ static void read_state(const char* path)
     SDL_free(state);state=data;SDL_free(parsed);parsed=SDL_strdup(data);if(!parsed)return;
     char* fields[7];char* cursor=parsed;
     for(int i=0;i<6;i++){fields[i]=cursor;char* newline=strchr(cursor,'\n');if(!newline)return;*newline=0;cursor=newline+1;}fields[6]=cursor;
-    char a[8],p[8],c[8];int old_offer=offer;offer=0;if(sscanf(fields[0],"%d %7s %7s %7s %d %d %d %d %d",&percent,a,p,c,&offer,&feedback_tab,&community_available,&community_busy,&french)<4)return;
+    char a[8],p[8],c[8];int old_offer=offer;offer=0;if(sscanf(fields[0],"%d %7s %7s %7s %d %d %d %d %d",&percent,a,p,c,&offer,&feedback_tab,&community_available,&community_busy,&language)<4)return;
     if(old_offer!=offer){scroll_line=0;focus_item=0;}
     automatic=strcmp(a,"true")==0;playable=strcmp(p,"true")==0;closable=strcmp(c,"true")==0;
     status_text=fields[1];version_text=fields[2];heading=fields[3];play_text=fields[4];auto_text=fields[5];notes=fields[6];
@@ -89,19 +89,19 @@ static void draw(void)
     SDL_Color gold={241,206,159,255},muted={158,153,131,255};
     if(status_text)text(status_text,450-width(status_text)/2,242,gold);
     fill((SDL_FRect){80,282,740,5},(SDL_Color){60,48,38,255});if(percent>0)fill((SDL_FRect){80,282,740*(percent>100?100:percent)/100.0f,5},(SDL_Color){193,153,97,255});
-    button(news_tab,french?"Actualités":"News",focus_item==3,1);button(feedback_tab_button,"Feedbacks",focus_item==4,1);
-    if(!feedback_tab){SDL_Rect heading_clip={382,303,436,30};SDL_SetRenderClipRect(renderer,&heading_clip);if(heading)text(heading,382,308,muted);SDL_SetRenderClipRect(renderer,NULL);draw_notes();button(releases_button,french?"Versions plus anciennes sur GitHub":"Older releases on GitHub",focus_item==5,1);}else {
+    button(news_tab,language==2?"Noticias":language?"Actualités":"News",focus_item==3,1);button(feedback_tab_button,language==2?"Opiniones":"Feedbacks",focus_item==4,1);
+    if(!feedback_tab){SDL_Rect heading_clip={382,303,436,30};SDL_SetRenderClipRect(renderer,&heading_clip);if(heading)text(heading,382,308,muted);SDL_SetRenderClipRect(renderer,NULL);draw_notes();button(releases_button,language==2?"Versiones anteriores en GitHub":language?"Versions plus anciennes sur GitHub":"Older releases on GitHub",focus_item==5,1);}else {
         fill(feedback_field,(SDL_Color){23,17,12,255});SDL_Rect clip={82,343,736,102};SDL_SetRenderClipRect(renderer,&clip);
         /* End-of-text editor: keep the last four wrapped lines visible. */
         int lines=0;float measure=92;for(const char* q=feedback_text;*q;){if(*q=='\n'){q++;measure=92;lines++;continue;}unsigned c=codepoint(&q);if(measure+glyphs[c-32].xadvance>800){measure=92;lines++;}measure+=glyphs[c-32].xadvance;}
         float x=92,y=347-(lines>3?(lines-3)*23:0);for(const char* q=feedback_text;*q;){if(*q=='\n'){q++;x=92;y+=23;continue;}const char* previous=q;unsigned c=codepoint(&q);if(x+glyphs[c-32].xadvance>800){x=92;y+=23;}char letter[8]={0};memcpy(letter,previous,(size_t)(q-previous));text(letter,x,y,gold);x+=glyphs[c-32].xadvance;}
         if(focus_item==5)fill((SDL_FRect){x,y+2,1,20},gold);
         SDL_SetRenderClipRect(renderer,NULL);clip=(SDL_Rect){82,449,736,38};SDL_SetRenderClipRect(renderer,&clip);if(notes)text(notes,82,449,muted);SDL_SetRenderClipRect(renderer,NULL);
-        button(send_button,french?"Envoyer":"Send",focus_item==6,community_available&&!community_busy);
-        button(privacy_button,french?"Confidentialité":"Privacy",focus_item==7,1);
-        button(github_button,french?"Ça vous plaît ? Une étoile sur GitHub !":"You like it? Star it on GitHub!",focus_item==8,1);
+        button(send_button,language==2?"Enviar":language?"Envoyer":"Send",focus_item==6,community_available&&!community_busy);
+        button(privacy_button,language==2?"Privacidad":language?"Confidentialité":"Privacy",focus_item==7,1);
+        button(github_button,language==2?"¿Te gusta? ¡Dale una estrella en GitHub!":language?"Ça vous plaît ? Une étoile sur GitHub !":"You like it? Star it on GitHub!",focus_item==8,1);
     }
-    button(play_button,play_text?play_text:"Play",focus_item==0,playable);button(language_button,"FR / EN",focus_item==2,1);
+    button(play_button,play_text?play_text:"Play",focus_item==0,playable);button(language_button,"EN/ES/FR",focus_item==2,1);
     if(offer)button(install_button,auto_text?auto_text:"Install",focus_item==1,1);else {
     fill((SDL_FRect){82,540,14,14},(SDL_Color){50,41,28,255});SDL_SetRenderDrawColor(renderer,193,153,97,255);SDL_FRect box={82,540,14,14};SDL_RenderRect(renderer,&box);if(automatic)text("x",84,535,gold);
     if(auto_text)text(auto_text,104,535,focus_item==1?gold:muted);}if(version_text)text(version_text,80,578,muted);
@@ -115,7 +115,7 @@ static void community_action(int item,const char* path,SDL_Window* window)
     if(item==6 && community_available && !community_busy){fputs("feedback:",stdout);for(const unsigned char* p=(unsigned char*)feedback_text;*p;p++)printf("%02x",*p);puts("");fflush(stdout);return;}
     if(item==7){
         char notice_path[4096];snprintf(notice_path,sizeof(notice_path),"%s.privacy",path);char* notice=SDL_LoadFile(notice_path,NULL);if(!notice)return;
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION,french?"Confidentialité":"Privacy",notice,window);
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION,language==2?"Privacidad":language?"Confidentialité":"Privacy",notice,window);
         SDL_free(notice);
     }
 }

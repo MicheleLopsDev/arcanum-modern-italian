@@ -79,10 +79,7 @@ var activeWindow *launcherWindow
 
 func (w *launcherWindow) s(n int) int32 { return int32(float64(n) * w.scale) }
 func (w *launcherWindow) tr(fr, en string) string {
-	if w.prefs.Language == "fr" {
-		return fr
-	}
-	return en
+	return localized(w.prefs.Language, fr, en)
 }
 func (w *launcherWindow) status() string { return statusText(w.view, w.prefs.Language) }
 func (w *launcherWindow) text(dc uintptr, text string, r rect, font, color uintptr, flags uintptr) {
@@ -156,13 +153,13 @@ func (w *launcherWindow) drawButton(d *drawItem) {
 	case 101:
 		text = w.view.playLabel(w.prefs.Language)
 	case 105:
-		text = w.tr("Installer", "Install")
+		text = w.view.secondaryLabel(w.prefs.Language)
 	case 103:
-		text = "FR  /  EN"
+		text = "EN/ES/FR"
 	case 106:
 		text = w.tr("Actualités", "News")
 	case 107:
-		text = "Feedbacks"
+		text = w.tr("Feedbacks", "Feedbacks")
 	case 109:
 		text = w.tr("Envoyer", "Send")
 	case 111:
@@ -241,7 +238,7 @@ func (w *launcherWindow) refresh() {
 		user.NewProc("ShowWindow").Call(w.install, showInstall)
 		w.lastOffer = w.view.Offer
 	}
-	installText := w.tr("Installer", "Install")
+	installText := w.view.secondaryLabel(w.prefs.Language)
 	if w.lastInstall != installText {
 		user.NewProc("SetWindowTextW").Call(w.install, ptr(installText))
 		w.lastInstall = installText
@@ -318,11 +315,10 @@ func windowProcedure(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 			}
 			w.readyAt = time.Now()
 		case 103:
-			if w.prefs.Language == "fr" {
-				w.prefs.Language = "en"
-			} else {
-				w.prefs.Language = "fr"
-			}
+			w.prefs.Language = nextLanguage(w.prefs.Language)
+			w.app.selectLanguage(w.prefs.Language)
+			w.refresh()
+			w.readyAt = time.Now()
 			if !w.app.preview {
 				savePreferences(w.app.root, w.prefs)
 			}
@@ -484,7 +480,7 @@ func showLauncher(a *application, p preferences) error {
 		checked = 1
 	}
 	user.NewProc("SendMessageW").Call(w.auto, 0xf1, checked, 0)
-	w.language = create("BUTTON", "FR / EN", 0x00010000|0x000b, 735, 33, 82, 28, 103)
+	w.language = create("BUTTON", "EN/ES/FR", 0x00010000|0x000b, 705, 33, 112, 28, 103)
 	user.NewProc("ShowWindow").Call(hwnd, 1)
 	user.NewProc("SetTimer").Call(hwnd, 1, 100, 0)
 	w.refresh()

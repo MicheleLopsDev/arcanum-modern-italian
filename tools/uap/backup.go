@@ -97,7 +97,7 @@ func saveFiles(game string) ([]string, error) {
 	return files, nil
 }
 func backupSaves(game string) (string, error) {
-	return backupSavesWithInstructions(game, "Close Arcanum before restoring. Preserve any newer saves separately. Disable the UAP overlay by renaming modern-ui/uap-fr/active (French) or modern-ui/uap-en/active (English) to a different name, then copy the saved files back to their matching paths under the game folder. Keep this ZIP intact.\n\nFermez Arcanum avant la restauration. Conservez les nouvelles sauvegardes a part. Desactivez la couche UAP en renommant modern-ui/uap-fr/active (francais) ou modern-ui/uap-en/active (anglais), puis replacez les fichiers sauvegardes aux memes chemins dans le dossier du jeu. Conservez ce ZIP intact.\n")
+	return backupSavesWithInstructions(game, "Close Arcanum before restoring. Preserve any newer saves separately. Disable the UAP overlay by renaming modern-ui/uap-fr/active (French) or modern-ui/uap-en/active (English) to a different name, then copy the saved files back to their matching paths under the game folder. Keep this ZIP intact.\n\nFermez Arcanum avant la restauration. Conservez les nouvelles sauvegardes a part. Desactivez la couche UAP en renommant modern-ui/uap-fr/active (francais) ou modern-ui/uap-en/active (anglais), puis replacez les fichiers sauvegardes aux memes chemins dans le dossier du jeu. Conservez ce ZIP intact.\n\nCierra Arcanum y conserva las partidas recientes aparte. Cambia el nombre de modern-ui/uap-en/active para desactivar el UAP y la traducción. Restaura los archivos en sus rutas originales sin modificar este ZIP.\n")
 }
 
 func backupSavesWithInstructions(game, restoreInstructions string) (string, error) {

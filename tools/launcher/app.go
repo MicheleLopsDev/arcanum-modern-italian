@@ -22,16 +22,17 @@ type view struct {
 	GameLanguage, Stage   string
 }
 type application struct {
-	mu      sync.Mutex
-	state   view
-	root    string
-	args    []string
-	cancel  context.CancelFunc
-	done    chan struct{}
-	preview bool
-	history []release
-	stop    context.CancelFunc
-	answer  chan bool
+	mu       sync.Mutex
+	state    view
+	root     string
+	args     []string
+	cancel   context.CancelFunc
+	done     chan struct{}
+	preview  bool
+	history  []release
+	stop     context.CancelFunc
+	answer   chan bool
+	language string
 }
 
 func (a *application) snapshot() view    { a.mu.Lock(); defer a.mu.Unlock(); return a.state }
@@ -141,7 +142,7 @@ func (a *application) update(ctx context.Context) {
 	a.finish("failed", false)
 }
 func newApplication(root string, args []string, preview bool) *application {
-	a := &application{root: root, args: args, done: make(chan struct{}), answer: make(chan bool, 1), preview: preview, state: view{Phase: "check", Installed: buildVersion}}
+	a := &application{root: root, language: loadPreferences(root).Language, args: args, done: make(chan struct{}), answer: make(chan bool, 1), preview: preview, state: view{Phase: "check", Installed: buildVersion}}
 	if m, e := readManifest(root); e == nil {
 		if _, valid := version(m.Version); valid {
 			a.state.Installed = m.Version
@@ -221,7 +222,7 @@ func loadPreferences(root string) preferences {
 	if b, e := os.ReadFile(filepath.Join(root, "modern-ui", "launcher.json")); e == nil {
 		_ = json.Unmarshal(b, &p)
 	}
-	if p.Language != "fr" {
+	if p.Language != "fr" && p.Language != "es" {
 		p.Language = "en"
 	}
 	return p

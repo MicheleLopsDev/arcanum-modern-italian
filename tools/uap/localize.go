@@ -77,7 +77,7 @@ func encodeGame(s string) ([]byte, error) {
 			}
 		}
 		if !found {
-			return nil, fmt.Errorf("unsupported French character: %U", r)
+			return nil, fmt.Errorf("unsupported game character: %U", r)
 		}
 	}
 	return out, nil
@@ -132,7 +132,7 @@ func localize(data []byte, plan translationFile, read func(string) ([]byte, erro
 				}
 				r, exists := records[a.SourceID]
 				if !exists || a.SourceColumn < 1 || a.SourceColumn >= len(r.Fields) {
-					return nil, fmt.Errorf("missing French reference: %s:%d", a.Source, a.SourceID)
+					return nil, fmt.Errorf("missing translation reference: %s:%d", a.Source, a.SourceID)
 				}
 				value = r.Fields[a.SourceColumn]
 			}
@@ -140,7 +140,7 @@ func localize(data []byte, plan translationFile, read func(string) ([]byte, erro
 				return nil, err
 			}
 			if len(bytes.TrimSpace(value)) == 0 {
-				return nil, fmt.Errorf("empty French translation: %s:%d", plan.Path, row.ID)
+				return nil, fmt.Errorf("empty translation: %s:%d", plan.Path, row.ID)
 			}
 			if plan.Path == "mes/gamearea.mes" {
 				original := bytes.SplitN(row.Fields[col], []byte("/"), 2)

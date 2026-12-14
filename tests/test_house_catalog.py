@@ -48,10 +48,10 @@ class Catalogue(unittest.TestCase):
         self.assertEqual(p['price'],10000);self.assertEqual(p['text']['fr']['standing'],'Bon standing')
         for lang in house.LANGUAGES:
             text=house.dialogue(self.catalog,lang)
-            self.assertIn('10 000' if lang=='fr' else '10,000',text)
-            self.assertIn('pièces' if lang=='fr' else 'coins',text)
+            self.assertIn('10 000' if lang=='fr' else '10.000' if lang=='es' else '10,000',text)
+            self.assertIn('pièces' if lang=='fr' else 'monedas' if lang=='es' else 'coins',text)
             self.assertNotIn('\u00c3',text)
-            self.assertIn('loup apprivoisé' if lang=='fr' else 'tame wolf',text)
+            self.assertIn('loup apprivoisé' if lang=='fr' else 'lobo domesticado' if lang=='es' else 'tame wolf',text)
     def test_future_catalogue_navigation(self):
         first=self.catalog['properties'][0];self.catalog['properties']=[]
         for n in range(8):
@@ -135,13 +135,14 @@ class Catalogue(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'Duplicate scene object GUID'):
                 house.build(self.catalog, scenes/'invalid', scenes)
 
-    def test_native_headers_and_both_languages(self):
+    def test_native_headers_and_all_languages(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d);house.build(self.catalog,root)
             for script in (root/'base/scr').glob('*.scr'):
                 b=script.read_bytes();self.assertEqual(struct.unpack_from('<ii',b,52),(1,1));self.assertEqual(len(b),196)
             for lang in house.LANGUAGES:
-                self.assertTrue((root/lang/'dlg/48301_estate_agent.dlg').read_bytes().decode('cp1252'))
-                self.assertIn('{61003}',(root/lang/'house/descriptions.mes').read_bytes().decode('cp1252'))
+                local = root/'base'/lang if lang == 'es' else root/lang
+                self.assertTrue((local/'dlg/48301_estate_agent.dlg').read_bytes().decode('cp1252'))
+                self.assertIn('{61003}',(local/'house/descriptions.mes').read_bytes().decode('cp1252'))
 
 if __name__=='__main__':unittest.main()

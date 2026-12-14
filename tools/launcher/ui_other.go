@@ -81,7 +81,7 @@ func showLauncherAttempt(a *application, p preferences, software bool, log io.Wr
 			if communityURL == "" {
 				statusText = tr("Service non configuré : aucun envoi ni collecte.", "Service not configured: no sending or collection.")
 			}
-			text = fmt.Sprintf("%d %t %t %t %d\n%s\n%s\n%s\n%s\n%s\n%s", v.Percent, p.AutoPlay, !v.busy() && !v.Fatal, !v.busy(), v.Offer, status, tr("Version installée : ", "Installed version: ")+v.Installed, "Feedbacks", play, v.secondaryLabel(p.Language), statusText)
+			text = fmt.Sprintf("%d %t %t %t %d\n%s\n%s\n%s\n%s\n%s\n%s", v.Percent, p.AutoPlay, !v.busy() && !v.Fatal, !v.busy(), v.Offer, status, tr("Version installée : ", "Installed version: ")+v.Installed, tr("Feedbacks", "Feedbacks"), play, v.secondaryLabel(p.Language), statusText)
 		}
 		flag := func(b bool) int {
 			if b {
@@ -89,7 +89,7 @@ func showLauncherAttempt(a *application, p preferences, software bool, log io.Wr
 			}
 			return 0
 		}
-		text = strings.Replace(text, "\n", fmt.Sprintf(" %d %d %d %d\n", flag(communityTab), flag(communityURL != "" && !a.preview), flag(communityBusy), flag(p.Language == "fr")), 1)
+		text = strings.Replace(text, "\n", fmt.Sprintf(" %d %d %d %d\n", flag(communityTab), flag(communityURL != "" && !a.preview), flag(communityBusy), flag(p.Language == "fr")+2*flag(p.Language == "es")), 1)
 		if e := os.WriteFile(statePath+".privacy", []byte(communityNotice(p.Language)), 0600); e != nil {
 			return e
 		}
@@ -188,11 +188,9 @@ func showLauncherAttempt(a *application, p preferences, software bool, log io.Wr
 				p.AutoPlay = !p.AutoPlay
 				ready = time.Now()
 			case "language":
-				if p.Language == "fr" {
-					p.Language = "en"
-				} else {
-					p.Language = "fr"
-				}
+				p.Language = nextLanguage(p.Language)
+				a.selectLanguage(p.Language)
+				ready = time.Now()
 			}
 			if !a.preview {
 				savePreferences(a.root, p)

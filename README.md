@@ -1,5 +1,10 @@
 # Arcanum Renaissance
 
+**English** · [Français](docs/README.fr.md) · [Español](docs/README.es.md) · [Русский](docs/README.ru.md) · [Українська](docs/README.uk.md)
+
+This English README is the full reference. The other guides cover installation,
+controls and settings specific to each language.
+
 An unofficial interface and gameplay mod for **Arcanum: Of Steamworks and
 Magick Obscura**, based on
 [Arcanum Community Edition](https://github.com/alexbatalov/arcanum-ce).
@@ -23,7 +28,7 @@ Download the [installer](https://github.com/adraenor/arcanum-modern/releases/lat
 - Native gamepad support for movement, combat and menu navigation, with radial shortcuts and vibration feedback.
 - Inventory search, categories, equipment comparison, item details, stack
   transfers, and two banks of ten personal quick slots per controlled character.
-- Integrated **AID descriptions in French and English** for the Arcanum
+- Integrated **AID descriptions in English, French and Spanish** for the Arcanum
   campaign: item effects, strength requirements, quest and crafting tags,
   offerings, and gifts.
 - Independent companion positioning, regrouping, and control outside combat.
@@ -45,13 +50,27 @@ Download the [installer](https://github.com/adraenor/arcanum-modern/releases/lat
 
 
 Game text follows the installed game's language. Additional interface text has
-partial French and English support.
+English, French and Spanish support.
 
-For fan translations, set `GameEncoding` in `modern-ui/settings.ini` to match
-the encoding of the game's MES and DLG files, then restart the game. Use
-`GameEncoding=windows-1251` for Cyrillic, `GameEncoding=windows-1250` for
-Central European text or `GameEncoding=utf-8` for UTF-8 resources. English
-and French installations use Windows-1252 by default. The environment
+### Russian, Ukrainian and other community translations
+
+Install the translation separately. The launcher and Renaissance-specific menus
+support English, French and Spanish. If the launcher offers a patch that your
+translation does not support, choose **Continue without installing**.
+
+Close the game. Open or create `modern-ui/settings.ini` in the game folder.
+Keep a single `GameEncoding` line with no section header. Use plain text
+without a byte order mark. For Russian and Ukrainian translations distributed
+in Windows-1251, add the following line.
+
+```ini
+GameEncoding=windows-1251
+```
+
+If the translation's MES and DLG files use UTF-8, use `GameEncoding=utf-8`
+instead. For Central European Windows-1250 files use `GameEncoding=windows-1250`.
+Restart the game and check a dialogue and character name in the modern UI.
+English, French and Spanish installations use Windows-1252 by default. The environment
 variable `ARCANUM_GAME_ENCODING` overrides the file for the current launch.
 Use the same encoding when reopening saves with non-ASCII names.
 
@@ -101,8 +120,7 @@ and installs newer stable releases before starting the game. Release notes are
 displayed in a scrollable panel in their published language.
 
 Choose **Play without updating** to use the installed version, or turn off
-**Launch the game automatically** to keep reading. The launcher supports English
-and French. An unavailable connection does not prevent playing. Updates preserve
+**Launch the game automatically** to keep reading. The launcher supports English, French and Spanish. An unavailable connection does not prevent playing. Updates preserve
 saves, settings, custom portraits and backgrounds; failed installations are rolled
 back. Opening the game executable directly also opens the launcher. The game
 itself does not check for updates.
@@ -141,6 +159,16 @@ folder. **Play now** remains available.
   for **UAP 2.0.2 Base + Race Mod with hotfixes 1.2.0**, using the original English text. An existing
   UAP installation is detected and kept. Manual installation remains available
   for additional components. See [installation and restoration](docs/uap.md).
+- **Spanish** is available for eligible English game files. On Spanish-speaking
+  systems the launcher offers Clan DLAN V3 with Renaissance, UAP and hotfix
+  text in Spanish. Select **ES** in the launcher to request it manually.
+  Reopen the launcher if you already have the Renaissance UAP. Choose
+  **Instalar en español** for the full download (about 527 MB) or just the V3
+  translation (about 42 MB) if the English Renaissance UAP and hotfixes 1.2.0
+  are active. Voices keep their original language. A previous manual V3
+  installation may require a separate clean English copy. To return to English,
+  close the game and rename `modern-ui/uap-en/active/hotfix/spanish` to
+  `spanish.off`. See [instalación en español](docs/uap-es.md).
 - Recognized existing UAP 2.0.2 installations receive a separate optional offer
   for [Dergash’s UAP hotfixes](https://github.com/Dergash/arcanum-uap-hotfixes),
   with original English text or a French adaptation. Conflicting game data is
@@ -334,10 +362,13 @@ no original game data in its standard packages.
   See the included [Sustainable Use License](source/LICENSE.md) and
   [engine provenance](source/README.md).
 - **Arcanum Improved Descriptions (AID)**, by **SCARaw and contributors**, with
-  a French translation for Renaissance:
+  French and Spanish translations for Renaissance.
   [original mod](https://www.nexusmods.com/arcanumofsteamworksandmagickobscura/mods/13),
   [source](https://github.com/SCARaw/Arcanum-Item-Description-Project),
   [MIT license](resources/aid/LICENSE.txt).
+- **Spanish translation** by Clan DLAN, with the V3 adaptation by L@Zar0.
+  Renaissance [downloads the original archive](docs/uap-es.md) on request
+  and builds the Spanish text pack locally.
 - **Noto fonts**: [SIL Open Font License](game/modern-ui/FONT-LICENSE.txt).
 - **FFmpeg**: LGPL 2.1 or later. Runtime packages include license notices;
   matching dependency sources and build scripts are distributed as separate

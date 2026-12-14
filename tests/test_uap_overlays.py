@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise production FR/EN repository mounting, precedence and rollback."""
+"""Exercise production FR/EN/ES repository mounting, precedence and rollback."""
 from pathlib import Path
 import os, subprocess, tempfile
 root=Path(__file__).resolve().parents[1]
@@ -55,13 +55,26 @@ int main(void){
   added=removed=0;assert(modern_uap_load());assert(added==(french?9:8));
   added=removed=0;assert(modern_uap_module_load("Arcanum"));assert(added==(french?5:3));modern_uap_module_unload();assert(removed==added);
   added=removed=0;assert(modern_uap_module_load("Vormantown"));assert(added==1);modern_uap_module_unload();
+  if(!french){
+   mkdir(UAP_SPANISH,0700);
+   FILE* es=fopen(UAP_SPANISH "ready","wb");assert(es);fputs("v3-1.2.0-es-1\n",es);fclose(es);
+   es=fopen(UAP_SPANISH "module.dat","wb");assert(es);fclose(es);
+   added=removed=0;assert(modern_uap_load()&&modern_uap_spanish());
+   assert(added==9&&!strcmp(paths[8],UAP_SPANISH "global.dat"));
+   added=removed=0;assert(modern_uap_module_load("Arcanum"));
+   assert(added==4&&!strcmp(paths[3],UAP_SPANISH "module.dat"));
+   modern_uap_module_unload();assert(removed==4&&!strcmp(removed_paths[0],paths[3]));
+   added=removed=0;assert(modern_uap_module_load("Vormantown"));assert(added==1);modern_uap_module_unload();
+   es=fopen(UAP_ROOT_EN "hotfix/ready","wb");assert(es);fputs("1.1.0-en-1\n",es);fclose(es);
+   added=removed=0;assert(modern_uap_load()&&!modern_uap_spanish());assert(added==8);
+  }
   snprintf(hotfix_path,sizeof(hotfix_path),"%s/Arcanum8.dat",hotfix_dir);unlink(hotfix_path);
   added=removed=0;assert(modern_uap_load());assert(added==(french?8:7));
   added=removed=0;fail_at=1;assert(!modern_uap_module_load("Arcanum"));assert(removed==1&&!strcmp(paths[0],removed_paths[0]));fail_at=-1;
   added=removed=0;fail_at=french?7:6;assert(!modern_uap_load());assert(removed==fail_at);assert(!modern_uap_ready());disabled=false;fail_at=-1;
   char path[260];snprintf(path,260,"modern-ui/uap-%s/active/ready",lang);unlink(path);
  }
- puts("PASS: FR/EN markers, external UAP precedence, language-specific files, module switching and failed-mount rollback");
+ puts("PASS: FR/EN/ES markers, external UAP precedence, language-specific files, module switching and failed-mount rollback");
 }
 '''
 with tempfile.TemporaryDirectory(prefix='arcanum-uap-mount-') as d:
