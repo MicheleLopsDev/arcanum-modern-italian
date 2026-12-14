@@ -6,7 +6,10 @@ import json, os, re, subprocess, tempfile
 root=Path(__file__).resolve().parents[1]
 ui=root/'source/src/ui'
 source=(ui/'modern_ui.c').read_text()
-catalogue=source[source.index('typedef struct UiTranslation'):source.index('static int codepoint(')]
+# Stop at the translator's closing brace, independent of the encoding implementation.
+start=source.index('typedef struct UiTranslation')
+translate=source.index('const char* modern_ui_translate(',start)
+catalogue=source[start:source.index('\n}',translate)+2]
 literal=r'"(?:[^"\\]|\\.)*"'
 pair=re.compile(r'\b(?:tr|modern_ui_translate)\(\s*('+literal+r')\s*,\s*('+literal+r')\s*\)',re.S)
 formats=re.compile(r'%(?:[-+ #0]*\d*(?:\.\d+)?(?:hh|ll|[hljztL])?[diuoxXfFeEgGaAcsp]|%)')
