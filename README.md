@@ -52,28 +52,6 @@ Download the [installer](https://github.com/adraenor/arcanum-modern/releases/lat
 Game text follows the installed game's language. Additional interface text has
 English, French and Spanish support.
 
-### Russian, Ukrainian and other community translations
-
-Install the translation separately. The launcher and Renaissance-specific menus
-support English, French and Spanish. If the launcher offers a patch that your
-translation does not support, choose **Continue without installing**.
-
-Close the game. Open or create `modern-ui/settings.ini` in the game folder.
-Keep a single `GameEncoding` line with no section header. Use plain text
-without a byte order mark. For Russian and Ukrainian translations distributed
-in Windows-1251, add the following line.
-
-```ini
-GameEncoding=windows-1251
-```
-
-If the translation's MES and DLG files use UTF-8, use `GameEncoding=utf-8`
-instead. For Central European Windows-1250 files use `GameEncoding=windows-1250`.
-Restart the game and check a dialogue and character name in the modern UI.
-English, French and Spanish installations use Windows-1252 by default. The environment
-variable `ARCANUM_GAME_ENCODING` overrides the file for the current launch.
-Use the same encoding when reopening saves with non-ASCII names.
-
 ### Player housing
 
 Edwin Harrow, in the office inside Tarant Town Hall, sells a furnished woodland house for 10,000
@@ -107,6 +85,28 @@ Download the package for your platform from
 
 Installation preserves the original executable, saved games and personal settings.
 Back up your saves before changing engines or installing game patches.
+
+### Russian, Ukrainian and other community translations
+
+Install the translation separately. The launcher and Renaissance-specific menus
+support English, French and Spanish. If the launcher offers a patch that your
+translation does not support, choose **Continue without installing**.
+
+Close the game. Open or create `modern-ui/settings.ini` in the game folder.
+Keep a single `GameEncoding` line with no section header. Use plain text
+without a byte order mark. For Russian and Ukrainian translations distributed
+in Windows-1251, add the following line.
+
+```ini
+GameEncoding=windows-1251
+```
+
+If the translation's MES and DLG files use UTF-8, use `GameEncoding=utf-8`
+instead. For Central European Windows-1250 files use `GameEncoding=windows-1250`.
+Restart the game and check a dialogue and character name in the modern UI.
+English, French and Spanish installations use Windows-1252 by default. The environment
+variable `ARCANUM_GAME_ENCODING` overrides the file for the current launch.
+Use the same encoding when reopening saves with non-ASCII names.
 
 ### Updates
 
