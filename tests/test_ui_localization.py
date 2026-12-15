@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check English/French UI selection and translated format arguments."""
+"""Check English/French/Spanish UI selection and translated format arguments."""
 from pathlib import Path
 import json, os, re, subprocess, tempfile
 
@@ -22,6 +22,8 @@ for path in sorted(ui.glob('modern*')):
         assert formats.findall(fr)==formats.findall(en),(path,fr,en)
         pairs.append(match.groups())
 assert pairs
+spanish = dict((json.loads(en), json.loads(es)) for en, es in
+               re.findall(r'\{('+literal+r'), ('+literal+r')\}', (ui/'modern_spanish.inc').read_text()))
 code=r'''
 #include <assert.h>
 #include <stdbool.h>
@@ -44,6 +46,8 @@ static const char* level;
 static const char* locale;
 static const char* fixture;
 static bool file_read_fails;
+#include "modern_spanish.inc"
+static bool modern_uap_spanish(void){return !strcmp(level,"Nivel");}
 static const char* modern_intgame_text(int id){(void)id;return level;}
 static const char* SDL_getenv(const char* name)
 {
@@ -79,6 +83,9 @@ static void reset_catalogue(void)
 int main(void){
 '''
 for fr,en in pairs:
+    es = spanish[json.loads(en)]
+    assert formats.findall(json.loads(en)) == formats.findall(es), (en, es)
+    code+=f'level="Nivel";assert(!strcmp(modern_ui_translate({fr},{en}),{json.dumps(es, ensure_ascii=False)}));\n'
     code+=f'level="Level";assert(!strcmp(modern_ui_translate({fr},{en}),{en}));\n'
     code+=f'level="Niveau";assert(!strcmp(modern_ui_translate({fr},{en}),{fr}));\n'
 code+='level="Stufe";assert(!strcmp(modern_ui_translate("fr","en"),"en"));\n'
@@ -94,6 +101,10 @@ assert(!strcmp(modern_ui_translate("Valeur : %d","Value: %d"),"Значение:
 assert(!strcmp(modern_ui_translate("Nombre : %d","Count: %d"),"Nombre : %d"));
 assert(!strcmp(modern_ui_translate("Invalide","Invalid"),"Invalide"));
 assert(ui_translation_count==2);
+level="Nivel";
+assert(!strcmp(modern_ui_translate("Charger","Load game"),"Загрузить игру"));
+assert(strcmp(spanish_label("End turn"),"End turn"));
+assert(!strcmp(modern_ui_translate("Fin du tour","End turn"),spanish_label("End turn")));
 reset_catalogue();
 file_read_fails=true;
 level="Level";
@@ -101,8 +112,8 @@ assert(!strcmp(modern_ui_translate("Charger","Load game"),"Load game"));
 assert(ui_translation_count==0);
 reset_catalogue();
 '''
-code+=f'puts("PASS: {len(pairs)} bilingual UI strings, external catalogue, format validation and fallback");\n}}\n'
+code+=f'puts("PASS: {len(pairs)} trilingual UI strings, external catalogue, format validation and fallback");\n}}\n'
 with tempfile.TemporaryDirectory(prefix='arcanum-localization-') as directory:
     p=Path(directory);(p/'test.c').write_text(code)
-    subprocess.run([os.environ.get('CC','cc'),'-std=c17','-Wall','-Wextra','-Werror',str(p/'test.c'),'-o',str(p/'test')],check=True)
+    subprocess.run([os.environ.get('CC','cc'),'-std=c17','-Wall','-Wextra','-Werror','-I'+str(ui),str(p/'test.c'),'-o',str(p/'test')],check=True)
     subprocess.run([str(p/'test')],check=True)

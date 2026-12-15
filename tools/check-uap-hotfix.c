@@ -39,6 +39,8 @@ int main(int argc,char** argv)
     assert(obj_field_int32_get(helm,OBJ_F_ARMOR_AC_ADJ)==3);
     assert(obj_arrayfield_int32_get(helm,OBJ_F_ARMOR_RESISTANCE_ADJ_IDX,0)==7);
     assert(obj_field_int32_get(perfume,OBJ_F_ITEM_SPELL_1)==114); /* Elven Perfume */
+    int64_t cologne=sub_4685A0(10095);
+    assert(cologne && obj_field_int32_get(cologne,OBJ_F_ITEM_SPELL_1)==114); /* Dragon Cologne */
     assert(area_get_location(17)==location_make(82496,45629));
     assert(area_get_location(19)==location_make(20701,55992));
     TownMapInfo info;assert(townmap_info(28,&info));
@@ -61,8 +63,8 @@ int main(int argc,char** argv)
         do {n=tig_file_fread(a,1,sizeof(a),expected);m=tig_file_fread(b,1,sizeof(b),loaded);assert(n==m && !memcmp(a,b,n));}while(n);
         tig_file_fclose(expected);tig_file_fclose(loaded);count++;
     }
-    fclose(list);assert(count==405);
-    puts("PASS: all 405 hotfix resources resolve to the intended archive; item stats, travel coordinates and Torin town map");
+    fclose(list);assert(count==436);
+    puts("PASS: all 436 hotfix resources resolve to the intended archive; item stats, travel coordinates and Torin town map");
     if(argc==4) {
         gamelib_splash_clear();assert(modern_ui_init());
         assert(gamelib_load(argv[3]));

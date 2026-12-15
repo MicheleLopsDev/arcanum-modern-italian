@@ -10,9 +10,6 @@ import (
 	"time"
 )
 
-const releasesURL = "https://github.com/cdomergue/arcanum-modern/releases"
-const historyAPI = "https://api.github.com/repos/cdomergue/arcanum-modern/releases"
-
 // Notes are independent of the authoritative latest-release update manifest.
 func recentReleases(items []release) []release {
 	seen := map[string]bool{}

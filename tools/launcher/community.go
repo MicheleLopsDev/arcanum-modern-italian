@@ -53,6 +53,9 @@ func sendFeedback(message string) error {
 }
 
 func communityNotice(language string) string {
+	if language == "es" {
+		return "Al pulsar Enviar, tu mensaje y la versión del lanzador se enviarán por correo al desarrollador de Arcanum Renaissance a través de Amazon Web Services. No se adjuntan registros, partidas ni identificadores del equipo. No incluyas datos personales.\r\n\r\nLa conexión requiere tu dirección IP. El servicio no la guarda en sus registros de aplicación. El mensaje se conserva únicamente en el buzón del desarrollador para atender tu consulta."
+	}
 	return localized(language,
 		"En cliquant sur Envoyer, vous transmettez votre message et la version du launcher au développeur d’Arcanum Renaissance par e-mail, via Amazon Web Services. Aucun journal, sauvegarde ou identifiant de votre ordinateur n’est joint. N’incluez pas de données personnelles dans votre message.\r\n\r\nL’adresse IP est nécessaire au transport réseau ; le service de feedback ne l’enregistre pas dans ses journaux applicatifs. Le texte est conservé uniquement dans la boîte mail du développeur pour traiter votre retour.",
 		"Clicking Send emails your message and launcher version to the Arcanum Renaissance developer through Amazon Web Services. No logs, saves or computer identifiers are attached. Do not include personal information in your message.\r\n\r\nIP addresses are required for network transport; the feedback service does not record them in its application logs. The text is kept only in the developer’s mailbox to handle your feedback.")

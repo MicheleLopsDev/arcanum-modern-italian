@@ -36,6 +36,9 @@ func message(text string) {
 }
 func systemLanguage() string {
 	n, _, _ := kernel.NewProc("GetUserDefaultUILanguage").Call()
+	if n&0x3ff == 0x0a {
+		return "es"
+	}
 	if n&0x3ff == 0x0c {
 		return "fr"
 	}
@@ -190,7 +193,7 @@ func main() {
 		}
 	}
 	p := loadPreferences(root)
-	if lang == "en" || lang == "fr" {
+	if lang == "en" || lang == "fr" || lang == "es" {
 		p.Language = lang
 	}
 	if preview {

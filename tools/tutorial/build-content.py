@@ -3,7 +3,7 @@
 
 All assets in the pack are original mod content (sectors 52747567503 and
 52747567504, 7 mobile objects, guide script/dialogues, island townmap 145,
-bilingual journal entries, and English voiceover clips). Zero base-game
+trilingual journal entries, and English voiceover clips). Zero base-game
 archives or MES files are copied or modified.
 """
 import argparse
@@ -14,7 +14,7 @@ import shutil
 import struct
 
 ROOT = Path(__file__).resolve().parents[2]
-LANGUAGES = ('en', 'fr')
+LANGUAGES = ('en', 'fr', 'es')
 SECTORS = ('52747567503.sec', '52747567504.sec')
 EXPECTED_MOBS = (
     'g_2411bc86cc811443bde1c31ec377ff39.mob',

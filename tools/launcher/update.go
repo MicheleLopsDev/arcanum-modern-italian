@@ -15,7 +15,13 @@ import (
 	"time"
 )
 
-const releaseAPI = "https://api.github.com/repos/cdomergue/arcanum-modern/releases/latest"
+const (
+	repository    = "adraenor/arcanum-modern"
+	repositoryURL = "https://github.com/" + repository
+	releasesURL   = repositoryURL + "/releases"
+	historyAPI    = "https://api.github.com/repos/" + repository + "/releases"
+	releaseAPI    = historyAPI + "/latest"
+)
 
 var zipName = archiveName()
 
@@ -145,7 +151,7 @@ func (r release) downloadAsset(name string) (asset, error) {
 			found = a
 		}
 	}
-	expected := "https://github.com/cdomergue/arcanum-modern/releases/download/" + r.Tag + "/" + name
+	expected := releasesURL + "/download/" + r.Tag + "/" + name
 	u, err := url.Parse(found.URL)
 	if err != nil || found.URL != expected || u.User != nil || found.Size <= 0 || found.Size > maxArchive {
 		return asset{}, fmt.Errorf("missing or invalid release asset: %s", name)

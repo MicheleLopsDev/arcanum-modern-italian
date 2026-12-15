@@ -30,7 +30,7 @@ static const char* tactical_text(int id)
 {
     static const char* en[]={"End turn","AP","Round","Enemy turn","Move","Attack","No path / blocked","Out of range","Fatigue","Action in progress","Combat log","After approach","Maintained spells"};
     static const char* fr[]={"Fin du tour","PA","Tour","Tour adverse","Déplacement","Attaque","Chemin bloqué","Hors de portée","Fatigue","Action en cours","Journal de combat","Après approche","Sorts maintenus"};
-    return modern_ui_translate(fr[id], en[id]);
+    return tr(fr[id],en[id]);
 }
 
 static void tactical_log_append_line(const char* text)
@@ -382,13 +382,13 @@ static void tactical_button(SDL_FRect r,int action,const char* label,bool select
 {
     button(r,action,"",-1,selected,available);
     if(!control_symbol(r,label,available,selected || (available && inside(r,mouse_x,mouse_y))))
-        button_label(0,label,(SDL_FRect){r.x+5,r.y+3,r.w-10,r.h-6},
+        button_label(BUTTON_FONT,label,(SDL_FRect){r.x+5,r.y+3,r.w-10,r.h-6},
             true,menu_control_color(r,selected,available));
 }
 static void draw_tactical_bottom_content(int64_t actor,bool ready,SDL_FRect content)
 {
     /* Inspection occupies only the upper part: turn controls never disappear. */
-    float control_height=fmaxf(28,text_size()+6),step=text_line_height();
+    float control_height=30,step=text_line_height();
     SDL_FRect info=content;info.h-=control_height+6;
     step=fminf(step,(info.h-12)/2);
     if(!draw_bottom_hover(info)) {

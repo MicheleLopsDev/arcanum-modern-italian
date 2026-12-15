@@ -1,4 +1,4 @@
-/* Buttons use the same reading font and scale as other interface text.
+/* Button labels use a separate scale from reading text.
  * Fit by wrapping/truncating, never by shrinking the requested character size. */
 static char button_overflow_hint[1024];
 
@@ -15,7 +15,7 @@ static SDL_FRect button_text_bounds(int font_id,const char* text)
     NativeFont* font=&fonts[font_id];
     float pen=0,left=0,right=0,top=font->size,bottom=0;
     while(*text) {
-        int c=codepoint(&text);stbtt_packedchar* g=&font->glyphs[c-GLYPH_FIRST];
+        int c=codepoint(&text);stbtt_packedchar* g=&font->glyphs[glyph_index(c)];
         if(g->x1>g->x0 && g->y1>g->y0) {
             left=fminf(left,pen+g->xoff/font->density);
             right=fmaxf(right,pen+g->xoff2/font->density);

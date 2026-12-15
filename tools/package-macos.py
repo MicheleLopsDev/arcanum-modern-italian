@@ -85,6 +85,9 @@ def package(app, build_dir, output):
             subprocess.run(['codesign', '--force', '--sign', '-', str(stage/name)], check=True)
         shutil.copyfile(stage/'renaissance-launcher', bundle/'Contents/MacOS/renaissance-launcher')
         (bundle/'Contents/MacOS/renaissance-launcher').chmod(0o755)
+        version = re.search(r'ARCANUM_RENAISSANCE_VERSION "([^"]+)"', (ROOT/'source/src/ui/modern_version.h').read_text()).group(1)
+        info['CFBundleShortVersionString'] = version
+        info['CFBundleVersion'] = version
         info['CFBundleExecutable'] = 'renaissance-launcher'
         info['CFBundleName'] = 'Arcanum Renaissance'
         info['CFBundleDisplayName'] = 'Arcanum Renaissance'
@@ -124,11 +127,11 @@ def package(app, build_dir, output):
         stb = (ROOT/'source/third_party/stb/stb_truetype.h').read_text()
         (licenses/'stb.txt').write_text(stb[stb.rindex('/*\n---'):])
         shutil.copyfile(ROOT/'tools/macos/INSTALL.txt', notices/'INSTALL.txt')
-        (notices/'README.md').write_text((ROOT/'README.md').read_text().replace('(resources/aid/LICENSE.txt)', '(licenses/aid.txt)').replace('(source/LICENSE.md)', '(licenses/arcanum-ce.md)').replace('(source/README.md)', '(https://github.com/cdomergue/arcanum-modern/blob/main/source/README.md)').replace('(docs/repository.md)', '(https://github.com/cdomergue/arcanum-modern/blob/main/docs/repository.md)').replace('(game/modern-ui/', '(../modern-ui/').replace('(docs/development.md', '(https://github.com/cdomergue/arcanum-modern/blob/main/docs/development.md').replace('(docs/screenshots/', '(https://raw.githubusercontent.com/cdomergue/arcanum-modern/main/docs/screenshots/'))
+        (notices/'README.md').write_text((ROOT/'README.md').read_text().replace('(resources/aid/LICENSE.txt)', '(licenses/aid.txt)').replace('(source/LICENSE.md)', '(licenses/arcanum-ce.md)').replace('(source/README.md)', '(https://github.com/adraenor/arcanum-modern/blob/main/source/README.md)').replace('(docs/repository.md)', '(https://github.com/adraenor/arcanum-modern/blob/main/docs/repository.md)').replace('(game/modern-ui/', '(../modern-ui/').replace('(docs/development.md', '(https://github.com/adraenor/arcanum-modern/blob/main/docs/development.md').replace('(docs/screenshots/', '(https://raw.githubusercontent.com/adraenor/arcanum-modern/main/docs/screenshots/'))
         git = ['git', '-c', f'safe.directory={ROOT}', '-C', str(ROOT)]
         manifest = {
             'target': 'macos-arm64', 'includes_game_data': False, 'launcher_format': 1,
-            'version': re.search(r'ARCANUM_RENAISSANCE_VERSION "([^"]+)"', (ROOT/'source/src/ui/modern_version.h').read_text()).group(1), 'minimum_macos': '11.0', 'signature': 'ad-hoc',
+            'version': version, 'minimum_macos': '11.0', 'signature': 'ad-hoc',
             'revision': subprocess.check_output(git+['rev-parse', 'HEAD'], text=True).strip(),
             'working_tree_modified': bool(subprocess.check_output(git+['status', '--porcelain'], text=True).strip()),
             'imports': imports,

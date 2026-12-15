@@ -3,6 +3,11 @@ package main
 import "fmt"
 
 func localized(language, fr, en string) string {
+	if language == "es" {
+		if s, ok := spanishLabels[en]; ok {
+			return s
+		}
+	}
 	if language == "fr" {
 		return fr
 	}
@@ -19,6 +24,8 @@ func statusText(v view, language string) string {
 		return localized(language, "Préparation incomplète. Consultez le journal.", "Preparation incomplete. Please check the log.")
 	case "uap-install":
 		labels := map[string][2]string{
+			"clandlan":  {"Téléchargement de Clan DLAN V3", "Downloading Clan DLAN V3"},
+			"spanish":   {"Adaptation espagnole", "Preparing Spanish text"},
 			"check":     {"Vérification du jeu", "Checking game files"},
 			"download":  {"Téléchargement de l'UAP", "Downloading UAP"},
 			"verify":    {"Vérification du téléchargement", "Verifying download"},

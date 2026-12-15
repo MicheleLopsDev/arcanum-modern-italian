@@ -59,7 +59,7 @@ def separate_dependency_sources(files, output, target, components=('ffmpeg', '7z
     version = re.search(r'ARCANUM_RENAISSANCE_VERSION "([^"]+)"',
                         (ROOT/'source/src/ui/modern_version.h').read_text()).group(1)
     name = f'ArcanumModern-dependency-sources-{target}.zip'
-    url = f'https://github.com/cdomergue/arcanum-modern/releases/download/v{version}/{name}'
+    url = f'https://github.com/adraenor/arcanum-modern/releases/download/v{version}/{name}'
     source_names = {
         'ffmpeg': ('ffmpeg-8.1.3.tar.xz', 'build-ffmpeg.py'),
         '7zip': ('7z2604-src.tar.xz',),
@@ -284,7 +284,7 @@ def package(exe, build_dir, output, include_game=None):
         files['ArcanumModern/INSTALL.txt'] = (ROOT/'tools/windows/INSTALL-FULL.txt').read_bytes()
     readme = ROOT/'README.md'
     if readme.exists():
-        files['ArcanumModern/README.md'] = readme.read_text().replace('(resources/aid/LICENSE.txt)', '(licenses/aid.txt)').replace('(source/LICENSE.md)', '(licenses/arcanum-ce.md)').replace('(source/README.md)', '(https://github.com/cdomergue/arcanum-modern/blob/main/source/README.md)').replace('(docs/repository.md)', '(https://github.com/cdomergue/arcanum-modern/blob/main/docs/repository.md)').replace('(game/modern-ui/', '(../modern-ui/').replace('(docs/development.md', '(https://github.com/cdomergue/arcanum-modern/blob/main/docs/development.md').replace('(docs/screenshots/', '(https://raw.githubusercontent.com/cdomergue/arcanum-modern/main/docs/screenshots/').encode()
+        files['ArcanumModern/README.md'] = readme.read_text().replace('(resources/aid/LICENSE.txt)', '(licenses/aid.txt)').replace('(source/LICENSE.md)', '(licenses/arcanum-ce.md)').replace('(source/README.md)', '(https://github.com/adraenor/arcanum-modern/blob/main/source/README.md)').replace('(docs/repository.md)', '(https://github.com/adraenor/arcanum-modern/blob/main/docs/repository.md)').replace('(game/modern-ui/', '(../modern-ui/').replace('(docs/development.md', '(https://github.com/adraenor/arcanum-modern/blob/main/docs/development.md').replace('(docs/screenshots/', '(https://raw.githubusercontent.com/adraenor/arcanum-modern/main/docs/screenshots/').encode()
     cache = (build_dir/'CMakeCache.txt').read_text()
     dependencies = [('SDL3', 'LICENSE.txt'), ('SDL3_mixer','LICENSE.txt'), ('fpattern','LICENSE'), ('zlib','LICENSE')]
     for name, license_file in dependencies:

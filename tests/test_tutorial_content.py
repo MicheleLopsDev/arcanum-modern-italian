@@ -35,7 +35,7 @@ class TutorialContentTests(unittest.TestCase):
             voice = Path(f'speech/16106/v{line}_m.mp3')
             self.assertEqual((base / 'sound' / voice).read_bytes(),
                              (ROOT / 'resources/tutorial' / voice).read_bytes())
-        for lang in ('fr', 'en'):
+        for lang in ('fr', 'en', 'es'):
             dlg = (base / f'tutorial/{lang}/48874_guide.dlg').read_bytes().decode('cp1252')
             mes = (base / f'tutorial/{lang}/journal.mes').read_bytes().decode('cp1252')
             self.assertIn('{1}{', dlg)

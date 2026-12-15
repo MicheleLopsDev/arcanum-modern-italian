@@ -38,7 +38,7 @@ func init() {
 	if mode == "probe" {
 		os.Exit(config.Probe)
 	}
-	if lang != "fr" && lang != "en" {
+	if lang != "fr" && lang != "en" && lang != "es" {
 		os.Exit(9)
 	}
 	work := filepath.Join(root, "modern-ui", "uap-"+lang)

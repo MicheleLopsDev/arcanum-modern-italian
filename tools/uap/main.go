@@ -16,7 +16,7 @@ import (
 	"strings"
 )
 
-//go:embed data/catalog.json data/plan.json.gz data/hotfix-catalog.json data/hotfix-plan.json.gz
+//go:embed data/catalog.json data/plan.json.gz data/spanish-plan.json.gz data/hotfix-catalog.json data/hotfix-plan.json.gz
 var assets embed.FS
 
 type catalog struct {
@@ -220,7 +220,11 @@ func copyVerified(source, target string, want backupEntry) error {
 	}
 	return verify(target, want)
 }
-func prepare(game, installer, seven string, c catalog, language string, hotfixDownloads string) error {
+func prepare(game, installer, seven string, c catalog, language string, hotfixDownloads, rar string) error {
+	spanish := language == "es"
+	if spanish {
+		language = "en"
+	}
 	edition, err := detectEdition(game, c)
 	if err != nil {
 		return err
@@ -228,7 +232,7 @@ func prepare(game, installer, seven string, c catalog, language string, hotfixDo
 	if edition != language {
 		return fmt.Errorf("game language changed: %s", edition)
 	}
-	active := filepath.Join(work, "active")
+	active := filepath.Join(game, "modern-ui", "uap-"+language, "active")
 	if _, err := os.Stat(active); err == nil {
 		return fmt.Errorf("an active UAP overlay already exists")
 	}
@@ -313,6 +317,14 @@ func prepare(game, installer, seven string, c catalog, language string, hotfixDo
 	if err = buildHotfix(game, base, hotfixOutput, hotfixDownloads, hotfix); err != nil {
 		return err
 	}
+	if spanish {
+		if err = buildSpanish(base, stage, seven, rar); err != nil {
+			return err
+		}
+		if err = os.Rename(filepath.Join(stage, "spanish"), filepath.Join(hotfixOutput, "spanish")); err != nil {
+			return err
+		}
+	}
 	progress("backup", 0)
 	backup, err := backupSaves(game)
 	if err != nil {
@@ -341,8 +353,9 @@ func prepare(game, installer, seven string, c catalog, language string, hotfixDo
 func run() int {
 	game := flag.String("game", ".", "Installed game directory")
 	mode := flag.String("mode", "probe", "probe, install, decline, install-hotfix, decline-hotfix, localize")
-	language := flag.String("language", "auto", "auto, fr or en")
-	hotfixDownloads := flag.String("hotfix-downloads", "", "Directory with the two verified hotfix release archives (offline installation)")
+	language := flag.String("language", "auto", "auto, fr, en or es")
+	rar := flag.String("spanish-archive", "", "Optional local original Clan DLAN V3 RAR")
+	hotfixDownloads := flag.String("hotfix-downloads", "", "Directory with the CE hotfix ZIP or both extracted archives (offline installation)")
 	installer := flag.String("installer", "", "Optional local UAP installer")
 	extracted := flag.String("extracted", "", "Extracted UAP directory for localization checks")
 	output := flag.String("output", "", "Localization check output directory")
@@ -357,13 +370,29 @@ func run() int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	if *language != "auto" && *language != "fr" && *language != "en" {
+	if *language != "auto" && *language != "fr" && *language != "en" && *language != "es" {
 		fmt.Fprintln(os.Stderr, "unsupported language")
 		return 1
 	}
 	if *mode == "probe" {
 		if _, e := findCase(root, "Arcanum5.dat"); e == nil {
 			return probeHotfix(root, c)
+		}
+		if *language == "es" && overlayReady(root, "en") && !overlayReady(root, "fr") {
+			h, e := loadHotfixCatalog()
+			base := &hotfixBase{destination: filepath.Join(root, "modern-ui/uap-en/active/hotfix"), language: "en"}
+			if e == nil && hotfixReady(base, h) {
+				if _, e = os.Lstat(filepath.Join(base.destination, "spanish")); !os.IsNotExist(e) {
+					return 0
+				}
+				if _, e = os.Stat(filepath.Join(root, "modern-ui/uap-es/choice")); !os.IsNotExist(e) {
+					return 0
+				}
+				if compatibleEnglish(root, c) == nil {
+					return 25
+				}
+				return 0
+			}
 		}
 		if overlayReady(root, "fr") || overlayReady(root, "en") {
 			return probeHotfix(root, c)
@@ -389,7 +418,7 @@ func run() int {
 		}
 		return 0
 	}
-	if *language == "auto" {
+	if *language == "auto" || (*mode == "probe" && *language == "es") {
 		edition, e := detectEdition(root, c)
 		if e != nil {
 			fmt.Println("UAP not offered:", e)
@@ -398,7 +427,9 @@ func run() int {
 			}
 			return 1
 		}
-		*language = edition
+		if *language != "es" || edition != "en" {
+			*language = edition
+		}
 	}
 	work = filepath.Join(root, "modern-ui", "uap-"+*language)
 	if *mode == "probe" {
@@ -413,6 +444,9 @@ func run() int {
 	switch *mode {
 	case "probe":
 		edition, e := detectEdition(root, c)
+		if e == nil && edition == "en" && *language == "es" {
+			return 24
+		}
 		if e != nil || edition != *language {
 			return 0
 		}
@@ -432,7 +466,20 @@ func run() int {
 		if runtime.GOOS == "windows" {
 			seven = "7z.exe"
 		}
-		err = prepare(root, *installer, filepath.Join(filepath.Dir(exe), seven), c, *language, *hotfixDownloads)
+		seven = filepath.Join(filepath.Dir(exe), seven)
+		if *language == "es" {
+			if err = compatibleEnglish(root, c); err != nil {
+				break
+			}
+			if overlayReady(root, "en") {
+				err = addSpanish(root, seven, *rar, c)
+				break
+			}
+			if err = os.MkdirAll(filepath.Join(root, "modern-ui/uap-en"), 0700); err != nil {
+				break
+			}
+		}
+		err = prepare(root, *installer, seven, c, *language, *hotfixDownloads, *rar)
 	case "localize":
 		packed, _ := assets.ReadFile("data/plan.json.gz")
 		r, e := gzip.NewReader(bytes.NewReader(packed))

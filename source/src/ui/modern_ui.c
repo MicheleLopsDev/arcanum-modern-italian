@@ -1,5 +1,6 @@
 #include "game/map.h"
 #include "game/modern_companions.h"
+#include "game/modern_progression.h"
 #include "game/area.h"
 #include "ui/modern_map_generator.h"
 /* Arcanum Renaissance: native-resolution presentation, independent of world pixels.
@@ -27,6 +28,7 @@
 #include "game/critter.h"
 #include "game/combat.h"
 #include "game/location.h"
+#include "game/name.h"
 #include "game/roof.h"
 #include "game/tile_block.h"
 #include "game/gsound.h"
@@ -76,8 +78,8 @@
 #include "ui/schematic_ui.h"
 #include <tig/tig.h>
 
-#define GLYPH_FIRST 32
-#define GLYPH_COUNT 352
+#include "modern_glyphs.h"
+
 #define FONT_COUNT 7
 #define BUTTON_FONT 5
 #define MENU_BUTTON_FONT 6
@@ -124,6 +126,7 @@ static unsigned char* book_font_data;
 static size_t book_font_size;
 static ArtTexture arts[512];
 static int art_count;
+static size_t art_png_bytes;
 static SDL_Texture *wood_texture, *paper_texture;
 static SDL_Texture* menu_background;
 static SDL_Texture* main_menu_texture;
@@ -159,6 +162,7 @@ static int output_width, output_height;
 static float canvas_w = 1600, canvas_h = 900, density = 1;
 static float mouse_x, mouse_y, text_width;
 static int text_scale = 100;
+static int button_scale = 100;
 /* One reading font and one scale for controls, descriptions and the HUD. */
 static float text_size(void) { return 20*text_scale/100.0f; }
 static float text_line_height(void) { return 27*text_scale/100.0f; }
@@ -198,6 +202,10 @@ static void hotbar_event(const SDL_Event* event)
 static bool skip_map_generation;
 static bool prepare_maps(const char* executable, bool manual);
 static void save_settings(void);
+static void load_settings(void);
+static bool settings_loaded;
+static char configured_encoding[32];
+static const char* encoding_source;
 static char search[128];
 static char message_text[1024];
 static Uint64 message_time;
@@ -226,6 +234,9 @@ static void rebuild_book(void);
 static void capture_reviews(void);
 static void verify_text_layout(void);
 static bool capturing, captured;
+
+#include "game/modern_uap.h"
+#include "modern_spanish.inc"
 
 typedef struct UiTranslation {
     const char* english;
@@ -324,51 +335,11 @@ const char* modern_ui_translate(const char* fr, const char* en)
     const UiTranslation* match = SDL_bsearch(&key, ui_translations, ui_translation_count,
         sizeof(ui_translations[0]), ui_translation_compare);
     if (match) return match->localized;
-    return strcmp(modern_intgame_text(0), "Niveau") == 0 ? fr : en;
+    if (modern_uap_spanish()) return spanish_label(en);
+    return strcmp(modern_intgame_text(0),"Niveau")==0?fr:en;
 }
 
-static int codepoint(const char** text)
-{
-    const unsigned char* p = (const unsigned char*)*text;
-    int c = *p++;
-    if (c >= 0xC2 && c < 0xE0 && (*p & 0xC0) == 0x80) {
-        c = ((c & 31) << 6) | (*p++ & 63);
-    } else if (c >= 0xE0 && c < 0xF0 && p[0] && p[1]
-        && (p[0] & 0xC0) == 0x80 && (p[1] & 0xC0) == 0x80) {
-        c = ((c & 15) << 12) | ((p[0] & 63) << 6) | (p[1] & 63);
-        p += 2;
-    }
-    *text = (const char*)p;
-    if (c == 0x2018 || c == 0x2019) c = '\'';
-    if (c == 0x201C || c == 0x201D) c = '"';
-    if (c == 0x2013 || c == 0x2014) c = '-';
-    if (c == 0x2026) c = '.';
-    if (c < GLYPH_FIRST || c >= GLYPH_FIRST + GLYPH_COUNT) c = '?';
-    return c;
-}
-
-/* Game strings are Windows-1252; labels and search are UTF-8. */
 #include "modern_encoding.h"
-
-static void from_game(const char* src, char* dst, size_t capacity)
-{
-    size_t n = 0;
-    if (!src || !capacity) return;
-    while (*src && n + 4 < capacity) {
-        unsigned c = (unsigned char)*src++;
-        if (c >= 128 && c < 160) c = cp1252[c - 128];
-        if (c < 128) dst[n++] = (char)c;
-        else if (c < 2048) {
-            dst[n++] = (char)(192 | (c >> 6));
-            dst[n++] = (char)(128 | (c & 63));
-        } else {
-            dst[n++] = (char)(224 | (c >> 12));
-            dst[n++] = (char)(128 | ((c >> 6) & 63));
-            dst[n++] = (char)(128 | (c & 63));
-        }
-    }
-    dst[n] = 0;
-}
 
 static SDL_Texture* rgba_texture(int w, int h, Uint32* pixels)
 {
@@ -391,6 +362,7 @@ SDL_Texture* modern_ui_loading_label(SDL_Renderer* target,const char* source,flo
     if(!data)return NULL;
     stbtt_fontinfo font;
     if(!stbtt_InitFont(&font,data,stbtt_GetFontOffsetForIndex(data,0))){SDL_free(data);return NULL;}
+    if (!settings_loaded) load_settings();
     char text[2048];from_game(source,text,sizeof(text));
     float scale=stbtt_ScaleForPixelHeight(&font,size),width=0;
     int ascent,descent,gap;
@@ -426,18 +398,38 @@ static bool make_font(NativeFont* font, unsigned char* data, float size)
     unsigned char* bitmap = calloc(side * side, 1);
     Uint32* pixels = malloc(side * side * sizeof(*pixels));
     if (!bitmap || !pixels) { free(bitmap); free(pixels); return false; }
-    stbtt_pack_context pack;
-    stbtt_PackBegin(&pack, bitmap, side, side, 0, 1, NULL);
-    bool ok = stbtt_PackFontRange(&pack, data, 0, size * density,
-        GLYPH_FIRST, GLYPH_COUNT, font->glyphs);
-    stbtt_PackEnd(&pack);
+    int points[GLYPH_COUNT];
+    for (int i = 0; i < LATIN_COUNT; i++) points[i] = GLYPH_FIRST + i;
+    for (int i = 0; i < CYRILLIC_COUNT; i++) points[LATIN_COUNT + i] = CYRILLIC_FIRST + i;
+    points[GLYPH_COUNT - 1] = 0x2116;
+
+    NativeFont next = {0};
+    next.size = size;
+    next.density = density;
+    stbtt_pack_range range = {0};
+    range.array_of_unicode_codepoints = points;
+    range.num_chars = GLYPH_COUNT;
+    range.chardata_for_range = next.glyphs;
+
+    /* Keep the same logical text size when a high-DPI atlas is full. */
+    bool ok = false;
+    for (int attempt = 0; attempt < 2; attempt++) {
+        stbtt_pack_context pack;
+        if (!stbtt_PackBegin(&pack, bitmap, side, side, 0, 1, NULL)) break;
+        range.font_size = size * next.density;
+        ok = stbtt_PackFontRanges(&pack, data, 0, &range, 1);
+        stbtt_PackEnd(&pack);
+        if (ok || range.font_size <= 128.0f) break;
+        next.density = 128.0f / size;
+    }
     if (ok) {
         for (int i = 0; i < side * side; i++) pixels[i] = ((Uint32)bitmap[i] << 24) | 0xFFFFFF;
-        SDL_DestroyTexture(font->texture);
-        font->texture = rgba_texture(side, side, pixels);
-        font->density = density;
-        font->size = size;
-        ok = font->texture != NULL;
+        next.texture = rgba_texture(side, side, pixels);
+        ok = next.texture != NULL;
+        if (ok) {
+            SDL_DestroyTexture(font->texture);
+            *font = next;
+        }
     }
     free(bitmap); free(pixels);
     return ok;
@@ -449,7 +441,7 @@ static float text_measure(int font_id, const char* text)
     float width = 0;
     while (*text) {
         int c = codepoint(&text);
-        width += font->glyphs[c - GLYPH_FIRST].xadvance / font->density;
+        width += font->glyphs[glyph_index(c)].xadvance / font->density;
     }
     return width;
 }
@@ -463,7 +455,7 @@ static void text_draw(int font_id, const char* text, float x, float y, SDL_Color
     float pen = x;
     while (*text) {
         int c = codepoint(&text);
-        stbtt_packedchar* g = &font->glyphs[c - GLYPH_FIRST];
+        stbtt_packedchar* g = &font->glyphs[glyph_index(c)];
         SDL_FRect src = {g->x0, g->y0, g->x1 - g->x0, g->y1 - g->y0};
         SDL_FRect dst = {pen + g->xoff / font->density,
             y + font->size + g->yoff / font->density,
@@ -676,12 +668,78 @@ static void hud_button_surface(SDL_FRect rect,bool selected,bool available,bool 
         outline((SDL_FRect){rect.x+3,rect.y+3,rect.w-6,rect.h-6},UI_RED_BORDER);
 }
 
+/* PNG replacements keep the inventory ART palette and frame identity. */
+static SDL_Texture* art_inventory_png(tig_art_id_t id, int* width, int* height)
+{
+    if (tig_art_type(id) != TIG_ART_TYPE_ITEM
+        || tig_art_item_id_disposition_get(id) != TIG_ART_ITEM_DISPOSITION_INVENTORY
+        || tig_art_id_frame_get(id) != 0 || tig_art_id_rotation_get(id) != 0) {
+        return NULL;
+    }
+
+    char resource[260];
+    if (name_resolve_path(id, resource, sizeof(resource)) != TIG_OK) return NULL;
+    const char* name = SDL_strrchr(resource, '\\');
+    if (!name || SDL_strchr(++name, '/')) return NULL;
+    size_t length = SDL_strlen(name);
+    if (length <= 4 || SDL_strcasecmp(name + length - 4, ".art") != 0) return NULL;
+
+    int palette = tig_art_id_palette_get(id);
+    char path[300];
+    int written = palette == 0
+        ? SDL_snprintf(path, sizeof(path), "modern-ui/hd-icons/%.*s.png", (int)length - 4, name)
+        : SDL_snprintf(path, sizeof(path), "modern-ui/hd-icons/%.*s.p%d.png", (int)length - 4, name, palette);
+    if (written < 0 || (size_t)written >= sizeof(path)) return NULL;
+    for (char* ch = path; *ch; ch++) *ch = (char)SDL_tolower((unsigned char)*ch);
+
+    SDL_PathInfo info;
+    if (!SDL_GetPathInfo(path, &info) || info.type != SDL_PATHTYPE_FILE || info.size > 1024 * 1024) return NULL;
+
+    size_t size;
+    void* bytes = SDL_LoadFile(path, &size);
+    if (!bytes) return NULL;
+    static const unsigned char png_signature[] = {137, 'P', 'N', 'G', 13, 10, 26, 10};
+    int channels;
+    unsigned char* pixels = NULL;
+    if (size >= sizeof(png_signature) && size <= 1024 * 1024
+        && SDL_memcmp(bytes, png_signature, sizeof(png_signature)) == 0
+        && stbi_info_from_memory(bytes, (int)size, width, height, &channels)
+        && *width > 0 && *height > 0 && *width <= 256 && *height <= 256
+        && art_png_bytes + (size_t)*width * *height * 4 <= 16 * 1024 * 1024) {
+        pixels = stbi_load_from_memory(bytes, (int)size, width, height, &channels, 4);
+    }
+    SDL_free(bytes);
+    if (!pixels) return NULL;
+
+    SDL_Texture* texture = NULL;
+    SDL_Surface* surface = SDL_CreateSurfaceFrom(*width, *height, SDL_PIXELFORMAT_RGBA32, pixels, *width * 4);
+    if (surface) {
+        texture = SDL_CreateTextureFromSurface(renderer, surface);
+        SDL_DestroySurface(surface);
+    }
+    stbi_image_free(pixels);
+    if (texture) {
+        SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
+        SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_LINEAR);
+        art_png_bytes += (size_t)*width * *height * 4;
+    }
+    return texture;
+}
+
 static ArtTexture* art_get(tig_art_id_t id)
 {
     for (int i=0;i<art_count;i++) if (arts[i].id==id) return &arts[i];
     if (art_count >= (int)SDL_arraysize(arts)) return NULL;
     TigArtFrameData fd;
     if (tig_art_frame_data(id,&fd)!=TIG_OK || fd.width<=0 || fd.height<=0) return NULL;
+    int png_width, png_height;
+    SDL_Texture* png = art_inventory_png(id, &png_width, &png_height);
+    if (png) {
+        ArtTexture* art = &arts[art_count++];
+        *art = (ArtTexture){.id = id, .texture = png, .width = png_width, .height = png_height};
+        return art;
+    }
+
     TigVideoBufferCreateInfo ci = {0};
     ci.width=fd.width; ci.height=fd.height;
     ci.background_color=tig_color_make(255,0,255);
@@ -835,7 +893,7 @@ static void wrap_text(const char* input,int style)
         while(*scan && *scan!='\n' && *scan!='\r') {
             const char* prev=scan;
             int c=codepoint(&scan);
-            float advance=fonts[f].glyphs[c-GLYPH_FIRST].xadvance/fonts[f].density;
+            float advance=fonts[f].glyphs[glyph_index(c)].xadvance/fonts[f].density;
             if(width+advance>text_width || scan-start>=500) {
                 end=last_space?last_space:prev;
                 if(end==start) end=scan;
@@ -857,6 +915,7 @@ static void wrap_text(const char* input,int style)
 
 static void fold(const char* src,char* dst,size_t size)
 {
+    if (!size) return;
     size_t n=0;
     while(*src && n+1<size) {
         int c=codepoint(&src);
@@ -868,7 +927,26 @@ static void fold(const char* src,char* dst,size_t size)
         if(c>=0xF2 && c<=0xF6) c='o';
         if(c>=0xF9 && c<=0xFC) c='u';
         if(c==0xE7) c='c';
-        dst[n++]=c<128?(char)c:'?';
+        if(c==0xFD || c==0xFF) c='y';
+        if (c >= 0x0100 && c <= 0x017F) {
+            /* Latin Extended-A, indexed by Unicode code point. */
+            static const char latin[] =
+                "aaaaaaccccccccddddeeeeeeeeeegggg" // U+0100
+                "gggghhhhiiiiiiiiiiiijjkkklllllll" // U+0120
+                "lllnnnnnn?nnoooooooorrrrrrssssss" // U+0140
+                "ssttttttuuuuuuuuuuuuwwyyyzzzzzzs"; // U+0160
+            c = latin[c - 0x0100];
+        }
+        if (c >= 0x0410 && c <= 0x042F) c += 32;
+        else if (c >= 0x0400 && c <= 0x040F) c += 80;
+        else if (c == 0x0490) c++;
+        if (c >= CYRILLIC_FIRST && c < CYRILLIC_FIRST + CYRILLIC_COUNT) {
+            if (n + 2 >= size) break;
+            dst[n++] = (char)(192 | (c >> 6));
+            dst[n++] = (char)(128 | (c & 63));
+        } else {
+            dst[n++] = c < 128 ? (char)c : '?';
+        }
     }
     dst[n]=0;
 }
@@ -945,26 +1023,40 @@ static void rebuild_book(void)
     dirty=false;
 }
 
+/* One snapshot per rebuild, without any text from the game or save names. */
+static void log_font_build(Uint64 started, int failed, int reduced)
+{
+    static const char* names[] = {"windows-1252", "windows-1250", "windows-1251", "utf-8"};
+    FILE* log = fopen("ArcanumModern/text-rendering.log", "w");
+    if (!log) return;
+    fprintf(log, "encoding=%s source=%s output=%dx%d scale=%d button_scale=%d fonts_failed=%d "
+                 "fonts_resampled=%d elapsed_ms=%llu\n",
+        names[game_encoding], encoding_source, output_width, output_height, text_scale, button_scale,
+        failed, reduced, (unsigned long long)(SDL_GetTicks() - started));
+    fclose(log);
+}
+
 static void update_geometry(void)
 {
     int w,h;
     SDL_GetCurrentRenderOutputSize(renderer,&w,&h);
     float next_density=(float)h/900.0f;
     if(next_density<0.5f) next_density=0.5f;
-    bool rebuild=w!=output_width || h!=output_height || fonts[1].size!=text_size();
+    bool rebuild=w!=output_width || h!=output_height || fonts[1].size!=text_size()
+        || fonts[BUTTON_FONT].size!=20*button_scale/100.0f;
     if(rebuild) {
         output_width=w;output_height=h;density=next_density;
         canvas_w=w/density;canvas_h=h/density;
-        make_font(&fonts[0],book_font_data,text_size());
-        make_font(&fonts[1],book_font_data,text_size());
-        make_font(&fonts[2],book_font_data,24*text_scale/100.0f);
-        make_font(&fonts[3],book_font_data,30*text_scale/100.0f);
+        Uint64 started = SDL_GetTicks();
+        int failed = 0, reduced = 0;
+        const float sizes[FONT_COUNT] = {20, 20, 24, 30, 42, 20, 20};
+        for (int i = 0; i < FONT_COUNT; i++) {
+            int scale = i == 4 || i == BUTTON_FONT || i == MENU_BUTTON_FONT ? button_scale : text_scale;
+            if (!make_font(&fonts[i], book_font_data, sizes[i] * scale / 100.0f)) failed++;
+            else if (fonts[i].density < density) reduced++;
+        }
+        log_font_build(started, failed, reduced);
         dirty=true;
-    }
-    if(rebuild) {
-        make_font(&fonts[BUTTON_FONT],book_font_data,text_size());
-        make_font(&fonts[MENU_BUTTON_FONT],book_font_data,text_size());
-        make_font(&fonts[4],book_font_data,42*text_scale/100.0f);
     }
     float width=fminf(1270,canvas_w-56);
     panel=(SDL_FRect){(canvas_w-width)/2,90,width,650};
@@ -1021,7 +1113,7 @@ static void draw_journal(void)
     SDL_FRect journal_frame=panel;
     if(chapter==7)journal_frame.h+=58;
     frame(journal_frame);
-    text_draw(3,game_text(modern_intgame_text(1004)),panel.x+26,panel.y+17,GOLD);
+    button_label(3,game_text(modern_intgame_text(1004)),(SDL_FRect){panel.x+26,panel.y+12,174,42},false,GOLD);
     button_label(0,tr("CARNET DE VOYAGE","TRAVEL JOURNAL"),(SDL_FRect){panel.x+27,panel.y+56,174,34},false,MUTED);
     for(int i=0;i<8;i++) {
         SDL_FRect r={panel.x+21,panel.y+100+i*51,180,44};
@@ -1093,11 +1185,8 @@ static void draw_journal(void)
     }
     const char* previous_label=tr("< Précédent","< Previous");
     const char* next_label=tr("Suivant >","Next >");
-    /* Size both controls from the complete translated labels at the chosen
-     * reading size, so the arrow cannot wrap onto a line of its own. */
-    float nav_width=ceilf(fmaxf(button_text_bounds(BUTTON_FONT,previous_label).w,
-        button_text_bounds(BUTTON_FONT,next_label).w))+32;
-    nav_width=fmaxf(150,nav_width);
+    /* Reserve the same space for navigation at every reading size. */
+    float nav_width=180;
     float nav_y=panel.y+panel.h-48;
     button((SDL_FRect){book.x+20,nav_y,nav_width,40},204,previous_label,-1,false,spread>0);
     button((SDL_FRect){book.x+book.w-20-nav_width,nav_y,nav_width,40},205,next_label,-1,false,spread+1<spread_count);
@@ -1113,7 +1202,7 @@ static void draw_journal(void)
     if(chapter!=7) {
     button(favorites,2300,"",-1,journal_favorites,true);
     journal_symbol((SDL_FRect){favorites.x+5,favorites.y+2,26,26},false,journal_favorites,true);
-    button_label(0,tr("Favoris","Favorites"),(SDL_FRect){favorites.x+36,favorites.y+2,favorites.w-42,favorites.h-4},false,menu_control_color(favorites,journal_favorites,true));
+    button_label(BUTTON_FONT,tr("Favoris","Favorites"),(SDL_FRect){favorites.x+36,favorites.y+2,favorites.w-42,favorites.h-4},false,menu_control_color(favorites,journal_favorites,true));
     }
     if(chapter==1) {
         const char* filters[]={tr("Toutes","All"),tr("En cours","In progress"),game_text(modern_logbook_state_label(QUEST_STATE_COMPLETED)),game_text(modern_logbook_state_label(QUEST_STATE_BOTCHED)),game_text(modern_logbook_state_label(QUEST_STATE_MENTIONED))};
@@ -1217,7 +1306,7 @@ static void gauge(float x,float y,int value,int maximum,bool fatigue)
 
 static void draw_experience_gauge(int64_t actor,SDL_FRect rect)
 {
-    bool capped=stat_level_get(actor,STAT_LEVEL)>=level_maximum();
+    bool capped=stat_level_get(actor,STAT_LEVEL)>=modern_progression_limit();
     int progress=capped?1000:level_progress_towards_next_level(actor);
     if(progress<0)progress=0;
     if(progress>1000)progress=1000;
@@ -1422,11 +1511,11 @@ static void main_menu_label(SDL_FRect rect,const char* label,SDL_Color color,boo
     float top=font->size,bottom=0,width=text_measure(4,label);
     if(!font->texture || width<=0)return;
     for(const char* p=label;*p;) {
-        int c=codepoint(&p);stbtt_packedchar* g=&font->glyphs[c-GLYPH_FIRST];
+        int c=codepoint(&p);stbtt_packedchar* g=&font->glyphs[glyph_index(c)];
         if(g->y1>g->y0){top=fminf(top,font->size+g->yoff/font->density);bottom=fmaxf(bottom,font->size+g->yoff2/font->density);}
     }
     if(bottom<=top)return;
-    float requested=title?1:text_scale/100.0f;
+    float requested=title?1:button_scale/100.0f;
     float scale=fminf(requested*42/font->size,
         fminf((rect.w-rect.h*.65f)/width,rect.h*.46f*requested/(bottom-top)));
     float x=rect.x+(rect.w-width*scale)/2;
@@ -1436,7 +1525,7 @@ static void main_menu_label(SDL_FRect rect,const char* label,SDL_Color color,boo
         SDL_SetTextureAlphaMod(font->texture,pass?color.a:220);
         float pen=x;
         for(const char* p=label;*p;) {
-            int c=codepoint(&p);stbtt_packedchar* g=&font->glyphs[c-GLYPH_FIRST];
+            int c=codepoint(&p);stbtt_packedchar* g=&font->glyphs[glyph_index(c)];
             SDL_FRect src={g->x0,g->y0,g->x1-g->x0,g->y1-g->y0};
             SDL_FRect dst={pen+g->xoff/font->density*scale,
                 y+(font->size+g->yoff/font->density)*scale+(pass?0:1.5f),
@@ -1548,9 +1637,74 @@ static void fitted_texture(SDL_Texture* texture,float width,float height,SDL_FRe
     SDL_RenderTexture(renderer,texture,NULL,&rect);
 }
 
+/* Optional PNG sidecars preserve the catalogue ID and classic BMPs. */
+typedef struct HdPortrait {
+    int number;
+    Uint64 age;
+    SDL_Texture* texture;
+    int width;
+    int height;
+} HdPortrait;
+
+static HdPortrait hd_portraits[8];
+static Uint64 hd_portrait_clock;
+
+static HdPortrait* hd_portrait(int number)
+{
+    HdPortrait* oldest = &hd_portraits[0];
+    for (size_t i = 0; i < SDL_arraysize(hd_portraits); i++) {
+        HdPortrait* entry = &hd_portraits[i];
+        if (entry->age && entry->number == number) {
+            entry->age = ++hd_portrait_clock;
+            return entry;
+        }
+        if (entry->age < oldest->age) oldest = entry;
+    }
+
+    SDL_DestroyTexture(oldest->texture);
+    *oldest = (HdPortrait){.number = number, .age = ++hd_portrait_clock};
+
+    char bitmap[260];
+    portrait_path(number, bitmap, sizeof(bitmap), 64);
+    const char* name = SDL_strrchr(bitmap, '\\');
+    if (!name || SDL_strchr(name + 1, '/')) return oldest;
+    name++;
+    size_t length = SDL_strlen(name);
+    if (length <= 4 || SDL_strcasecmp(name + length - 4, ".bmp") != 0) return oldest;
+
+    char path[300];
+    int written = SDL_snprintf(path, sizeof(path), "modern-ui/hd-portraits/%.*s.png",
+        (int)length - 4, name);
+    if (written < 0 || (size_t)written >= sizeof(path)) return oldest;
+
+    int width, height;
+    unsigned char* pixels = portrait_image_load(path, &width, &height);
+    if (!pixels) return oldest;
+    if (width <= 2048 && height <= 2048) {
+        SDL_Surface* surface = SDL_CreateSurfaceFrom(width, height,
+            SDL_PIXELFORMAT_RGBA32, pixels, width * 4);
+        if (surface) {
+            oldest->texture = SDL_CreateTextureFromSurface(renderer, surface);
+            SDL_DestroySurface(surface);
+        }
+        if (oldest->texture) {
+            oldest->width = width;
+            oldest->height = height;
+            SDL_SetTextureScaleMode(oldest->texture, SDL_SCALEMODE_LINEAR);
+            if (SDL_getenv("ARCANUM_HD_PORTRAIT_TRACE")) {
+                tig_debug_printf("HD portrait: id=%d size=%dx%d file=%s\n",
+                    number, width, height, path);
+            }
+        }
+    }
+    stbi_image_free(pixels);
+    return oldest;
+}
+
 static void draw_portrait(int number,SDL_FRect rect)
 {
-    if(number!=portrait_number) {
+    HdPortrait* hd = hd_portrait(number);
+    if (!hd->texture && number!=portrait_number) {
         SDL_DestroyTexture(portrait_texture);portrait_texture=NULL;portrait_number=number;
         char path[260];portrait_path(number,path,sizeof(path),128);
         TigVideoBuffer* buffer=NULL;
@@ -1566,7 +1720,8 @@ static void draw_portrait(int number,SDL_FRect rect)
     }
     fill(rect,(SDL_Color){17,12,9,255});outline(rect,GOLD);
     rect.x+=5;rect.y+=5;rect.w-=10;rect.h-=10;
-    fitted_texture(portrait_texture,portrait_width,portrait_height,rect);
+    if (hd->texture) fitted_texture(hd->texture, hd->width, hd->height, rect);
+    else fitted_texture(portrait_texture, portrait_width, portrait_height, rect);
 }
 
 /* Wrap at Unicode character boundaries, preserving text and explicit newlines.
@@ -1581,7 +1736,7 @@ static int text_paragraph(int font,float line_height,const char* text,SDL_FRect 
         float width=0;char line[1024];
         while(*scan && *scan!='\n') {
             const char* before=scan;int c=codepoint(&scan);
-            float next=fonts[font].glyphs[c-GLYPH_FIRST].xadvance/fonts[font].density;
+            float next=fonts[font].glyphs[glyph_index(c)].xadvance/fonts[font].density;
             if((width+next>rect.w || scan-start>1000) && before>start) {scan=space && space>start ? space : before;break;}
             if(*before==' ') space=before;
             width+=next;
@@ -1637,8 +1792,9 @@ static float option_label_width(float w)
 
 static void option_row(float x,float y,float w,const char* label,bool enabled)
 {
-    button_label(1,label,(SDL_FRect){x,y,option_label_width(w)-12,42},false,enabled?GOLD:MUTED);
-    rule(x,y+44,w,(SDL_Color){104,78,48,110});
+    float height=options_tab==0?38:42;
+    button_label(1,label,(SDL_FRect){x,y,option_label_width(w)-12,height},false,enabled?GOLD:MUTED);
+    rule(x,y+(options_tab==0?38:44),w,(SDL_Color){104,78,48,110});
 }
 
 static void option_choice(float x,float y,float w,const char* label,const char* value,
@@ -1647,9 +1803,11 @@ static void option_choice(float x,float y,float w,const char* label,const char* 
     option_row(x,y,w,label,enabled);
     float label_width=option_label_width(w);
     float cx=x+label_width,cw=fminf(355,w-label_width);
-    button((SDL_FRect){cx,y+3,36,36},left,"<",-1,false,less);
-    button_label(1,value,(SDL_FRect){cx+40,y,cw-80,42},true,enabled?(SDL_Color){240,224,191,255}:MUTED);
-    button((SDL_FRect){cx+cw-36,y+3,36,36},right,">",-1,false,more);
+    float height=options_tab==0?38:42;
+    float size=options_tab==0?34:36;
+    button((SDL_FRect){cx,y+(height-size)/2,36,size},left,"<",-1,false,less);
+    button_label(1,value,(SDL_FRect){cx+40,y,cw-80,height},true,enabled?(SDL_Color){240,224,191,255}:MUTED);
+    button((SDL_FRect){cx+cw-36,y+(height-size)/2,36,size},right,">",-1,false,more);
 }
 
 static void option_section(float x,float y,float w,const char* title)
@@ -1951,8 +2109,8 @@ static void draw_menu(void)
     if(options_tab==3)draw_key_options(ox,y,ow);
     else if(options_tab>=0){
         const char* sections[]={tr("Règles de jeu","Game rules"),tr("Image et messages","Visual effects and messages"),tr("Volume","Volume")};
-        option_section(ox,y+151,ow,sections[options_tab]);
-        float row=y+193;
+        option_section(ox,y+(options_tab==0?137:151),ow,sections[options_tab]);
+        float row=y+(options_tab==0?175:193);
         for(int i=0;i<8;i++){
             ModernOption option;
             if(!modern_options_state(i,&option))continue;
@@ -1969,7 +2127,19 @@ static void draw_menu(void)
                 fill((SDL_FRect){bx,row+39,bw,3},(SDL_Color){76,57,37,255});
                 fill((SDL_FRect){bx,row+39,bw*option.value/option.maximum,3},GOLD);
             }
-            row+=options_tab==0?43:62;
+            row+=options_tab==0?39:62;
+            if(options_tab==0 && i==1) {
+                bool enabled=!tig_net_is_active();
+                ProgressionRules rules=modern_progression_rules(!modern_options_in_play());
+                const char* cap=rules.cap==50?"50":rules.cap==100?"100":tr("Sans limite","Uncapped");
+                option_choice(ox,row,ow,tr("Niveau maximum","Level cap"),cap,476,477,
+                    enabled && rules.cap!=50,enabled && rules.cap!=0,enabled);
+                row+=39;
+                snprintf(value,sizeof(value),"%d %%",rules.rate);
+                option_choice(ox,row,ow,tr("Gains d’expérience","XP gain"),value,478,479,
+                    enabled && rules.rate>25,enabled && rules.rate<100,enabled);
+                row+=39;
+            }
         }
         if(options_tab==0){
             bool autosave=settings_get_value(&settings,MODERN_AUTOSAVE_KEY)!=0;
@@ -1977,56 +2147,58 @@ static void draw_menu(void)
             const char* value=autosave?tr("Oui","Yes"):tr("Non","No");
             if(option_boolean_file!=MES_FILE_HANDLE_INVALID && mes_search(option_boolean_file,&entry))value=game_text(entry.str);
             option_row(ox,row,ow,tr("Sauvegardes automatiques","Automatic saves"),true);
-            option_button((SDL_FRect){ox+option_label_width(ow),row+3,155,36},447,value,false,true);
+            option_button((SDL_FRect){ox+option_label_width(ow),row+2,155,34},447,value,false,true);
             float hx=ox+option_label_width(ow)+172;
             button_label(0,tr("Avant et après les combats, et avant les changements de zone.",
-                "Before and after combat, and before changing areas."),(SDL_FRect){hx,row,ox+ow-hx,42},false,MUTED);
-            row+=43;
+                "Before and after combat, and before changing areas."),(SDL_FRect){hx,row,ox+ow-hx,38},false,MUTED);
+            row+=39;
             option_row(ox,row,ow,tr("Dossier des sauvegardes","Save directory"),true);
-            option_button((SDL_FRect){ox+option_label_width(ow),row+3,155,36},448,tr("Modifier…","Change…"),false,!tig_net_is_active());
+            option_button((SDL_FRect){ox+option_label_width(ow),row+2,155,34},448,tr("Modifier…","Change…"),false,!tig_net_is_active());
             button_label(0,*modern_save_directory_get()?tr("Personnalisé","Custom"):tr("Dossier du jeu","Game folder"),
-                (SDL_FRect){hx,row,ox+ow-hx,42},false,MUTED);
-            row+=43;
-            option_section(ox,row+6,ow,tr("Compagnons","Companions"));
-            row+=44;
+                (SDL_FRect){hx,row,ox+ow-hx,38},false,MUTED);
+            row+=39;
+            option_section(ox,row+4,ow,tr("Compagnons","Companions"));
+            row+=40;
             for(int i=0;i<2;i++){
                 bool on=settings_get_value(&settings,i?MODERN_FOLLOWER_AUTO_PICKUP_KEY:MODERN_UNLIMITED_FOLLOWERS_KEY)!=0;
                 MesFileEntry entry={.num=on?1:0};
                 const char* value=on?tr("Oui","Yes"):tr("Non","No");
                 if(option_boolean_file!=MES_FILE_HANDLE_INVALID && mes_search(option_boolean_file,&entry))value=game_text(entry.str);
                 option_row(ox,row,ow,i?tr("Ramassage automatique","Automatic pickup"):tr("Compagnons illimités","Unlimited companions"),true);
-                option_button((SDL_FRect){ox+option_label_width(ow),row+3,155,36},i?419:417,value,false,!tig_net_is_active());
+                option_button((SDL_FRect){ox+option_label_width(ow),row+2,155,34},i?419:417,value,false,!tig_net_is_active());
                 const char* help=i?tr("Les compagnons ramassent les objets au sol. Oui par défaut dans le jeu original.","Companions collect items from the ground. Yes is the original game’s default."):
                     tr("Ignore la limite de Charisme du groupe.","Ignores the party’s Charisma limit.");
                 float hx=ox+option_label_width(ow)+172;
-                button_label(0,help,(SDL_FRect){hx,row,ox+ow-hx,42},false,MUTED);
-                row+=43;
+                button_label(0,help,(SDL_FRect){hx,row,ox+ow-hx,38},false,MUTED);
+                row+=39;
             }
         }
     } else {
-        option_section(ox,y+151,ow,tr("Affichage","Display"));
+        option_section(ox,y+145,ow,tr("Affichage","Display"));
         const char* modes[]={tr("Fenêtre","Windowed"),tr("Plein écran sans bordure","Borderless fullscreen"),tr("Plein écran exclusif","Exclusive fullscreen")};
-        option_choice(ox,y+197,ow,tr("Mode d’affichage","Display mode"),modes[g->selected.mode],410,411,!pending,!pending,!pending);
+        option_choice(ox,y+186,ow,tr("Mode d’affichage","Display mode"),modes[g->selected.mode],410,411,!pending,!pending,!pending);
         char resolution[64];snprintf(resolution,sizeof(resolution),"%d × %d",g->selected.width,g->selected.height);
         bool resize=!pending && g->count>1 && g->selected.mode!=1;
-        option_choice(ox,y+250,ow,tr("Résolution","Resolution"),resolution,412,413,resize,resize,resize);
-        if(g->selected.mode==1)text_draw(0,tr("Le plein écran sans bordure utilise la résolution du bureau.","Borderless fullscreen uses the desktop resolution."),ox,y+305,MUTED);
+        option_choice(ox,y+234,ow,tr("Résolution","Resolution"),resolution,412,413,resize,resize,resize);
+        if(g->selected.mode==1)text_draw(0,tr("Le plein écran sans bordure utilise la résolution du bureau.","Borderless fullscreen uses the desktop resolution."),ox,y+281,MUTED);
 
-        option_row(ox,y+331,ow,tr("Cartes HD","HD maps"),true);
-        option_button((SDL_FRect){ox+option_label_width(ow),y+334,ow-option_label_width(ow),36},446,
+        option_row(ox,y+310,ow,tr("Cartes HD","HD maps"),true);
+        option_button((SDL_FRect){ox+option_label_width(ow),y+313,ow-option_label_width(ow),36},446,
             tr("Lancer la génération…","Start generation…"),false,!pending);
-        option_section(ox,y+399,ow,tr("Déplacements","Movement"));
-        option_row(ox,y+443,ow,tr("Mode de caméra","Camera mode"),true);
-        option_button((SDL_FRect){ox+option_label_width(ow),y+446,206,36},429,follow_camera?tr("Vue suivie","Follow Camera"):tr("Libre","Free"),false,!pending);
+        option_section(ox,y+365,ow,tr("Déplacements","Movement"));
+        option_row(ox,y+405,ow,tr("Mode de caméra","Camera mode"),true);
+        option_button((SDL_FRect){ox+option_label_width(ow),y+408,206,36},429,follow_camera?tr("Vue suivie","Follow Camera"):tr("Libre","Free"),false,!pending);
         text_draw(0,follow_camera?tr("Les touches de direction configurées déplacent le personnage.","Your movement keys move the character."):
-            tr("Les touches de direction configurées déplacent la caméra.","Your movement keys pan the camera."),ox,y+491,MUTED);
-        option_section(ox,y+527,ow,tr("Lisibilité","Readability"));
+            tr("Les touches de direction configurées déplacent la caméra.","Your movement keys pan the camera."),ox,y+448,MUTED);
+        option_section(ox,y+490,ow,tr("Lisibilité","Readability"));
         char scale[32];snprintf(scale,sizeof(scale),"%d %%",text_scale);
-        option_choice(ox,y+571,ow,tr("Taille du texte","Text size"),scale,426,427,!pending && text_scale>75,!pending && text_scale<150,true);
-        button_label(MENU_BUTTON_FONT,tr("Aperçu du texte","Text preview"),(SDL_FRect){ox,y+627,option_label_width(ow)-12,42},false,GOLD);
-        option_button((SDL_FRect){ox+option_label_width(ow),y+630,206,36},428,tr("Par défaut","Defaults"),false,!pending && text_scale!=100);
+        option_choice(ox,y+530,ow,tr("Taille du texte","Text size"),scale,426,427,!pending && text_scale>75,!pending && text_scale<150,true);
+        snprintf(scale,sizeof(scale),"%d %%",button_scale);
+        option_choice(ox,y+578,ow,tr("Texte des boutons","Button text"),scale,474,475,!pending && button_scale>75,!pending && button_scale<150,true);
+        button_label(1,tr("Aperçu du texte","Text preview"),(SDL_FRect){ox,y+628,option_label_width(ow)-12,42},false,GOLD);
+        option_button((SDL_FRect){ox+option_label_width(ow),y+631,206,36},428,tr("Par défaut","Defaults"),false,!pending && (text_scale!=100 || button_scale!=100));
     }
-    rule(ox,y+h-116,ow,(SDL_Color){151,114,65,210});
+    if(options_tab!=0)rule(ox,y+h-116,ow,(SDL_Color){151,114,65,210});
     if(pending){
         Uint64 now=SDL_GetTicks();
         char question[180];snprintf(question,sizeof(question),tr("Conserver cet affichage ? Rétablissement dans %d s.","Keep these display settings? Reverting in %d s."),
@@ -2038,7 +2210,7 @@ static void draw_menu(void)
         option_button((SDL_FRect){ox,y+h-72,144,44},405,menu_text(4003),false,true);
         if(options_tab<0){
             if(*g->status)button_label(0,g->status,(SDL_FRect){ox+156,y+h-108,ow-312,36},true,GOLD);
-            option_button((SDL_FRect){ox+ow-224,y+h-72,224,44},414,tr("Appliquer l’affichage","Apply display settings"),false,g->count>0);
+            option_button((SDL_FRect){ox+ow-310,y+h-72,310,44},414,tr("Appliquer l’affichage","Apply display settings"),false,g->count>0);
         }
     }
 }
@@ -2401,11 +2573,22 @@ void modern_ui_menu_tick(void)
             save_settings();
         }
         break;
-    case 426:case 427:case 428:
+    case 476:case 477:case 478:case 479:
+        if(type==MM_WINDOW_OPTIONS && options_tab==0 && !tig_net_is_active()) {
+            bool defaults=!modern_options_in_play();
+            ProgressionRules rules=modern_progression_rules(defaults);
+            if(action==476)rules.cap=rules.cap==0?100:50;
+            else if(action==477)rules.cap=rules.cap==50?100:0;
+            else rules.rate=SDL_clamp(rules.rate+(action==478?-25:25),25,100);
+            modern_progression_set_rules(rules,defaults);
+            if(defaults)save_settings();
+        }
+        break;
+    case 426:case 427:case 428:case 474:case 475:
         if(type==MM_WINDOW_OPTIONS && options_tab<0 && !modern_graphics.deadline) {
-            text_scale=action==428?100:text_scale+(action==426?-25:25);
-            if(text_scale<75)text_scale=75;
-            if(text_scale>150)text_scale=150;
+            if(action==428)text_scale=button_scale=100;
+            else if(action>=474)button_scale=SDL_clamp(button_scale+(action==474?-25:25),75,150);
+            else text_scale=SDL_clamp(text_scale+(action==426?-25:25),75,150);
             save_settings();
         }
         break;
@@ -2722,27 +2905,44 @@ static void save_settings(void)
 {
     FILE* f=fopen("modern-ui/settings.ini.tmp","w");
     if(f) {
-        fprintf(f,"TextScale=%d\nFollowCamera=%d\nSkipMapGeneration=%d\n",text_scale,(int)follow_camera,(int)skip_map_generation);
+        ProgressionRules defaults=modern_progression_rules(true);
+        fprintf(f,"TextScale=%d\nButtonTextScale=%d\nLevelCap=%d\nXPGain=%d\n",
+            text_scale,button_scale,defaults.cap,defaults.rate);
+        fprintf(f,"FollowCamera=%d\nSkipMapGeneration=%d\n",(int)follow_camera,(int)skip_map_generation);
+        if (*configured_encoding) fprintf(f, "GameEncoding=%s\n", configured_encoding);
         if(fclose(f)==0) SDL_RenamePath("modern-ui/settings.ini.tmp","modern-ui/settings.ini");
     }
 }
 
 static void load_settings(void)
 {
-    text_scale=100;follow_camera=false;skip_map_generation=false;
+    ProgressionRules defaults={50,100};
+    text_scale=100;button_scale=0;follow_camera=false;skip_map_generation=false;
     FILE* file=fopen("modern-ui/settings.ini","r");
-    if(!file)return;
-    char line[128];int value,legacy_buttons=0,legacy_book=0;bool explicit_scale=false;
-    while(fgets(line,sizeof(line),file)) {
+    configured_encoding[0] = 0;
+    char line[128];int value,legacy_book=0;bool explicit_scale=false;
+    while(file && fgets(line,sizeof(line),file)) {
+        if(sscanf(line," GameEncoding = %31s",configured_encoding)==1)continue;
         if(sscanf(line,"TextScale=%d",&value)==1 && value>=75 && value<=150 && value%25==0){text_scale=value;explicit_scale=true;}
         else if(sscanf(line,"TextSize=%d",&value)==1 && value>=16 && value<=26)legacy_book=25*((value+2)/5);
-        else if(sscanf(line,"ButtonTextScale=%d",&value)==1 && value>=75 && value<=150 && value%25==0)legacy_buttons=value;
+        else if(sscanf(line,"ButtonTextScale=%d",&value)==1 && value>=75 && value<=150 && value%25==0)button_scale=value;
+        else if(sscanf(line,"LevelCap=%d",&value)==1 && (value==0 || value==50 || value==100))defaults.cap=value;
+        else if(sscanf(line,"XPGain=%d",&value)==1 && value>=25 && value<=100 && value%25==0)defaults.rate=value;
         else if(sscanf(line,"SkipMapGeneration=%d",&value)==1)skip_map_generation=value==1;
         else if(sscanf(line,"FollowCamera=%d",&value)==1)follow_camera=value==1;
     }
-    fclose(file);
-    /* Keep the larger previous reading preference when migrating two controls. */
-    if(!explicit_scale){text_scale=legacy_buttons?legacy_buttons:legacy_book?legacy_book:100;if(legacy_book>text_scale)text_scale=legacy_book;}
+    if (file) fclose(file);
+    const char* env = SDL_getenv("ARCANUM_GAME_ENCODING");
+    const char* selection = env && *env ? env : configured_encoding;
+    encoding_source = env && *env ? "environment" : *configured_encoding ? "settings" : "default";
+    game_encoding = parse_game_encoding(selection);
+    if (*selection && game_encoding == GAME_TEXT_CP1252
+        && SDL_strcasecmp(selection, "windows-1252") && SDL_strcasecmp(selection, "cp1252"))
+        encoding_source = "invalid-fallback";
+    settings_loaded = true;
+    if(!explicit_scale && legacy_book)text_scale=legacy_book;
+    if(!button_scale)button_scale=explicit_scale?text_scale:100;
+    modern_progression_set_rules(defaults,true);
 }
 
 static void activate(int action)
@@ -3402,6 +3602,7 @@ void modern_ui_exit(void)
     for(int i=0;i<FONT_COUNT;i++) {SDL_DestroyTexture(fonts[i].texture);fonts[i].texture=NULL;}
     for(int i=0;i<art_count;i++) SDL_DestroyTexture(arts[i].texture);
     art_count=0;
+    art_png_bytes=0;
     SDL_DestroyTexture(wood_texture);SDL_DestroyTexture(paper_texture);
     SDL_DestroyTexture(menu_background);menu_background=NULL;
     SDL_DestroyTexture(main_menu_texture);main_menu_texture=NULL;
@@ -3417,6 +3618,11 @@ void modern_ui_exit(void)
     map_cache_clear();
     SDL_DestroyTexture(inventory_actions_texture);inventory_actions_texture=NULL;
     SDL_DestroyTexture(portrait_texture);portrait_texture=NULL;portrait_number=-1;
+    for (size_t i = 0; i < SDL_arraysize(hd_portraits); i++) {
+        SDL_DestroyTexture(hd_portraits[i].texture);
+        hd_portraits[i] = (HdPortrait){0};
+    }
+    hd_portrait_clock = 0;
     SDL_DestroyTexture(save_texture);save_texture=NULL;thumbnail_index=-2;
     wood_texture=paper_texture=NULL;
     SDL_free(book_font_data);
@@ -3465,14 +3671,29 @@ static void capture_reviews(void)
 static void verify_text_layout(void)
 {
     char converted[128],normalized[128];
-    from_game("Une qu\xEAte, une cl\xE9.",converted,sizeof(converted));
-    fold(converted,normalized,sizeof(normalized));
-    if(strcmp(normalized,"une quete, une cle.")!=0) {
-        tig_debug_printf("MODERN UI TEST FAILED: encoding/search\n");exit(EXIT_FAILURE);
+    const char* sample_text = "Une quête, une clé.";
+    const char* expected = "une quete, une cle.";
+    if (game_encoding == GAME_TEXT_CP1251) {
+        sample_text = "Арканум Ёж";
+        expected = "арканум ёж";
+    } else if (game_encoding == GAME_TEXT_CP1250 || game_encoding == GAME_TEXT_UTF8) {
+        sample_text = "Příliš žluťoučký kůň Łódź";
+        expected = "prilis zlutoucky kun lodz";
+    }
+    char encoded[128];
+    to_game(sample_text, encoded, sizeof(encoded));
+    from_game(encoded, converted, sizeof(converted));
+    fold(converted, normalized, sizeof(normalized));
+    if (strcmp(converted, sample_text) || strcmp(normalized, expected)) {
+        tig_debug_printf("MODERN UI TEST FAILED: encoding/search\n");
+        exit(EXIT_FAILURE);
     }
     char sample[12000],original[12000],rejoined[12000];
     SDL_strlcpy(sample,"1 janvier 1885\n",sizeof(sample));
-    for(int i=0;i<60;i++) SDL_strlcat(sample,"Une clé oubliée mène à une quête. ",sizeof(sample));
+    for (int i = 0; i < 60; i++) {
+        SDL_strlcat(sample, sample_text, sizeof(sample));
+        SDL_strlcat(sample, " ", sizeof(sample));
+    }
     for(int i=0;i<400;i++) SDL_strlcat(sample,"w",sizeof(sample));
     SDL_strlcat(sample," fin.",sizeof(sample));
     size_t k=0;
@@ -3494,7 +3715,7 @@ static void verify_text_layout(void)
         }
     }
     text_width=saved_width;line_count=0;dirty=true;
-    tig_debug_printf("MODERN UI TEST PASS: CP1252 accents, search normalization, lossless wrapping at 4 widths\n");
+    tig_debug_printf("MODERN UI TEST PASS: encoding, search normalization, lossless wrapping at 4 widths\n");
 }
 
 #include "modern_map_startup.inc"

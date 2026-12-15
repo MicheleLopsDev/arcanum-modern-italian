@@ -9,9 +9,6 @@ root = Path(__file__).resolve().parents[1]
 source = (root / 'source/src/ui/modern_sheet.inc').read_text()
 start = source.index('static void sheet_tab(')
 sheet = source[start:source.index('\n}', start) + 2]
-source = (root / 'source/src/ui/modern_ui.c').read_text()
-start = source.index('static int codepoint(')
-decoder = source[start:source.index('\n}', start) + 2]
 source = (root / 'source/src/ui/modern_button_text.inc').read_text()
 layout = source[source.index('typedef struct ButtonTextLayout'):source.index('static void button_label(')]
 code = r'''
@@ -20,8 +17,7 @@ code = r'''
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
-#define GLYPH_FIRST 32
-#define GLYPH_COUNT 352
+''' + (root / 'source/src/ui/modern_glyphs.h').read_text() + r'''
 #define BUTTON_FONT 0
 typedef struct {float x,y,w,h;} SDL_FRect;
 typedef struct {unsigned char r,g,b,a;} SDL_Color;
@@ -32,7 +28,7 @@ static size_t SDL_strlcpy(char* dst,const char* src,size_t size)
 {size_t n=strlen(src);if(size){size_t copy=n<size-1?n:size-1;memcpy(dst,src,copy);dst[copy]=0;}return n;}
 static size_t SDL_strlcat(char* dst,const char* src,size_t size)
 {size_t n=strlen(dst);return n+SDL_strlcpy(dst+n,src,size-n);}
-''' + decoder + '\n' + layout + r'''
+''' + layout + r'''
 static int button_action;
 static bool button_active;
 static ButtonTextLayout last;
@@ -66,6 +62,8 @@ int main(void)
   assert(button_action==78&&!button_active&&last.count==2);
   sheet_tab((SDL_FRect){20,30,125,42},79,"Arcane",false);
   assert(last.count==1&&!last.shortened&&!strcmp(last.lines[0],"Arcane"));
+  sheet_tab((SDL_FRect){20,30,125,42},80,"Навыки",false);
+  assert(last.count==1 && !last.shortened && !strcmp(last.lines[0],"Навыки"));
   ButtonTextLayout l=button_text_layout(0,"ÉéÉéÉéÉéÉéÉéÉéÉéÉéÉéÉé",65,36);
   assert(l.shortened&&l.count==1&&strstr(l.lines[0],"...")&&l.ink[0].w<=65);
   const unsigned char* p=(const unsigned char*)l.lines[0];

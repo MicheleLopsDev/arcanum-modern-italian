@@ -1,13 +1,17 @@
 {
-  "version": "1.1.0",
+  "version": "1.2.0",
+  "archive": {
+    "size": 1146317,
+    "sha256": "4961d713f04ffb23b49ea9447f93c21e02ca5f32f40f183102f4c10ca866ff55"
+  },
   "assets": {
     "Arcanum8.dat": {
-      "size": 558,
-      "sha256": "6d39c02f5f529b8606d62afe8e660f8d5d8e218d02b2a8e94b29bf312cbfd3fa"
+      "size": 50118,
+      "sha256": "c894a833129ba60f8d4f82676ac1fbe5d5e605b8dba512f1d068e6b13ff99612"
     },
     "Arcanum.PATCH8": {
-      "size": 943032,
-      "sha256": "9afba7a0ed43666e099263ee32538223f834eb1c5f8b0377c7a15aab2467f61c"
+      "size": 1135468,
+      "sha256": "6e0f929a271dfe6ad1a060b6baeda5fd12c88ebe9b7853d1f1657f5e5f291558"
     }
   },
   "inputs": {
@@ -19,9 +23,57 @@
       "",
       "b4ad20f3129132ace68f9020be8c1c3c7a499ae2c81f93b47ae54bb143878cfb"
     ],
+    "proto/010115 - food.pro": [
+      "",
+      "f62bd6b704bd9d4431d04c713609bc2631a717f039da655f34933961383b2e07"
+    ],
+    "dlg/01009mayor_blackroot.dlg": [
+      "6a37a1b75a542b9a4372522a5dc94f5d23748e75c5cc589ec12c893d6b03a761",
+      "cd3898db371bd77d963fc43f77f4b0e4392f92a0a101534504dcc70ab3e2fc53"
+    ],
+    "dlg/01012blackroot_apothecary.dlg": [
+      "b710f90ca42b5c8c4fb33676aaf1336ad417fde723ce843de2f96b1c3a0c5157",
+      "fcbe883f62ad39f02243fb9ea25590053d91ba53065fb025497c83849c04fe0f"
+    ],
     "dlg/01046magnus_shale_fist.dlg": [
       "5f78acead328176171b4eda97d614fbeadb4d6176a998ef828559369bb3e8b75",
       "92fd6a35016ab6a0cbf8f32276397d228aa0c1801bb16a55a092069ec8275232"
+    ],
+    "dlg/01047gilbertbatesdialogue.dlg": [
+      "5fff306676f0423cdb542dbd7a5a1578c3b852dcb2d90f76d87c875cd343f456",
+      "83fa60fcdb470cf3215f3d08f9a1d20d4d97de63c3fd6c09610384f7a829b13f"
+    ],
+    "dlg/01060captbatesguard.dlg": [
+      "485373e780237d910aa821f356d931c3f49c9fbbd858d39b15fdef49e209183a",
+      "ccb4a37b7159d1dddd69dfb8492005e129d090faeb5caf48e03dca8565525b30"
+    ],
+    "dlg/01066thorvalddialogue.dlg": [
+      "3e1a0143f623258078b1820af9bae437d03d4e44df5bb46473079e3eaaf271ea",
+      "921c79765cff72faccc4ede4159b50ecfe57da346240650a0dd530a95fb01a45"
+    ],
+    "dlg/01074raven.dlg": [
+      "051289f3dfe4a62e43f009c582ab00fd8d6b9adb90a25083b832a32b2e5d29a5",
+      "b70395a3bd835593cd856b38245ab2d32814277dcbd312a4526c1e8797042df8"
+    ],
+    "dlg/01076myrthdialogue.dlg": [
+      "0ca018ef4e22496829c5dd9b4354b417f14ec4a009e245da3bddc147f8dfb031",
+      "83cc964b4db7aa3f783cee5ebe50865fb275f6a32fbe0905643880bb5531b791"
+    ],
+    "dlg/01140lloyd_gurloes.dlg": [
+      "0bf2cecd5442d86abec9f62d2d8afb2ef7d671f4d4876d0c9463931c1dec9520",
+      "1ad0719ad58b782914d9cf8f36d0e279e074c11f8749e7b300faaf4cd69c853c"
+    ],
+    "dlg/01269edwin_wallows.dlg": [
+      "4b67998829bc06b989ef3ecf448a74fda774b4a70ba36ded5ee208aa7f53250b",
+      "ec63702e69991ba7ad36bbabbc01a530ab0cc8929b43f9a564c34cf94344605a"
+    ],
+    "dlg/01292wellington_bouncer.dlg": [
+      "085a0a89c5e3efe325211d919a88d959970dba53f06f1296fc08013083fdb61f",
+      "2ee3808db71c343f0317ac9e50ab67bc69e229721a03bbc63ec73d193104770e"
+    ],
+    "dlg/01307zoological_receptionist.dlg": [
+      "18ba6fe6f01935856efc3fe909ef08954fb831e4921cb0c64666ab70e9ac1157",
+      "64ff0f51c6b2665e1270e634046290ea8fb69c32728c402b8c596c0f8110894e"
     ],
     "dlg/01324virgil.dlg": [
       "30a43a5c782498a4e70d75852fac31affb98d83db7524b6019e649959729c973",
@@ -31,13 +83,49 @@
       "0daeef2cf2f75f10ca80b91f6f85c3c113629b161371bd054824d50e256c64ce",
       "384917087644197c6f18a12158f80c9fdfc8bd4dadf02ce91c0e69b86ecb0af7"
     ],
+    "dlg/01381jormund.dlg": [
+      "2e6a35fc86d41b3b13028a7ea9a96054ef4c71afff7b8294cd058606dd379c4b",
+      "e6b9b213a42f08a499254b983ae090eb1398c16175f08afc022c5417a08d73d3"
+    ],
     "dlg/01471vegard_moltenflow.dlg": [
       "0a37cebb610ea78000ed4f6ccce7032da6fc528f302a50c8a3c38a2f1aad3a81",
       "303524ba8b9eac0b8cacaa9e1a88fde2e93b22b25eeedc9396836bb0e2cc31a6"
     ],
+    "dlg/01481richard_leeks.dlg": [
+      "8265c32fa19fe3b3b44144377b60c602ee267bc04b016954f7d4d72ee4b1aeea",
+      "a1d259b3d94346307e476fca8bae842907309eb163395ebd173646cd85b5be8a"
+    ],
+    "dlg/01510daniel_mcpherson.dlg": [
+      "4f228b78a5d6bfae01284c01b8278c1722a63a1d25545e65486935a50fc49106",
+      "ab2668dd829b75ef8866b76989ec503d391f05c83e1212328752a8021bf8a631"
+    ],
     "dlg/01649zan_alurin.dlg": [
       "26b614f07df9c80d2b67121f7b57ee8bc0d1b4c10803207a56a610655238158b",
       "665aa99fead1ec781ff54bdef7d93b0a4039777c7d00ddba9b98fcc4ee37c776"
+    ],
+    "dlg/01749ship_captain.dlg": [
+      "34d97c771196eb0fdd6dad7a43da0bbcc6aa69f92c0cb0c03c76fc89180b7e03",
+      "6f76bf35ed897a5557925e0461536cd85518ab8bd8b21c316d625ef4a4f1a51b"
+    ],
+    "dlg/01763alice.dlg": [
+      "61e5c31001245d8800eef43bf556b299ccb26512f0ae413fafa2c4a997a7879b",
+      "f81b6061b3eb2261a3aca8a71c606d0bf68434b60cb7c8bc11b267c06da2571a"
+    ],
+    "dlg/01764cassie.dlg": [
+      "1f90e1eb7179d86a9f732fbc25095b82dbeeab61b3c0ea4f7a0913e44364d080",
+      "fe269532fddf269eb23b545619b56670d8ed46aebbcad29c145dc0b61b3e2b1e"
+    ],
+    "dlg/01765bunny.dlg": [
+      "6a14882de7cf43e07a10c79753d512859b51ce3ec7e4bfa38fbd4107351e74d7",
+      "8afbfd199e77ec801151efb11f3d63ff9c99d2d5af45d402b0cce24945ef1a15"
+    ],
+    "dlg/01842surlyvirgil.dlg": [
+      "58f3250d0c4b130771427e895be118280573f9d704ce54b7b9bbf6484fe812f8",
+      "c84613e91eee399b649f56a177ea585a265d0b8b8cc55a90463c752295aa0a00"
+    ],
+    "dlg/01940david_witt.dlg": [
+      "3f4a5d9dec3e1dc9be9e2a0684dbab3e67f481192b7b5e2636e49974ae8bef48",
+      "d587022ec5c201f7628052a1b2c3f8e5285dd518721a93f1b2292790da493aba"
     ],
     "dlg/02635sarahtoone.dlg": [
       "1abd60d1bffbcba6c06809104bf529930754c64dd69d4997a4635a83a2b8e5fa",
@@ -49,9 +137,40 @@
     "maps/arcanum1-024-fixed/73685534091.sec": [
       "c6e01589b1fc549ba1191e330b6e91b366e7bfbe348d37137d40358864f3444d"
     ],
+    "maps/arcanum1-024-fixed/g_165ee492_5ff9_11d4_8f1d_00a0cc6511c6.mob": [
+      "0fdb87d17b7ea60e62c85d98ff082df87bd0bed1e6a2ae47d4e2a742c047e051"
+    ],
+    "maps/arcanum1-024-fixed/g_4ed55bc1_fd06_42c6_a2a2_d1a46258a89e.mob": [
+      "be8f9da585b2bbb13c88ef7c3713f82502b02a5a9200ba9b8a5f8551d4c38c69"
+    ],
+    "maps/arcanum1-024-fixed/g_d3327f6f_5f3e_11d4_8f1d_00a0cc6511c6.mob": [
+      "64d617532b78b3fccb70a0461c71c10fc4dc1972e6ebc7735bd457cdf28e2781"
+    ],
+    "maps/arcanum1-024-fixed/g_febb0696_2549_40f2_8deb_b3ea9c72f741.mob": [
+      "ffac62f0e18cc44357b818ac85ab4a6db97ab40b910453261940febdb7c030ef"
+    ],
+    "maps/tulla interior/g_7f7d4ff6_0455_4040_9dc1_d7d4c74f008b.mob": [
+      "b4e08339256a519b7bb1777d6bb417f092e4c5baa8d5a6f29cdb765f9a51a953"
+    ],
     "mes/gamearea.mes": [
       "e046fa47dee044a61ababc83510da4af8dca7780a8168b46953a984d20a81abc",
       "e1ba8974e375e18e5a6f70066de13e1b6919b19116b9bca0bdc75e4439a769ea"
+    ],
+    "mes/gamereplog.mes": [
+      "2922065e99e9cc65b214bb0cad9fc921dfe41a05fffa6724d5dc1f8d1df12406",
+      "4e92bfccabbfe86133cf9241e2a189236da9c6ab672d221bec50a753ebe0f61f"
+    ],
+    "scr/01066thorvalddialogue.scr": [
+      "8491a47f5f99ecc1e15355d6da048b4d510d459a4539bcf24f74280deea41725"
+    ],
+    "scr/01076myrthdialogue.scr": [
+      "b52de4feb5788b406f355c808c3ee11c26a4bd780f939dfbfeb4d88e2af336a4"
+    ],
+    "scr/01762madam.scr": [
+      "e472a6ec18e8bdafb685bfe867f4da48f06b7a4c52f2631a8e31bba37218e770"
+    ],
+    "scr/02339werewolfdeath.scr": [
+      "fffded25f1a96e927288c984998aec01f71254fc4429dd74e0b6dc4218263870"
     ],
     "townmap/torin quarry/torin quarry.tmi": [
       ""

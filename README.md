@@ -1,12 +1,17 @@
 # Arcanum Renaissance
 
+**English** · [Français](docs/README.fr.md) · [Español](docs/README.es.md) · [Русский](docs/README.ru.md) · [Українська](docs/README.uk.md)
+
+This English README is the full reference. The other guides cover installation,
+controls and settings specific to each language.
+
 An unofficial interface and gameplay mod for **Arcanum: Of Steamworks and
 Magick Obscura**, based on
 [Arcanum Community Edition](https://github.com/alexbatalov/arcanum-ce).
 
 ## Windows Quick start
 
-Download the [installer](https://github.com/cdomergue/arcanum-modern/releases/latest/download/ArcanumModern-windows-x64-setup.exe), select your Arcanum folder, and launch the game from the "Arcanum Renaissance" desktop shortcut. Check the Installation guide for more details and operating systems. Windows SmartScreen may warn that Arcanum Renaissance is from an unknown publisher because its executables are not yet digitally signed
+Download the [installer](https://github.com/adraenor/arcanum-modern/releases/latest/download/ArcanumModern-windows-x64-setup.exe), select your Arcanum folder, and launch the game from the "Arcanum Renaissance" desktop shortcut. Check the Installation guide for more details and operating systems. Windows SmartScreen may warn that Arcanum Renaissance is from an unknown publisher because its executables are not yet digitally signed
 
 ## Features
 
@@ -23,7 +28,7 @@ Download the [installer](https://github.com/cdomergue/arcanum-modern/releases/la
 - Native gamepad support for movement, combat and menu navigation, with radial shortcuts and vibration feedback.
 - Inventory search, categories, equipment comparison, item details, stack
   transfers, and two banks of ten personal quick slots per controlled character.
-- Integrated **AID descriptions in French and English** for the Arcanum
+- Integrated **AID descriptions in English, French and Spanish** for the Arcanum
   campaign: item effects, strength requirements, quest and crafting tags,
   offerings, and gifts.
 - Independent companion positioning, regrouping, and control outside combat.
@@ -31,8 +36,8 @@ Download the [installer](https://github.com/cdomergue/arcanum-modern/releases/la
 - Improved ground traps avoidance for player and companions.
 - Select automatic level-up schemes for your character and companions.
   Choose None for a companion to assign their available points yourself.
-- Equal combat XP for the hero and living companions at the end of each fight;
-  progression beyond level 50.
+- Equal combat XP for the hero and living companions at the end of each fight,
+  with adjustable XP gain and an optional level cap.
 - Three rotating autosaves before and after combat and before eligible area
   transitions
 - Journal search, quest filters, favorites, quest tracking, and personal map notes.
@@ -45,7 +50,7 @@ Download the [installer](https://github.com/cdomergue/arcanum-modern/releases/la
 
 
 Game text follows the installed game's language. Additional interface text has
-partial French and English support.
+English, French and Spanish support.
 
 ### Player housing
 
@@ -70,18 +75,44 @@ original game files are required separately. Close the game before installing
 or updating, and use a writable game folder.
 
 Download the package for your platform from
-[Releases](https://github.com/cdomergue/arcanum-modern/releases/latest).
+[Releases](https://github.com/adraenor/arcanum-modern/releases/latest).
 
 | Platform | Install and launch |
 | --- | --- |
-| Windows x64 | Run [the setup](https://github.com/cdomergue/arcanum-modern/releases/latest/download/ArcanumModern-windows-x64-setup.exe) and select your Arcanum folder. Launch from the desktop or Start menu shortcut. For the ZIP, extract into the game folder and run **Play Arcanum Renaissance.bat**. |
+| Windows x64 | Run [the setup](https://github.com/adraenor/arcanum-modern/releases/latest/download/ArcanumModern-windows-x64-setup.exe) and select your Arcanum folder. Launch from the desktop or Start menu shortcut. For the ZIP, extract into the game folder and run **Play Arcanum Renaissance.bat**. |
 | macOS | Requires Apple Silicon and macOS 11 or later. Extract the ZIP into the game folder and open **Arcanum Modern.app**. |
 | Linux x64 | Extract the ZIP into the game folder and run **Play Arcanum Renaissance.sh**, or enter `./"Play Arcanum Renaissance.sh"` in a terminal there. |
 
 Installation preserves the original executable, saved games and personal settings.
 Back up your saves before changing engines or installing game patches.
 
+### Russian, Ukrainian and other community translations
+
+Install the translation separately. The launcher and Renaissance-specific menus
+support English, French and Spanish. If the launcher offers a patch that your
+translation does not support, choose **Continue without installing**.
+
+Close the game. Open or create `modern-ui/settings.ini` in the game folder.
+Keep a single `GameEncoding` line with no section header. Use plain text
+without a byte order mark. For Russian and Ukrainian translations distributed
+in Windows-1251, add the following line.
+
+```ini
+GameEncoding=windows-1251
+```
+
+If the translation's MES and DLG files use UTF-8, use `GameEncoding=utf-8`
+instead. For Central European Windows-1250 files use `GameEncoding=windows-1250`.
+Restart the game and check a dialogue and character name in the modern UI.
+English, French and Spanish installations use Windows-1252 by default. The environment
+variable `ARCANUM_GAME_ENCODING` overrides the file for the current launch.
+Use the same encoding when reopening saves with non-ASCII names.
+
 ### Updates
+
+If a launcher from version 2.3.2 or earlier stays offline, close the game and
+follow the [one-time launcher repair instructions](https://github.com/adraenor/arcanum-modern/releases/tag/v2.3.3).
+You can keep your existing game installation, saves and settings.
 
 The Windows setup and all three platform ZIPs include the Renaissance launcher.
 Desktop shortcuts, the macOS application and the Play scripts open it. It downloads
@@ -89,8 +120,7 @@ and installs newer stable releases before starting the game. Release notes are
 displayed in a scrollable panel in their published language.
 
 Choose **Play without updating** to use the installed version, or turn off
-**Launch the game automatically** to keep reading. The launcher supports English
-and French. An unavailable connection does not prevent playing. Updates preserve
+**Launch the game automatically** to keep reading. The launcher supports English, French and Spanish. An unavailable connection does not prevent playing. Updates preserve
 saves, settings, custom portraits and backgrounds; failed installations are rolled
 back. Opening the game executable directly also opens the launcher. The game
 itself does not check for updates.
@@ -122,13 +152,23 @@ folder. **Play now** remains available.
 ### Unofficial Arcanum Patch (UAP)
 
 - **French:** recognized original installations receive an optional launcher
-  prompt to install **UAP 2.0.2 Base + Race Mod with hotfixes 1.1.0**. It downloads the patch,
+  prompt to install **UAP 2.0.2 Base + Race Mod with hotfixes 1.2.0**. It downloads the patch,
   prepares French text and backs up saves before activation. Existing campaigns
   may be incompatible. See [installation and restoration](docs/uap-fr.md).
 - **English:** eligible original installations receive the same optional offer
-  for **UAP 2.0.2 Base + Race Mod with hotfixes 1.1.0**, using the original English text. An existing
+  for **UAP 2.0.2 Base + Race Mod with hotfixes 1.2.0**, using the original English text. An existing
   UAP installation is detected and kept. Manual installation remains available
   for additional components. See [installation and restoration](docs/uap.md).
+- **Spanish** is available for eligible English game files. On Spanish-speaking
+  systems the launcher offers Clan DLAN V3 with Renaissance, UAP and hotfix
+  text in Spanish. Select **ES** in the launcher to request it manually.
+  Reopen the launcher if you already have the Renaissance UAP. Choose
+  **Instalar en español** for the full download (about 527 MB) or just the V3
+  translation (about 42 MB) if the English Renaissance UAP and hotfixes 1.2.0
+  are active. Voices keep their original language. A previous manual V3
+  installation may require a separate clean English copy. To return to English,
+  close the game and rename `modern-ui/uap-en/active/hotfix/spanish` to
+  `spanish.off`. See [instalación en español](docs/uap-es.md).
 - Recognized existing UAP 2.0.2 installations receive a separate optional offer
   for [Dergash’s UAP hotfixes](https://github.com/Dergash/arcanum-uap-hotfixes),
   with original English text or a French adaptation. Conflicting game data is
@@ -235,12 +275,22 @@ Paths are relative to the game folder.
 
 In **Options → Graphics**, set **Camera** to **Follow Camera** to keep your character centered as you move with the keyboard. Select **Free** to pan manually. During turn-based combat, the tactical camera follows the active turn.
 
-In **Options → Graphics**, **Text size** adjusts interface text from 75% to
-150%, including the HUD, dialogues, descriptions, journal and button labels.
-The journal's **A− / A+** controls use the same setting. The choice is saved
-automatically. Long labels wrap or show their full text on hover, and reading
-panels adjust their line spacing and pagination. F9's original interface keeps
-its native fonts.
+In **Options → Graphics**, **Text size** adjusts the HUD, dialogues, descriptions
+and journal. **Button text** scales button labels independently. Both settings
+range from 75% to 150% and default to 100%. The journal’s **A− / A+** controls
+change only the reading size. Long labels wrap or show their full text on hover.
+F9’s original interface keeps its native fonts.
+
+In **Options → Game**, choose the progression rules for single-player games.
+Changes from the main menu set defaults for new games. Changes during play
+are stored with your next save. Older saves start uncapped at 100% XP gain.
+
+- **Level cap** defaults to **50**. Choose **100** or **Uncapped** to keep
+  leveling. Characters at or above the cap keep their levels and points but
+  earn no further XP until the cap is raised above their level.
+- **XP gain** can be **25%, 50%, 75% or 100%** (default). The game applies
+  the rate to combat and quest rewards after difficulty and background
+  modifiers. Fractional points carry over to the next reward.
 
 | Path | Contents |
 | --- | --- |
@@ -281,7 +331,7 @@ player and is saved between sessions.
 
 ## Video
 
-[Watch the presentation video](https://www.youtube.com/watch?v=aElikFnVZpw).
+[Watch the presentation video](https://www.youtube.com/watch?v=O50LVRPCGFI). 
 
 ## Screenshots
 
@@ -312,10 +362,13 @@ no original game data in its standard packages.
   See the included [Sustainable Use License](source/LICENSE.md) and
   [engine provenance](source/README.md).
 - **Arcanum Improved Descriptions (AID)**, by **SCARaw and contributors**, with
-  a French translation for Renaissance:
+  French and Spanish translations for Renaissance.
   [original mod](https://www.nexusmods.com/arcanumofsteamworksandmagickobscura/mods/13),
   [source](https://github.com/SCARaw/Arcanum-Item-Description-Project),
   [MIT license](resources/aid/LICENSE.txt).
+- **Spanish translation** by Clan DLAN, with the V3 adaptation by L@Zar0.
+  Renaissance [downloads the original archive](docs/uap-es.md) on request
+  and builds the Spanish text pack locally.
 - **Noto fonts**: [SIL Open Font License](game/modern-ui/FONT-LICENSE.txt).
 - **FFmpeg**: LGPL 2.1 or later. Runtime packages include license notices;
   matching dependency sources and build scripts are distributed as separate

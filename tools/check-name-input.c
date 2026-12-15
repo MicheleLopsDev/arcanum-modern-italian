@@ -23,6 +23,8 @@ static void modern_mainmenu_save_description_set(const char* name){SDL_strlcpy(s
 
 int main(void)
 {
+    assert(game_encoding == GAME_TEXT_CP1252);
+    assert(parse_game_encoding("unknown") == GAME_TEXT_CP1252);
     name_replace=true;
     menu_name_input("Alice",false);
     assert(strcmp(character_name,"Alice")==0);
@@ -54,6 +56,48 @@ int main(void)
     char encoded[8];
     to_game("œ€Ÿ",encoded,sizeof(encoded));assert(strcmp(encoded,"\x9c\x80\x9f")==0);
     to_game("\xff\xe2\x82",encoded,sizeof(encoded));assert(!*encoded);
-    puts("PASS: character/save names, ASCII, accents, CP1252 punctuation, replacement, deletion and 23-byte limit without iconv");
+    char decoded[64];
+    from_game("Cl\xe9 \x9c", decoded, sizeof(decoded));
+    assert(strcmp(decoded, "Clé œ") == 0);
+
+    game_encoding = parse_game_encoding("cp1250");
+    from_game("\xE8\xF8\xEC\x9A\x9E\xF9\x9D\xEF\xF2", decoded, sizeof(decoded));
+    assert(strcmp(decoded, "čřěšžůťďň") == 0);
+    name_replace=true;
+    menu_name_input("Łódź",false);
+    assert(strcmp(save_name,"\xA3\xF3""d\x9F")==0);
+    menu_name_input("",true);
+    assert(strcmp(save_name,"\xA3\xF3""d")==0);
+
+    game_encoding = parse_game_encoding("Windows-1251");
+    from_game("\xC0\xF0\xEA\xE0\xED\xF3\xEC", decoded, sizeof(decoded));
+    assert(!strcmp(decoded, "Арканум"));
+    name_replace = true;
+    menu_name_input("Ёжик", false);
+    assert(!strcmp(save_name, "\xA8\xE6\xE8\xEA"));
+    menu_name_input("", true);
+    assert(!strcmp(save_name, "\xA8\xE6\xE8"));
+    for (int byte = 128; byte <= 255; byte++) {
+        char raw[] = {(char)byte, 0};
+        from_game(raw, decoded, sizeof(decoded));
+        to_game(decoded, encoded, sizeof(encoded));
+        if (byte == 0x98) assert(!*encoded);
+        else assert(!strcmp(raw, encoded));
+    }
+
+    game_encoding = parse_game_encoding("UTF-8");
+    from_game("\xEF\xBB\xBF""Český jazyk", decoded, sizeof(decoded));
+    assert(strcmp(decoded, "Český jazyk") == 0);
+    name_replace=true;
+    menu_name_input("1234567890123456789012č",false);
+    assert(strcmp(save_name,"1234567890123456789012")==0);
+    menu_name_input("",true);
+    menu_name_input("řč",false);
+    assert(strcmp(save_name,"123456789012345678901ř")==0);
+    menu_name_input("",true);
+    assert(strcmp(save_name,"123456789012345678901")==0);
+    from_game("čř",decoded,4);
+    assert(strcmp(decoded,"č")==0);
+    puts("PASS: character/save names, CP1252, CP1250, CP1251 and UTF-8 round trips, replacement, deletion and byte limits without iconv");
     return 0;
 }

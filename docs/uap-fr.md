@@ -1,6 +1,6 @@
 # French UAP installation
 
-Renaissance can install **UAP 2.0.2 Base + Race Mod with hotfixes 1.1.0** over recognized original
+Renaissance can install **UAP 2.0.2 Base + Race Mod with hotfixes 1.2.0** over recognized original
 French 1.0.7.4 game files. The launcher offers **Install** and **Continue without installing** before starting the game.
 This is an experimental French adaptation, separate from the official English
 [Unofficial Arcanum Patch](https://terra-arcanum.com/drog/uap.html).

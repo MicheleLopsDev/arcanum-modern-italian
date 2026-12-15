@@ -9,16 +9,14 @@ root = Path(__file__).resolve().parents[1]
 ui = (root / 'source/src/ui/modern_ui.c').read_text()
 engine = (root / 'source/src/ui/charedit_ui.c').read_text()
 adapter = engine[engine.index('void modern_charedit_adjust('):engine.index('int64_t modern_charedit_object(')]
-wrap = ui[ui.index('static int menu_paragraph_aligned('):ui.index('\nstatic void description_panel(')]
-decode = ui[ui.index('static int codepoint('):ui.index('/* Game strings are Windows-1252;')]
+wrap = ui[ui.index('/* Wrap at Unicode character boundaries'):ui.index('\nstatic void description_panel(')]
 harness = r'''
 #include <assert.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-#define GLYPH_FIRST 32
-#define GLYPH_COUNT 352
+''' + (root / 'source/src/ui/modern_glyphs.h').read_text() + r'''
 #define SKILL_COUNT 16
 #define TECH_COUNT 8
 #define COLLEGE_COUNT 16
@@ -31,8 +29,10 @@ static Button stru_5C7F88[10],stru_5C8028[10],charedit_skills_plus_buttons[16],c
 static int64_t charedit_obj=1;
 static int degree,level,points=5,accepted[16];
 #define dword_64D364 accepted
-static bool charedit_is_created(void){return true;}
-static int64_t player_get_local_pc_obj(void){return 1;}
+static int dword_64DEEC[TECH_COUNT];
+static bool modern_charedit_editable(void){return true;}
+#define SDL_max(a,b) ((a)>(b)?(a):(b))
+static float text_line_height(void){return 27;}
 static void charedit_window_message_filter(TigMessage* m){(void)m;}
 static void charedit_skills_win_message_filter(TigMessage* m){(void)m;}
 static int tech_degree_get(int64_t o,int i){(void)o;assert(i>=0&&i<8);return degree;}
@@ -51,7 +51,7 @@ static void text_draw(int font,const char* s,float x,float y,SDL_Color c){
  (void)font;(void)x;(void)y;(void)c;
  strcat(drawn,s);
 }
-''' + adapter + decode + wrap + r'''
+''' + adapter + wrap + r'''
 static void compact(const char* src,char* dst){while(*src){if(*src!=' '&&*src!='\t'&&*src!='\n'&&*src!='\r')*dst++=*src;src++;}*dst=0;}
 static void check_wrap(const char* text,float width){
  SDL_FRect box={0,0,width,54};SDL_Color color={0};
@@ -74,6 +74,7 @@ int main(void){
  fonts[1].density=1;for(int i=0;i<GLYPH_COUNT;i++)fonts[1].glyphs[i].xadvance=1;
  check_wrap("Antécédents : été, forêt, élève.\n\nEine längere Beschreibung.\nSkills and spells.",12);
  check_wrap("éàüéàüéàüéàü",1);
+ check_wrap("Длинное описание. Český text. Ёжик и ёлка.",5);
  char long_word[8001];memset(long_word,'x',8000);long_word[8000]=0;
  check_wrap(long_word,3000);
  puts("PASS: point refunds, boundaries, accepted spells and lossless translated-text scrolling");

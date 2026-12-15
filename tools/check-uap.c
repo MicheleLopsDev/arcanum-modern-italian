@@ -10,6 +10,7 @@
 #include "game/highres_config.h"
 #include "game/location.h"
 #include "game/level.h"
+#include "game/modern_progression.h"
 #include "game/modern_compat.h"
 #include "game/name.h"
 #include "game/object.h"
@@ -124,6 +125,7 @@ int main(int argc, char** argv)
     assert(options->no_combat_music == !!(flags & 4));
     assert(options->no_xp_per_hit == !!(flags & 8));
     assert(stat_level_max(hero, STAT_LEVEL) == level_maximum() && level_maximum() > 100);
+    modern_progression_set_rules((ProgressionRules){0,100},false);
     level_set(hero, (flags & 1) ? 75 : 25);
     assert(stat_base_get(hero, STAT_LEVEL) == ((flags & 1) ? 75 : 25));
     assert(level_experience_points_to_next_level(hero) > 0);

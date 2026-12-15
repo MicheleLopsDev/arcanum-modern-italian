@@ -15,9 +15,11 @@ with tempfile.TemporaryDirectory(prefix='renaissance-ui-test-') as directory:
         ('fr', 0, 'Téléchargement de v2.0.2 · 64 %', 'Jouer sans mise à jour', 'Lancer le jeu automatiquement'),
         ('en', 0, 'Downloading v2.0.2 · 64%', 'Play without updating', 'Launch the game automatically'),
         ('fr', 20, 'Installation facultative : choisissez une option.', 'Continuer sans installer', 'Installer'),
+        ('es', 24, 'Instalación opcional. Elige una opción.', 'Seguir en inglés', 'Instalar en español'),
         ('en', 23, 'Optional installation: choose an option.', 'Continue without installing', 'Install'),
     ):
-        state.write_text(f'64 true true true {offer}\n'+status+'\nVersion: 2.0.1\nRELEASE NOTES · v2.0.2\n'+play+'\n'+auto+'\n'
+        locale = {'en': 0, 'fr': 1, 'es': 2}[language]
+        state.write_text(f'64 true true true {offer} 0 0 0 {locale}\n'+status+'\nVersion: 2.0.1\nRELEASE NOTES · v2.0.2\n'+play+'\n'+auto+'\n'
                          + ('Portraits personnalisés, compétences et antécédents. A long release note wraps across the panel.\n'*25), encoding='utf-8')
         subprocess.run([str(args.renderer.resolve()), str(state), str(ROOT/'tools/launcher/assets/background.png'),
                         str(ROOT/'game/modern-ui/Book.ttf'), '--check-render'], check=True,

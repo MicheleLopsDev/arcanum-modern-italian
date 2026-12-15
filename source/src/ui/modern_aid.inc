@@ -1,6 +1,6 @@
 /* Native AID descriptions. Only presentation is changed; object fields and
  * saves are never rewritten. Included after game_text in modern_ui.c. */
-typedef struct ModernAidEntry { int id; const char *fr, *en; } ModernAidEntry;
+typedef struct ModernAidEntry { int id; const char *fr, *en, *es; } ModernAidEntry;
 typedef struct ModernAidVariant { const char* guid; int description, effect; } ModernAidVariant;
 #include "modern_aid_data.inc"
 
@@ -93,8 +93,8 @@ bool modern_ui_item_description(int64_t object,char* result,size_t capacity)
     const ModernAidEntry* entry=aid_item_entry(object);
     if(!entry)return false;
     char utf8[8192],encoded[8192];
-    if(!aid_expand(tr(entry->fr,entry->en),utf8,sizeof(utf8)))return false;
-    /* This API feeds the engine's CP1252 detail capture. Convert only here,
+    if(!aid_expand(modern_uap_spanish()?entry->es:tr(entry->fr,entry->en),utf8,sizeof(utf8)))return false;
+    /* This API feeds the engine's encoded detail capture. Convert only here,
      * at the UI boundary, and never truncate an existing fallback description. */
     to_game(utf8,encoded,sizeof(encoded));
     size_t length=strlen(encoded);

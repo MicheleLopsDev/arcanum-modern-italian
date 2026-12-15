@@ -56,6 +56,20 @@ func TestVersionAndRelease(t *testing.T) {
 type transportFunc func(*http.Request) (*http.Response, error)
 
 func (f transportFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+func TestReleaseRepository(t *testing.T) {
+	if releaseAPI != "https://api.github.com/repos/adraenor/arcanum-modern/releases/latest" ||
+		historyAPI != "https://api.github.com/repos/adraenor/arcanum-modern/releases" {
+		t.Fatal("release checks must use the current repository directly")
+	}
+	r := release{Tag: "v2.3.2"}
+	for _, owner := range []string{"cdomergue", "another-owner"} {
+		r.Assets = []asset{{Name: zipName, Size: 1, URL: "https://github.com/" + owner + "/arcanum-modern/releases/download/v2.3.2/" + zipName}}
+		if _, err := r.downloadAsset(zipName); err == nil {
+			t.Fatalf("accepted a download from %s", owner)
+		}
+	}
+}
+
 func TestVerifiedDownloadAndInstall(t *testing.T) {
 	dir := t.TempDir()
 	zip := zipFixture(t, dir, nil, nil)
@@ -86,7 +100,7 @@ func TestVerifiedDownloadAndInstall(t *testing.T) {
 	})
 	r := release{Tag: "v2.0.2"}
 	for _, name := range []string{zipName, "SHA256SUMS.txt"} {
-		r.Assets = append(r.Assets, asset{Name: name, URL: "https://github.com/cdomergue/arcanum-modern/releases/download/v2.0.2/" + name, Size: int64(len(bytes))})
+		r.Assets = append(r.Assets, asset{Name: name, URL: "https://github.com/adraenor/arcanum-modern/releases/download/v2.0.2/" + name, Size: int64(len(bytes))})
 	}
 	output := filepath.Join(dir, "download.zip")
 	percent := 0

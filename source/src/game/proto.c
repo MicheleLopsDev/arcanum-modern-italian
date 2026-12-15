@@ -10,6 +10,8 @@
 #include "game/level.h"
 #include "game/light.h"
 #include "game/magictech.h"
+#include "game/mes.h"
+#include "game/modern_uap.h"
 #include "game/material.h"
 #include "game/obj_private.h"
 #include "game/object.h"
@@ -188,6 +190,23 @@ static ObjectID* dword_5E882C;
 // 0x5E8830
 static bool initialized;
 
+// The UAP rule files use English names as identifiers even with Spanish UI.
+static mes_file_handle_t rule_stats = MES_FILE_HANDLE_INVALID;
+static mes_file_handle_t rule_spells = MES_FILE_HANDLE_INVALID;
+
+static const char* rule_name(mes_file_handle_t file, int id, const char* fallback)
+{
+    MesFileEntry entry = { id, NULL };
+    return file != MES_FILE_HANDLE_INVALID && mes_search(file, &entry) ? entry.str : fallback;
+}
+
+static void unload_rule_names(void)
+{
+    if (rule_stats != MES_FILE_HANDLE_INVALID) mes_unload(rule_stats);
+    if (rule_spells != MES_FILE_HANDLE_INVALID) mes_unload(rule_spells);
+    rule_stats = rule_spells = MES_FILE_HANDLE_INVALID;
+}
+
 // 0x4681B0
 bool proto_init(GameInitInfo* init_info)
 {
@@ -200,6 +219,12 @@ bool proto_init(GameInitInfo* init_info)
 
     if (initialized) {
         return true;
+    }
+
+    if (modern_uap_spanish() && (!mes_load("rules\\stat.mes", &rule_stats)
+        || !mes_load("rules\\spell.mes", &rule_spells))) {
+        unload_rule_names();
+        return false;
     }
 
     dword_5E882C = (ObjectID*)CALLOC(OBJ_TYPE_COUNT, sizeof(ObjectID));
@@ -216,6 +241,7 @@ bool proto_init(GameInitInfo* init_info)
     if (rescan) {
         obj_exit();
         if (!obj_init(init_info)) {
+            unload_rule_names();
             FREE(dword_5E882C);
             return false;
         }
@@ -240,6 +266,7 @@ bool proto_init(GameInitInfo* init_info)
 // 0x468310
 void proto_exit(void)
 {
+    unload_rule_names();
     sub_468800();
     FREE(dword_5E882C);
     initialized = false;
@@ -16346,7 +16373,7 @@ bool sub_49BB70(const char* str, int* fld_ptr, int* a3, int* a4, int* a5)
         return true;
     case PROTO_F_BASIC_STAT:
         for (stat = STAT_STRENGTH; stat <= STAT_CHARISMA; stat++) {
-            name = stat_name(stat);
+            name = rule_name(rule_stats, stat, stat_name(stat));
             pos = strlen(name);
             if (SDL_strncasecmp(str, name, pos) == 0) {
                 *a3 = stat;
@@ -16355,7 +16382,7 @@ bool sub_49BB70(const char* str, int* fld_ptr, int* a3, int* a4, int* a5)
             }
         }
         for (stat = STAT_MAGICK_POINTS; stat <= STAT_RACE; stat++) {
-            name = stat_name(stat);
+            name = rule_name(rule_stats, stat, stat_name(stat));
             pos = strlen(name);
             if (SDL_strncasecmp(str, name, pos) == 0) {
                 *a3 = stat;
@@ -16367,7 +16394,7 @@ bool sub_49BB70(const char* str, int* fld_ptr, int* a3, int* a4, int* a5)
         return true;
     case PROTO_F_SPELL:
         for (spl = 0; spl < SPELL_COUNT; spl++) {
-            name = spell_name(spl);
+            name = rule_name(rule_spells, spl, spell_name(spl));
             pos = strlen(name);
             if (SDL_strncasecmp(str, name, pos) == 0) {
                 *a3 = spl;

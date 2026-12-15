@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise production FR/EN repository mounting, precedence and rollback."""
+"""Exercise production FR/EN/ES repository mounting, precedence and rollback."""
 from pathlib import Path
 import os, subprocess, tempfile
 root=Path(__file__).resolve().parents[1]
@@ -113,7 +113,47 @@ int main(void){
   added=removed=0;assert(modern_uap_load());assert(added==(french?9:8));assert(strstr(paths[added-1],"hotfix/Arcanum8.dat"));
   added=removed=0;assert(modern_uap_module_load("Arcanum"));assert(added==(french?5:3));assert(strstr(paths[added-(french?2:1)],"hotfix/Arcanum.PATCH8"));
   modern_uap_module_unload();assert(removed==added);for(int i=0;i<added;i++)assert(!strcmp(removed_paths[i],paths[added-1-i]));
+  FILE* current=fopen(hotfix_path,"wb");assert(current);fputs(french?"1.2.0-fr-1\n":"1.2.0-en-1\n",current);fclose(current);
+  added=removed=0;assert(modern_uap_load());assert(added==(french?9:8));
+  added=removed=0;assert(modern_uap_module_load("Arcanum"));assert(added==(french?5:3));modern_uap_module_unload();assert(removed==added);
   added=removed=0;assert(modern_uap_module_load("Vormantown"));assert(added==1);modern_uap_module_unload();
+  if(!french){
+   mkdir(UAP_SPANISH,0700);
+   FILE* es=fopen(UAP_SPANISH "ready","wb");assert(es);fputs("v3-1.2.0-es-1\n",es);fclose(es);
+   es=fopen(UAP_SPANISH "module.dat","wb");assert(es);fclose(es);
+   added=removed=0;assert(modern_uap_load()&&modern_uap_spanish());
+   assert(added==9&&!strcmp(paths[8],UAP_SPANISH "global.dat"));
+   added=removed=0;assert(modern_uap_module_load("Arcanum"));
+   assert(added==4&&!strcmp(paths[3],UAP_SPANISH "module.dat"));
+   modern_uap_module_unload();assert(removed==4&&!strcmp(removed_paths[0],paths[3]));
+   added=removed=0;assert(modern_uap_module_load("Vormantown"));assert(added==1);modern_uap_module_unload();
+   assert(mkdir("modern-ui/language-packs",0700)==0);
+   assert(mkdir("modern-ui/language-packs/zz",0700)==0);
+   assert(mkdir("modern-ui/language-packs/zz/global",0700)==0);
+   assert(mkdir("modern-ui/language-packs/zz/module",0700)==0);
+   language="zz";
+   added=removed=0;assert(modern_uap_load()&&modern_uap_spanish());
+   assert(added==10&&!strcmp(paths[8],UAP_SPANISH "global.dat")
+          &&!strcmp(paths[9],"modern-ui/language-packs/zz/global"));
+   added=removed=0;fail_at=4;assert(!modern_uap_module_load("Arcanum"));
+   assert(added==5&&removed==4&&!strcmp(removed_paths[0],UAP_SPANISH "module.dat"));
+   for(int i=0;i<4;i++)assert(!strcmp(removed_paths[i],paths[3-i]));
+   modern_uap_module_unload();assert(removed==4);
+   added=removed=0;fail_at=-1;assert(modern_uap_module_load("Arcanum"));
+   assert(added==5&&!strcmp(paths[3],UAP_SPANISH "module.dat")
+          &&!strcmp(paths[4],"modern-ui/language-packs/zz/module"));
+   assert(modern_uap_module_load("Vormantown"));
+   assert(added==6&&removed==5&&strstr(paths[5],"vormantown.patch9"));
+   for(int i=0;i<5;i++)assert(!strcmp(removed_paths[i],paths[4-i]));
+   modern_uap_module_unload();assert(removed==6);
+   language=NULL;
+   assert(rmdir("modern-ui/language-packs/zz/global")==0);
+   assert(rmdir("modern-ui/language-packs/zz/module")==0);
+   assert(rmdir("modern-ui/language-packs/zz")==0);
+   assert(rmdir("modern-ui/language-packs")==0);
+   es=fopen(UAP_ROOT_EN "hotfix/ready","wb");assert(es);fputs("1.1.0-en-1\n",es);fclose(es);
+   added=removed=0;assert(modern_uap_load()&&!modern_uap_spanish());assert(added==8);
+  }
   snprintf(hotfix_path,sizeof(hotfix_path),"%s/Arcanum8.dat",hotfix_dir);unlink(hotfix_path);
   added=removed=0;assert(modern_uap_load());assert(added==(french?8:7));
   added=removed=0;fail_at=1;assert(!modern_uap_module_load("Arcanum"));assert(removed==1&&!strcmp(paths[0],removed_paths[0]));fail_at=-1;
@@ -121,7 +161,7 @@ int main(void){
   char path[260];snprintf(path,260,"modern-ui/uap-%s/active/ready",lang);unlink(path);
  }
  check_french_language_pack();
- puts("PASS: FR/EN overlays, six-path French language packs, capacity limit, failed mount and module switch");
+ puts("PASS: FR/EN/ES overlays, external language pack precedence, capacity, rollback and module switching");
 }
 '''
 with tempfile.TemporaryDirectory(prefix='arcanum-uap-mount-') as d:

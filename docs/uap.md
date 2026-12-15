@@ -6,16 +6,16 @@ Arcanum Renaissance can use an English installation with
 [Unofficial Arcanum Patch 2.0.2](https://terra-arcanum.com/drog/uap.html).
 The UAP is optional; an unmodified Arcanum 1.0.7.4 installation also works.
 
-The launcher detects the game language from its installed files. Changing the
-launcher interface between English and French does not change the UAP or
-Hotfix language. Existing installations and remembered refusals are preserved.
+The launcher detects the game edition from its installed files. English game
+files also support an optional [Spanish translation](uap-es.md). Select ES
+to see that offer. Changing the launcher language leaves installed data intact.
 Close the launcher while an offer is displayed to leave the choice undecided.
 Once installation starts, wait for preparation to finish before closing it.
 
 ## Automatic installation
 
 On eligible English installations without UAP, Renaissance offers to download
-and prepare **UAP 2.0.2 Base + Race Mod with hotfixes 1.1.0** in the launcher. **Install** downloads the official
+and prepare **UAP 2.0.2 Base + Race Mod with hotfixes 1.2.0** in the launcher. **Install** downloads the official
 installer (about 485 MB), verifies its checksum, extracts the selected data and
 backs up existing saves before activation. English text is used directly, with
 no French translation. Allow about **2 GB of temporary space**, plus the save
@@ -46,15 +46,15 @@ from the installed French game.
 
 ## Post-UAP hotfixes
 
-Automatic preparation includes [Dergash’s UAP hotfixes 1.1.0](https://github.com/Dergash/arcanum-uap-hotfixes/releases/tag/1.1.0),
+Automatic preparation includes [Dergash’s UAP hotfixes 1.2.0](https://github.com/Dergash/arcanum-uap-hotfixes/releases/tag/1.2.0),
 also published on [Nexus Mods](https://www.nexusmods.com/arcanumofsteamworksandmagickobscura/mods/49).
 They restore companion travelogues, correct dialogue conditions and training,
 repair the Great Helm and Morning Star Perfume, and adjust travel locations and
-the Torin Quarry map. See the [author’s complete changelog](https://github.com/Dergash/arcanum-uap-hotfixes/blob/1.1.0/CHANGELOG.md).
+the Torin Quarry map. See the [author’s complete changelog](https://github.com/Dergash/arcanum-uap-hotfixes/blob/1.2.0/CHANGELOG.md).
 
 Recognized existing UAP 2.0.2 installations receive a separate installation offer
-in the launcher. The two downloads total less than 1 MB; pinned SHA-256 checksums are
-verified before use. This installs data only, without a replacement executable
+in the launcher. Renaissance verifies the CE ZIP (about 1.1 MB) and both data
+archives against pinned SHA-256 checksums. This installs data only, without a replacement executable
 or `dinput.dll`. English uses the original hotfix text. French reuses the
 installed French dialogue while preserving the hotfix's conditions and actions.
 No original game text or hotfix archive is bundled with Renaissance.
@@ -71,6 +71,12 @@ UAP it lives in `modern-ui/uap-hotfix/en/active` (or `fr`). Existing UAP files a
 saves are never replaced. A verified save backup is created before activation;
 a failed preparation leaves the existing UAP active. HD map preparation detects
 the changed data and regenerates the affected cache.
+
+The launcher can upgrade an unmodified Renaissance hotfix 1.1.0 installation.
+If you decline, 1.1.0 stays active. If you accept, the previous folder is
+preserved as `hotfix-1.1.0` beside the verified `saves.zip` backup. To revert,
+close the game, move the new hotfix folder aside and copy the previous folder
+back to the same location under the original folder name.
 
 An existing campaign can continue, but already recorded quest states, visited
 sectors or individual objects may retain their previous state. Installing the
@@ -121,7 +127,7 @@ applied by Renaissance on Windows, macOS and Linux:
 
 | Option | Effect |
 | --- | --- |
-| LevelCap100 | Detected for compatibility; Renaissance continues progression beyond both level 50 and level 100 regardless of this option. |
+| LevelCap100 | Detected for compatibility. Choose 50, 100 or Uncapped under **Options → Game → Level cap**. |
 | MasterEducator | Allows the hero to teach followers up to the hero's own training rank, without requiring the Educator background. |
 | NoCombatMusic | Keeps the area's music during combat. |
 | NoXPPerHit | Uses kill rewards only when calculating combat XP. Renaissance pays the accumulated reward equally to the hero and living companions at the end of combat. |
@@ -130,8 +136,8 @@ Restart Renaissance after applying an option. Keep `Arcanum.exe` in the game
 folder: the presence of an EnginePatcher script alone does not enable its option.
 Without a recognized patched executable, MasterEducator and NoCombatMusic stay
 disabled. Combat XP includes native damage and kill rewards; its payment is
-deferred until combat ends. Level progression continues using the installed XP
-curve and extends its increasing costs up to the native XP storage limit.
+deferred until combat ends. Progression uses the installed XP curve. With **Uncapped**
+selected, increasing level costs extend up to the native XP storage limit.
 
 Renaissance supplies its own interface and combat controls. UAP changes embedded
 only in the original executable are not automatically inherited; the table above

@@ -6,7 +6,6 @@ root=Path(__file__).resolve().parents[1]
 ui=(root/'source/src/ui/modern_ui.c').read_text()
 bottom=(root/'source/src/ui/modern_bottom_bar.inc').read_text()
 wrap=ui[ui.index('/* Wrap at Unicode character boundaries'):ui.index('\nstatic void description_panel(')]
-decode=ui[ui.index('static int codepoint('):ui.index('/* Game strings are Windows-1252;')]
 bar=(bottom[bottom.index('#define BOTTOM_BAR_WIDTH'):bottom.index('\nstatic void bottom_bar_load(')]
     +bottom[bottom.index('\nstatic SDL_FRect bottom_bar_rect('):bottom.index('\n/* Counters must never truncate')])
 message=ui[ui.index('static bool hud_message_visible('):ui.index('#include "modern_top_bar.inc"')]
@@ -20,8 +19,7 @@ code=r'''
 #include <math.h>
 #define SDL_max(a,b) ((a)>(b)?(a):(b))
 static int text_scale=100;
-#define GLYPH_FIRST 32
-#define GLYPH_COUNT 352
+''' + (root / 'source/src/ui/modern_glyphs.h').read_text() + r'''
 typedef struct {float x,y,w,h;} SDL_FRect;
 typedef struct {unsigned char r,g,b,a;} SDL_Color;
 static struct {struct {float xadvance;} glyphs[GLYPH_COUNT];float density;} fonts[2];
@@ -41,7 +39,7 @@ static uint64_t SDL_GetTicks(void){return now;}
 static void fill(SDL_FRect r,SDL_Color c){(void)c;box=r;}
 static void outline(SDL_FRect r,SDL_Color c){(void)r;(void)c;}
 static void hud_panel(SDL_FRect r){fill(r,MUTED);outline(r,MUTED);}
-''' + line_height + '\n' + decode + wrap + bar + message + r'''
+''' + line_height + '\n' + wrap + bar + message + r'''
 
 static void compact(const char* src,char* dst){while(*src){if(*src!=' '&&*src!='\n')*dst++=*src;src++;}*dst=0;}
 static void check(const char* text){
@@ -57,7 +55,7 @@ int main(void){
  fonts[1].density=1;for(int i=0;i<GLYPH_COUNT;i++)fonts[1].glyphs[i].xadvance=12;
  strcpy(message_text,"Short message");assert(!hud_message_expanded());
  char long_text[1000]="";
- for(int i=0;i<8;i++)strcat(long_text,"Description complète : forêt, débris et mystérieuse inscription. ");
+ for(int i=0;i<8;i++)strcat(long_text,"Description complète : forêt, débris. Ёжик и ёлка. Český text. ");
  strcpy(message_text,long_text);assert(hud_message_expanded());
  for(int w=1200;w<=1600;w+=400){canvas_w=w;check(long_text);}
  now=3999;assert(hud_message_expanded());

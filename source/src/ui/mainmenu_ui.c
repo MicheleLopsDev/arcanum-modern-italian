@@ -3712,6 +3712,41 @@ bool mainmenu_ui_save_game_handle_delete(void)
     return true;
 }
 
+static bool mainmenu_present_loading_label(const char* text)
+{
+    if (!modern_ui_enabled()) return false;
+    SDL_Renderer* renderer;
+    if (tig_video_renderer_get(&renderer) != TIG_OK || SDL_GetRenderTarget(renderer)) return false;
+    int width, height, logical_width, logical_height;
+    SDL_RendererLogicalPresentation presentation;
+    if (!SDL_GetRenderOutputSize(renderer, &width, &height)
+        || !SDL_GetRenderLogicalPresentation(renderer, &logical_width, &logical_height, &presentation)) {
+        return false;
+    }
+
+    SDL_Texture* label = modern_ui_loading_label(renderer, text, height / 30.0f);
+    if (!label) return false;
+    float label_width, label_height;
+    SDL_GetTextureSize(label, &label_width, &label_height);
+    if (label_width > width * 0.9f) {
+        label_height *= width * 0.9f / label_width;
+        label_width = width * 0.9f;
+    }
+    SDL_FRect destination = {(width - label_width) / 2, (height - label_height) / 2,
+        label_width, label_height};
+    Uint8 r, g, b, a;
+    SDL_GetRenderDrawColor(renderer, &r, &g, &b, &a);
+    bool drawn = SDL_SetRenderLogicalPresentation(renderer, width, height, SDL_LOGICAL_PRESENTATION_DISABLED)
+        && SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255)
+        && SDL_RenderClear(renderer)
+        && SDL_RenderTexture(renderer, label, NULL, &destination)
+        && SDL_RenderPresent(renderer);
+    SDL_SetRenderDrawColor(renderer, r, g, b, a);
+    SDL_SetRenderLogicalPresentation(renderer, logical_width, logical_height, presentation);
+    SDL_DestroyTexture(label);
+    return drawn;
+}
+
 // 0x544440
 void mainmenu_ui_last_save_create(void)
 {
@@ -3748,10 +3783,11 @@ void mainmenu_ui_last_save_create(void)
 
             mes_file_entry.num = 5; // "Loading Save Game..."
             mes_get_msg(mainmenu_ui_mainmenu_mes_file, &mes_file_entry);
-            tig_window_text_write(mainmenu_ui_window_handle, mes_file_entry.str, &rect);
-
             tig_mouse_hide();
-            tig_window_display();
+            if (!mainmenu_present_loading_label(mes_file_entry.str)) {
+                tig_window_text_write(mainmenu_ui_window_handle, mes_file_entry.str, &rect);
+                tig_window_display();
+            }
             strncpy(name, path, 8);
             name[8] = '\0';
             sub_5432B0(name);

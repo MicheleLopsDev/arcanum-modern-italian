@@ -6,7 +6,7 @@ it. Starting the engine directly redirects to the launcher. A launch marker
 allows the engine to continue after an update, an explicit skip or an offline
 check; it is a routing convention, not authentication.
 
-The window supports English and French. Release notes come from the published
+The window supports English, French and Spanish. Release notes come from the published
 GitHub release and retain their original language. Players can scroll the notes,
 turn off automatic game startup, or play without updating. Checking the release
 service has a six-second timeout; loading release history has a separate
@@ -17,25 +17,26 @@ The News tab shows the five latest stable releases, grouped by version. The note
 ## UAP and Hotfix preparation
 
 Before starting the game, the launcher checks for an optional UAP 2.0.2 Base +
-Race Mod installation or UAP Hotfixes 1.1.0. Offers require an explicit choice;
+Race Mod installation or UAP Hotfixes 1.2.0. Offers require an explicit choice;
 automatic game startup pauses while an offer is shown. Skipping a Renaissance
 update does not skip this check. Closing an unanswered offer does not remember
 a refusal. A failed preparation leaves manual game startup available.
 
 The bundled UAP helper detects the game edition, preserves existing choices,
-verifies downloads, backs up saves and activates completed overlays. Its existing
-English/French paths and markers are unchanged. The launcher's display language
-does not select the language of game data. macOS automatic preparation requires
+verifies downloads, backs up saves and activates completed overlays. With eligible English game files,
+selecting ES also offers the [Spanish text pack](uap-es.md). The launcher
+selects Spanish by default for all Spanish system language variants. Changing
+the launcher language leaves existing game files intact. macOS automatic preparation requires
 version 13 or later, as do the bundled extraction tools.
 
 The initial check is logged in `modern-ui/uap-probe.log`; installation progress
-and logs remain under `modern-ui/uap-en`, `modern-ui/uap-fr` or
+and logs remain under `modern-ui/uap-en`, `modern-ui/uap-fr`, `modern-ui/uap-es` or
 `modern-ui/uap-hotfix/en` and `fr`. Preparation is completed before the engine
 starts and loads these overlays. HD map preparation remains in the game.
 
 ## Update boundaries
 
-Only newer stable releases from `cdomergue/arcanum-modern` are eligible. The
+Only newer stable releases from `adraenor/arcanum-modern` are eligible. The
 launcher selects its platform ZIP, checks its SHA-256 against `SHA256SUMS.txt`,
 then verifies the target, version and every file in the package manifest.
 Extraction rejects traversal, duplicate paths, links, oversized payloads and

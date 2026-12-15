@@ -47,7 +47,7 @@ void modern_tutorial_load(void)
     if(!SDL_GetPathInfo("ArcanumModern/tutorial/base/tutorial/session-v1",&info))return;
     if(!tig_file_repository_add("ArcanumModern/tutorial/base"))return;
     if(!mes_load("tutorial/fr/journal.mes",&tutorial_journal_fr))return;
-    if(!mes_load("tutorial/en/journal.mes",&tutorial_journal_en)){
+    if(!mes_load(modern_uap_spanish() ? "tutorial/es/journal.mes" : "tutorial/en/journal.mes",&tutorial_journal_en)){
         mes_unload(tutorial_journal_fr);
         tutorial_journal_fr=MES_FILE_HANDLE_INVALID;
         return;

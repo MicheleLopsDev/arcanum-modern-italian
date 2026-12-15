@@ -695,6 +695,11 @@ void options_ui_music_volume_set(int value)
     settings_set_value(&settings, MUSIC_VOLUME_KEY, value);
 }
 
+bool modern_options_in_play(void)
+{
+    return options_ui_in_play;
+}
+
 bool modern_options_state(int index,ModernOption* option)
 {
     return options_ui_started && index>=0 && index<MAX_CONTROLS

@@ -109,6 +109,37 @@ static void check_progression(void)
     critter_give_xp(pc,-50);assert(stat_base_get(pc,STAT_EXPERIENCE_POINTS)==2600);
     puts("PASS: real-time combat with passive hero, difficulty applied once, scripted XP deductions preserved");
 
+    assert(modern_progression_limit()==50 && modern_progression_rules(false).rate==100);
+    modern_progression_set_rules((ProgressionRules){50,25},false);
+    critter_give_xp(pc,1);
+    assert(modern_progression_save());
+    modern_progression_reset();
+    assert(modern_progression_load() && modern_progression_rules(false).rate==25);
+    critter_give_xp(pc,3);assert(stat_base_get(pc,STAT_EXPERIENCE_POINTS)==2601);
+    critter_give_xp(pc,-1);assert(stat_base_get(pc,STAT_EXPERIENCE_POINTS)==2600);
+    modern_progression_set_rules((ProgressionRules){50,75},false);
+    modern_combat_xp_add(pc,100);progression_settle();
+    assert(stat_base_get(pc,STAT_EXPERIENCE_POINTS)==2675 && stat_base_get(junior,STAT_EXPERIENCE_POINTS)==2675);
+    modern_progression_set_rules((ProgressionRules){50,50},false);
+    critter_give_xp(pc,100);assert(stat_base_get(pc,STAT_EXPERIENCE_POINTS)==2725);
+    level_set(pc,49);level_set(junior,49);
+    modern_combat_xp_add(pc,2000000000);progression_settle();
+    assert(stat_base_get(pc,STAT_LEVEL)==50 && stat_base_get(junior,STAT_LEVEL)==50);
+    assert(stat_base_get(pc,STAT_EXPERIENCE_POINTS)==level_experience_for_level(50));
+    assert(level_experience_points_to_next_level(pc)==0);
+    modern_progression_set_rules((ProgressionRules){100,100},false);
+    critter_give_xp(pc,2000000000);
+    assert(stat_base_get(pc,STAT_LEVEL)==100 && stat_base_get(junior,STAT_LEVEL)==100);
+    modern_progression_set_rules((ProgressionRules){50,75},false);
+    int points=stat_base_get(pc,STAT_UNSPENT_POINTS);
+    assert(gamelib_save("SlotP003","Progression - lowered cap"));
+    assert(gamelib_load("SlotP003"));pc=player_get_local_pc_obj();
+    assert(modern_progression_limit()==50 && modern_progression_rules(false).rate==75);
+    critter_give_xp(pc,100);
+    assert(stat_base_get(pc,STAT_LEVEL)==100 && stat_base_get(pc,STAT_UNSPENT_POINTS)==points);
+    assert(stat_base_get(pc,STAT_EXPERIENCE_POINTS)==level_experience_for_level(100));
+    puts("PASS: campaign rules, fractional rewards, party caps and preservation above lowered cap");
+    modern_progression_set_rules((ProgressionRules){0,100},false);
     assert(level_experience_for_level(50)==1300000 && level_maximum()>100);
     for(int level=2;level<=level_maximum();level++)
         assert(level_experience_for_level(level)>level_experience_for_level(level-1));
@@ -123,10 +154,24 @@ static void check_progression(void)
     printf("PASS: level 51/101, increasing XP thresholds and safe integer ceiling (level %d)\n",level_maximum());
 
     assert(modern_progression_save());
+    TigFile* saved=tig_file_fopen("Save\\Current\\modern-progression.dat","rb");assert(saved);
+    int prefix[3];assert(tig_file_fread(prefix,sizeof(prefix),1,saved)==1);
+    assert(prefix[0]==1 && prefix[2]==0);
+    tig_file_fclose(saved);
     TigFile* invalid=tig_file_fopen("Save\\Current\\modern-progression.dat","wb");assert(invalid);
     int version=99;assert(tig_file_fwrite(&version,sizeof(version),1,invalid)==1);tig_file_fclose(invalid);
     assert(!modern_progression_load());
+    int legacy[]={1,450,0};
+    TigFile* old=tig_file_fopen("Save\\Current\\modern-progression.dat","wb");assert(old);
+    assert(tig_file_fwrite(legacy,sizeof(legacy),1,old)==1);tig_file_fclose(old);
+    assert(modern_progression_load() && modern_encounter_grace_remaining()==450);
+    assert(modern_progression_limit()==level_maximum() && modern_progression_rules(false).rate==100);
+    old=tig_file_fopen("Save\\Current\\modern-progression.dat","wb");assert(old);
+    assert(tig_file_fwrite(legacy,sizeof(legacy),1,old)==1);
+    assert(tig_file_fwrite("XPR1",4,1,old)==1);tig_file_fclose(old);
+    assert(!modern_progression_load());
     tig_file_remove("Save\\Current\\modern-progression.dat");
     assert(modern_progression_load() && modern_encounter_grace_remaining()==0);
+    assert(modern_progression_limit()==level_maximum() && modern_progression_rules(false).rate==100);
     puts("PASS: corrupt extra state rejected; legacy saves without extra state accepted");
 }

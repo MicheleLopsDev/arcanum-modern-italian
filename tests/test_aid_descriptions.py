@@ -24,6 +24,8 @@ for e in data['entries']:
     def numbers(text):
         return Counter(re.findall(r'\d+', generator.TOKEN.sub('', text)))
     en, fr = numbers(e['en']), numbers(e['fr'])
+    assert en == numbers(e['es']), e
+    assert generator.TOKEN.findall(e['es']) == generator.TOKEN.findall(e['en']), e
     if e['id'] == 10138:
         fr['120'] -= 1  # The shared limit is repeated for clarity in French.
     if e['id'] == 30759:
@@ -45,6 +47,16 @@ code = r'''
 #include <string.h>
 #include <strings.h>
 typedef uint32_t Uint32;
+typedef uint16_t Uint16;
+static char* SDL_UCS4ToUTF8(Uint32 c,char* dst){
+    if(c<128)*dst++=(char)c;
+    else {
+        if(c>=2048){*dst++=(char)(224|(c>>12));*dst++=(char)(128|((c>>6)&63));}
+        else *dst++=(char)(192|(c>>6));
+        *dst++=(char)(128|(c&63));
+    }
+    return dst;
+}
 #define SDL_arraysize(a) (sizeof(a)/sizeof((a)[0]))
 #define SDL_strcasecmp strcasecmp
 /* Model SDL's UTF-8 iterator; the production encoding boundary is below. */
@@ -70,6 +82,8 @@ static void objid_id_to_str(char* dst,ObjectID oid){assert(oid.type==2);strcpy(d
 static int obj_field_int32_get(int64_t o,int f){assert(o);return fields[f];}
 static bool obj_handle_is_valid(int64_t o){assert(o);return valid;}
 static bool item_is_identified(int64_t o){assert(o);return identified;}
+static bool spanish;
+static bool modern_uap_spanish(void){return spanish;}
 static bool modern_ui_enabled(void){return enabled;}
 static const char* gamelib_current_module_name_get(void){return module;}
 static const char* tr(const char* fr,const char* en){return french?fr:en;}
@@ -83,10 +97,11 @@ static const char* label(int n){assert(n>=0);return missing_label?NULL:"Libell\x
 #define modern_intgame_text label
 '''
 code += (UI/'modern_encoding.h').read_text().replace('#include <SDL3/SDL.h>', '')
-code += function('from_game') + '\n' + function('game_text')
+code += function('game_text')
 code += '\n#include "modern_aid.inc"\n'
 code += r'''
 int main(void){
+    game_encoding = parse_game_encoding("windows-1252");
     char out[2000],utf8[8192],roundtrip[8192];
     assert(modern_ui_item_description(1,out,sizeof(out)));
     assert(strstr(out,"Libell\xe9") && strstr(out,"3/3"));
@@ -94,15 +109,15 @@ int main(void){
     for(size_t i=0;i<SDL_arraysize(modern_aid_entries);i++){
         const ModernAidEntry* e=&modern_aid_entries[i];
         assert(aid_entry(e->id)==e);
-        for(int lang=0;lang<2;lang++){
-            french=lang;
-            assert(aid_expand(tr(e->fr,e->en),utf8,sizeof(utf8)));
+        for(int lang=0;lang<3;lang++){
+            french=lang==1;spanish=lang==2;
+            assert(aid_expand(spanish?e->es:tr(e->fr,e->en),utf8,sizeof(utf8)));
             assert(!strchr(utf8,'@'));
             to_game(utf8,out,sizeof(out));from_game(out,roundtrip,sizeof(roundtrip));
             assert(!strcmp(utf8,roundtrip)); /* accents, apostrophes, multiplication */
         }
     }
-    french=true;
+    spanish=false;french=true;
     /* All unique fixes resolve by persistent identity, independent of location
      * or inherited effect field. Also verify the guard against reused IDs. */
     for(size_t i=0;i<SDL_arraysize(modern_aid_variants);i++){
@@ -141,7 +156,7 @@ int main(void){
     assert(!aid_expand("@s",utf8,sizeof(utf8)));
     assert(!aid_expand("@s999@",utf8,sizeof(utf8)));
     assert(!aid_expand("éé",utf8,3));
-    puts("PASS: 854 bilingual descriptions, 201 unique variants, MES labels, CP1252 round trips, identification, module isolation and bounds");
+    puts("PASS: 854 trilingual descriptions, 201 unique variants, MES labels, CP1252 round trips, identification, module isolation and bounds");
 }
 '''
 with tempfile.TemporaryDirectory(prefix='arcanum-aid-test-') as directory:

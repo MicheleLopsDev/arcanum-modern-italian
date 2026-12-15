@@ -56,6 +56,7 @@ static void click_action(int action)
 {
     capture_frame(NULL);int index=-1;
     for(int i=0;i<button_count;i++)if(buttons[i].action==action)index=i;
+    if(index<0)fprintf(stderr,"Missing menu action %d in window %d\n",action,mainmenu_ui_window_type_get());
     assert(index>=0);
     int w,h;SDL_GetWindowSize(window,&w,&h);SDL_FRect r=buttons[index].rect;
     SDL_Event event;SDL_zero(event);event.type=SDL_EVENT_MOUSE_BUTTON_DOWN;
@@ -86,18 +87,37 @@ static void check_labels(void)
     SDL_GetRenderClipRect(renderer,&after);assert(!memcmp(&old_clip,&after,sizeof(after)));
     SDL_SetRenderClipRect(renderer,NULL);mouse_x=x;mouse_y=y;
 }
+static void check_large_font(void)
+{
+    /* A large menu font must fit the atlas with both alphabets present. */
+    float saved_density = density;
+    NativeFont large = {0};
+    density = 2880.0f / 900.0f;
+    assert(make_font(&large, book_font_data, 63.0f));
+    assert(large.size == 63.0f && large.density > 0);
+    assert(large.glyphs[glyph_index(0x0401)].xadvance > 0);
+    assert(large.glyphs[glyph_index(0x010D)].xadvance > 0);
+    SDL_DestroyTexture(large.texture);
+    density = saved_density;
+}
+
 static void check_settings(void)
 {
     FILE* file=fopen("modern-ui/settings.ini","w");assert(file);fputs("TextSize=24\n",file);fclose(file);
     load_settings();assert(text_scale==125);
     file=fopen("modern-ui/settings.ini","w");assert(file);fputs("ButtonTextScale=150\nTextSize=22\n",file);fclose(file);
-    load_settings();assert(text_scale==150);
+    load_settings();assert(text_scale==100 && button_scale==150);
+    file=fopen("modern-ui/settings.ini","w");assert(file);fputs("TextScale=125\n",file);fclose(file);
+    load_settings();assert(text_scale==125 && button_scale==125);
     file=fopen("modern-ui/settings.ini","w");assert(file);fputs("TextScale=75\nButtonTextScale=150\nTextSize=26\n",file);fclose(file);
-    load_settings();assert(text_scale==75);
+    load_settings();assert(text_scale==75 && button_scale==150);
     file=fopen("modern-ui/settings.ini","w");assert(file);fputs("ButtonTextScale=10000\nTextSize=-2\nTextScale=88\n",file);fclose(file);
-    load_settings();assert(text_scale==100);
+    load_settings();assert(text_scale==100 && button_scale==100);
+    modern_progression_set_rules((ProgressionRules){100,75},true);
     text_scale=125;save_settings();text_scale=75;
     load_settings();assert(text_scale==125);
+    assert(modern_progression_rules(true).cap==100 && modern_progression_rules(true).rate==75);
+    modern_progression_set_rules((ProgressionRules){50,100},true);
     text_scale=100;save_settings();
 }
 #include "check-portrait-in-game.inc"
@@ -319,6 +339,23 @@ int main(int argc,char** argv)
     puts("Initialize native interface");gamelib_splash_clear();assert(modern_ui_init());
     printf("Test process %ld, SDL window %u, isolated directory %s\n",(long)getpid(),SDL_GetWindowID(window),argv[1]);
 
+    if(SDL_getenv("ARCANUM_CHECK_SPANISH")){
+        assert(modern_uap_spanish());
+        assert(!strcmp(tr("Niveau maximum","Level cap"),"Nivel máximo"));
+        assert(!strcmp(modern_tutorial_dialog_path("dlg\\48874_guide.dlg"),"tutorial\\es\\48874_guide.dlg"));
+        assert(strstr(modern_tutorial_quest_text(1980),"Lobos"));
+        mes_file_handle_t books;
+        assert(mes_load("mes\\gamebook.mes",&books));
+        MesFileEntry entry;
+        int long_entries=0;
+        assert(mes_find_first(books,&entry));
+        do {
+            if(strlen(entry.str)>=2000)long_entries++;
+        } while(mes_find_next(books,&entry));
+        assert(long_entries==13);
+        assert(mes_unload(books));
+        puts("PASS: Spanish UI, guide, journal and 13 full-length book entries");
+    }
     capture_dir=argv[2];
     if(argc==4 && !strcmp(argv[3],"--party-fixture"))create_party_fixture();
     else assert(gamelib_load(argc==4?argv[3]:"Slot0002"));
@@ -343,10 +380,11 @@ int main(int argc,char** argv)
 
     const char* portrait_check=SDL_getenv("ARCANUM_CHECK_PORTRAIT");
     if(portrait_check){check_portrait_in_game(pc,portrait_check);return 0;}
+    check_large_font();
     check_settings();
     const int scales[]={75,100,125,150};
     for(int s=0;s<4;s++){
-        text_scale=scales[s];update_geometry();check_labels();
+        button_scale=text_scale=scales[s];update_geometry();check_labels();
         assert(fonts[0].size==text_size()&&fonts[1].size==text_size());
         assert(fonts[2].size==24*scales[s]/100.0f&&fonts[3].size==30*scales[s]/100.0f);
         assert(fonts[BUTTON_FONT].size==text_size()&&fonts[MENU_BUTTON_FONT].size==text_size());
@@ -372,7 +410,7 @@ int main(int argc,char** argv)
             SDL_WarpMouseInWindow(window,0,0);
         }
         if(scales[s]==125){
-            click_action(203);assert(text_scale==150);capture_frame(NULL);assert(fonts[0].size==30);
+            click_action(203);assert(text_scale==150);capture_frame(NULL);assert(fonts[0].size==30 && fonts[BUTTON_FONT].size==25);
             click_action(202);assert(text_scale==125);
             text_scale=75;load_settings();assert(text_scale==125);
         }
@@ -391,15 +429,29 @@ int main(int argc,char** argv)
     }
     mainmenu_ui_start(MM_TYPE_IN_PLAY);modern_ui_tick();click_action(502);
     assert(mainmenu_ui_window_type_get()==MM_WINDOW_OPTIONS);capture_frame("graphics-150");
+    assert(pad_value_pair(475)==474);
+    click_action(474);click_action(474);capture_frame("graphics-split");
+    assert(text_scale==150 && button_scale==100 && fonts[BUTTON_FONT].size==20 && fonts[1].size==30);
+    click_action(475);assert(button_scale==125 && text_scale==150);
     click_action(426);assert(text_scale==125);
     click_action(426);assert(text_scale==100);
     click_action(426);assert(text_scale==75);capture_frame("graphics-75");
     click_action(428);assert(text_scale==100);
     click_action(427);assert(text_scale==125);
     click_action(427);assert(text_scale==150);
-    text_scale=100;load_settings();assert(text_scale==150);
+    text_scale=button_scale=75;load_settings();assert(text_scale==150 && button_scale==100);
     capture_frame("graphics-persisted-150");
     click_action(428);assert(text_scale==100);capture_frame("graphics-default");
+    click_action(406);assert(modern_options_in_play());
+    click_action(477);click_action(478);capture_frame("rules-100");
+    assert(modern_progression_rules(false).cap==100 && modern_progression_rules(false).rate==75);
+    click_action(477);click_action(478);click_action(478);
+    assert(modern_progression_rules(false).cap==0 && modern_progression_rules(false).rate==25);
+    assert(modern_progression_rules(true).cap==50 && modern_progression_rules(true).rate==100);
+    button_scale=text_scale=150;capture_frame("rules-150");
+    click_action(476);click_action(479);
+    assert(modern_progression_rules(false).cap==100 && modern_progression_rules(false).rate==50);
+    click_action(407);
     /* Check atlas packing and logical bounds at common low/high DPI outputs. */
     const int sizes[][2]={{800,600},{1920,1080},{3840,2160}};
     for(int i=0;i<3;i++) {
@@ -407,7 +459,12 @@ int main(int argc,char** argv)
         text_scale=150;update_geometry();check_labels();
         for(int f=0;f<FONT_COUNT;f++)assert(fonts[f].texture&&fonts[f].density==density);
         SDL_FRect content=bottom_bar_message_rect();
-        assert(content.h>=3*text_line_height());
+        assert(content.h>=3*text_size());
+        SDL_FRect slot=bottom_bar_rect(536,14,94,94);
+        text_scale=75;update_geometry();
+        SDL_FRect small=bottom_bar_rect(536,14,94,94);
+        assert(!memcmp(&small,&slot,sizeof(slot)) && fonts[BUTTON_FONT].size==30);
+        text_scale=150;update_geometry();
         assert(bottom_bar_rect(0,0,BOTTOM_BAR_SOURCE_WIDTH,BOTTOM_BAR_SOURCE_HEIGHT).x>=0);
         char size_name[80];snprintf(size_name,sizeof(size_name),"graphics-%dx%d-150",sizes[i][0],sizes[i][1]);capture_frame(size_name);
         assert(fonts[4].size==63&&fonts[MENU_BUTTON_FONT].size==30);
@@ -418,7 +475,22 @@ int main(int argc,char** argv)
     logbook_ui_open(pc);capture_frame("journal-800x600-150");logbook_ui_close();
     assert(inven_ui_create(pc,OBJ_HANDLE_NULL,INVEN_UI_MODE_INVENTORY));
     capture_frame("inventory-800x600-150");inven_ui_destroy();
-    text_scale=100;save_settings();
+    /* Skip the optional first-run invitation in the disposable fixture. */
+    tutorial_checked=true;tutorial_invite=false;
+    mainmenu_ui_start(MM_TYPE_DEFAULT);
+    mainmenu_ui_close(false);
+    mainmenu_ui_window_type_set(MM_WINDOW_MAINMENU);
+    mainmenu_ui_open();tig_mouse_show();modern_ui_tick();
+    click_action(501);click_action(406);
+    assert(!modern_options_in_play() && options_tab==0);
+    assert(pad_value_pair(476)==476 && pad_value_pair(479)==478);
+    capture_frame("rules-new-game-800x600");
+    click_action(477);click_action(478);
+    modern_progression_set_rules((ProgressionRules){50,100},true);
+    load_settings();modern_progression_reset();
+    assert(modern_progression_limit()==100 && modern_progression_rules(false).rate==75);
+    modern_progression_set_rules((ProgressionRules){50,100},true);
+    button_scale=text_scale=100;save_settings();
     puts("PASS: real font bounds, French/English wrapping, complete hover labels, 75–150%, click holds, persisted preferences and shared reading fonts");
     return 0;
 }
