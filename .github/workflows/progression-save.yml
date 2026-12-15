@@ -1,0 +1,40 @@
+name: Progression save compatibility
+on:
+  push:
+    paths:
+      - '.github/workflows/progression-save.yml'
+      - 'source/src/game/gamelib.c'
+      - 'source/src/game/modern_progression*'
+      - 'source/src/game/modern_save_log.inc'
+      - 'tests/test_modern_progression_file.py'
+      - 'tests/test_save_diagnostics.py'
+  pull_request:
+    paths:
+      - '.github/workflows/progression-save.yml'
+      - 'source/src/game/gamelib.c'
+      - 'source/src/game/modern_progression*'
+      - 'source/src/game/modern_save_log.inc'
+      - 'tests/test_modern_progression_file.py'
+      - 'tests/test_save_diagnostics.py'
+permissions:
+  contents: read
+
+jobs:
+  synthetic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /source/src/game/gamelib.c
+            /source/src/game/modern_progression.h
+            /source/src/game/modern_progression_file.inc
+            /source/src/game/modern_save_log.inc
+            /tests/test_modern_progression_file.py
+            /tests/test_save_diagnostics.py
+      - run: |
+          python3 tests/test_modern_progression_file.py
+          python3 tests/test_save_diagnostics.py

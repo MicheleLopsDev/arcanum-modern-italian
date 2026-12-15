@@ -1318,7 +1318,16 @@ static bool gamelib_load_internal(const char* name)
 
     save_diagnostic_phase = "finalize";
     gamelib_save_log("load_phase", "");
-    if (!background_rules_saved_objects_valid() || !modern_world_updates_finish_load() || !modern_progression_load()) {
+    const char* failed_final_check = NULL;
+    if (!background_rules_saved_objects_valid()) {
+        failed_final_check = "background_rules";
+    } else if (!modern_world_updates_finish_load()) {
+        failed_final_check = "world_updates";
+    } else if (!modern_progression_load()) {
+        failed_final_check = "progression";
+    }
+    if (failed_final_check != NULL) {
+        gamelib_save_log("load_finalize_failure", failed_final_check);
         modern_world_updates_abort_load();
         in_load = false;
         return false;

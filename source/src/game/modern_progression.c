@@ -16,27 +16,16 @@
 #include "game/timeevent.h"
 #include "game/ui.h"
 
-#define PROGRESSION_XP_MAX 2000000000
-#define PROGRESSION_GROUPS 128
-#define ENCOUNTER_GRACE_MS 5000
+#include "modern_progression_file.inc"
 
 typedef struct PendingCombatXP {
     int64_t leader;
     int amount;
 } PendingCombatXP;
 
-/* Existing v1 readers stop after the pending awards. Keep that prefix intact
- * and identify the optional settings block separately. */
-static const char rules_tag[4] = {'X','P','R','1'};
 static ProgressionRules new_game = {50, 100};
 static ProgressionRules current = {50, 100};
 static unsigned xp_remainder;
-
-static bool valid_rules(ProgressionRules rules)
-{
-    return (rules.cap == 0 || rules.cap == 50 || rules.cap == 100)
-        && rules.rate >= 25 && rules.rate <= 100 && rules.rate % 25 == 0;
-}
 
 ProgressionRules modern_progression_rules(bool defaults)
 {
@@ -176,62 +165,39 @@ void modern_progression_tick(void)
     }
 }
 
+static int progression_write_award(int index, void* data)
+{
+    int64_t leader = pending[index].leader;
+    *(ObjectID*)data = obj_handle_is_valid(leader) ? obj_get_id(leader) : (ObjectID){.type = OID_TYPE_NULL};
+    return pending[index].amount;
+}
+
+static bool progression_read_award(const void* data, int amount)
+{
+    int64_t leader = obj_pool_perm_lookup(*(const ObjectID*)data);
+    if (!leader) return true;
+    if (obj_field_int32_get(leader, OBJ_F_TYPE) != OBJ_TYPE_PC) return false;
+    for (int i = 0; i < pending_count; i++) {
+        if (pending[i].leader == leader) return false;
+    }
+    pending[pending_count++] = (PendingCombatXP){leader, amount};
+    return true;
+}
+
 /* Optional member of the existing save archive: native data.sav stays intact. */
 bool modern_progression_save(void)
 {
-    TigFile* file=tig_file_fopen(progression_path,"wb");if(!file)return false;
-    unsigned version=1;
-    bool ok=tig_file_fwrite(&version,sizeof(version),1,file)==1
-        && tig_file_fwrite(&grace_remaining,sizeof(grace_remaining),1,file)==1
-        && tig_file_fwrite(&pending_count,sizeof(pending_count),1,file)==1;
-    for(int i=0;ok && i<pending_count;i++) {
-        ObjectID id=obj_handle_is_valid(pending[i].leader)?obj_get_id(pending[i].leader):(ObjectID){.type=OID_TYPE_NULL};
-        ok=tig_file_fwrite(&id,sizeof(id),1,file)==1
-            && tig_file_fwrite(&pending[i].amount,sizeof(pending[i].amount),1,file)==1;
-    }
-    if(ok)ok=tig_file_fwrite(rules_tag,sizeof(rules_tag),1,file)==1
-        && tig_file_fwrite(&current.cap,sizeof(int),1,file)==1
-        && tig_file_fwrite(&current.rate,sizeof(int),1,file)==1
-        && tig_file_fwrite(&xp_remainder,sizeof(xp_remainder),1,file)==1;
-    if(tig_file_fclose(file)!=0)ok=false;
-    return ok;
+    ObjectID id;
+    return progression_file_save(progression_path, grace_remaining, pending_count,
+        &id, sizeof(id), progression_write_award, current, xp_remainder);
 }
 
 bool modern_progression_load(void)
 {
     modern_progression_reset();
-    /* Older campaigns always used the extended curve at the normal rate. */
-    current = (ProgressionRules){0, 100};
-    if(!tig_file_exists(progression_path,NULL))return true;
-    TigFile* file=tig_file_fopen(progression_path,"rb");if(!file)return false;
-    unsigned version=0,grace=0;int count=0;
-    bool ok=tig_file_fread(&version,sizeof(version),1,file)==1 && version==1
-        && tig_file_fread(&grace,sizeof(grace),1,file)==1 && grace<=ENCOUNTER_GRACE_MS
-        && tig_file_fread(&count,sizeof(count),1,file)==1 && count>=0 && count<=PROGRESSION_GROUPS;
-    for(int i=0;ok && i<count;i++) {
-        ObjectID id;int amount;
-        ok=tig_file_fread(&id,sizeof(id),1,file)==1
-            && tig_file_fread(&amount,sizeof(amount),1,file)==1 && amount>=0 && amount<=PROGRESSION_XP_MAX;
-        if(!ok)break;
-        int64_t leader=obj_pool_perm_lookup(id);
-        if(!leader)continue;
-        if(obj_field_int32_get(leader,OBJ_F_TYPE)!=OBJ_TYPE_PC){ok=false;break;}
-        for(int j=0;j<pending_count;j++)if(pending[j].leader==leader)ok=false;
-        if(ok)pending[pending_count++]=(PendingCombatXP){leader,amount};
-    }
-    if(ok) {
-        int position=tig_file_ftell(file),length=tig_file_filelength(file);
-        if(position<0 || length<position)ok=false;
-        else if(length>position) {
-            char tag[sizeof(rules_tag)];
-            ok=tig_file_fread(tag,sizeof(tag),1,file)==1 && memcmp(tag,rules_tag,sizeof(tag))==0
-                && tig_file_fread(&current.cap,sizeof(int),1,file)==1
-                && tig_file_fread(&current.rate,sizeof(int),1,file)==1 && valid_rules(current)
-                && tig_file_fread(&xp_remainder,sizeof(xp_remainder),1,file)==1
-                && xp_remainder<100 && xp_remainder%25==0 && tig_file_ftell(file)==length;
-        }
-    }
-    if(tig_file_fclose(file)!=0)ok=false;
-    if(!ok){modern_progression_reset();return false;}
-    grace_remaining=grace;return true;
+    ObjectID id;
+    ProgressionFileResult result = progression_file_load(progression_path,
+        &id, sizeof(id), progression_read_award, &grace_remaining, &current, &xp_remainder);
+    if (result == PROGRESSION_FILE_INVALID) modern_progression_reset();
+    return result == PROGRESSION_FILE_OK;
 }
