@@ -578,8 +578,9 @@ void main_loop(void)
                         break;
                     case SDL_SCANCODE_F8:
                         mainmenu_ui_feedback_loading();
-                        sub_543220();
-                        mainmenu_ui_feedback_loading_completed();
+                        if (!sub_543220() || !gamelib_last_load_recovered_progression()) {
+                            mainmenu_ui_feedback_loading_completed();
+                        }
                         break;
                     case SDL_SCANCODE_F11:
                         if (gamelib_cheat_level_get() >= 3) {

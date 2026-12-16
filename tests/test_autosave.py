@@ -48,6 +48,16 @@ static void gamelib_savelist_create(GameSaveList* list){list->count=0;list->name
 static void gamelib_savelist_destroy(GameSaveList* list){for(unsigned i=0;i<list->count;i++)free(list->names[i]);free(list->names);}
 static bool gamelib_delete(const char* name){char path[260];snprintf(path,sizeof(path),"save\\%s.gsi",name);if(tig_file_remove(path))return false;const char* extensions[]={".tfaf",".tfai",".bmp"};for(int i=0;i<3;i++){snprintf(path,sizeof(path),"save\\%.8s%s",name,extensions[i]);tig_file_remove(path);}return true;}
 static bool gamelib_save(const char* name,const char* description){write_count++;char path[260];const char* extensions[]={".tfaf",".tfai",".bmp"};for(int i=0;i<3;i++){snprintf(path,sizeof(path),"save\\%s%s",name,extensions[i]);add_file(path);}snprintf(path,sizeof(path),"save\\%s%s.gsi",name,description);add_file(path);return !fail_save;}
+static int publish_count, stage_rename_count;
+static bool gamelib_save_staged(const char* name,const char* description){
+    assert(!strcmp(name,"MdrnAuto"));
+    stage_rename_count=rename_count;
+    return gamelib_save(name,description);
+}
+static void gamelib_save_published(void){
+    assert(rename_count==stage_rename_count+4);
+    publish_count++;
+}
 static void mes_get_msg(int handle,MesFileEntry* entry){(void)handle;assert(entry->num==5056);entry->str="Enregistrement rapide";}
 static int mainmenu_ui_mes_file(void){return 1;}
 static bool gamelib_in_reset(void){return reset_state;}
@@ -77,12 +87,12 @@ int main(void){
  gamelib_save("Slot0012","Manual");int manual_files=file_count;write_count=0;
  for(int i=0;i<8;i++){modern_autosave_reset();modern_autosave_before_map_change();assert(autosaves()==(i<3?i+1:3));assert_complete();}
  assert(find_file("save\\Slot0012Manual.gsi")>=0);assert(file_count==manual_files+12);
- assert(save_failure_messages==0);
+ assert(save_failure_messages==0 && publish_count==8);
  for(int fail=0;fail<=4;fail++){
   char snapshot[256][TIG_MAX_PATH];int old_count=file_count;memcpy(snapshot,files,sizeof(files));fail_save=fail==0;fail_rename=fail;rename_count=0;
   modern_autosave_before_map_change();assert(file_count==old_count);for(int i=0;i<old_count;i++)assert(find_file(snapshot[i])>=0);assert_complete();
  }
- assert(save_failure_messages==5);
+ assert(save_failure_messages==5 && publish_count==8);
  fail_save=fail_rename=0;
  {int count=write_count;modern_autosave_after_combat();modern_autosave_before_combat();assert(write_count==count+1);assert_complete();now+=1000;modern_autosave_tick();assert(write_count==count+1);}
  bool* guards[]={&tutorial,&reset_state,&load_state,&save_state,&menu,&worldmap,&dialog,&teleport,&combat,&dead,&unconscious,&armed};

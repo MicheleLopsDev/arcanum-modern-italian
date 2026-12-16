@@ -13,12 +13,15 @@ adapter = progression[progression.index("ModernProgressionLoadResult modern_prog
 gamelib = (src / "game/gamelib.c").read_text()
 autosave = (src / "game/modern_autosave.c").read_text()
 menu = (src / "ui/mainmenu_ui.c").read_text()
+main_source = (src / "main.c").read_text()
 start = gamelib.index('    save_diagnostic_phase = "finalize";')
 finalize = gamelib[start:gamelib.index("    ui_progressbar_update(MODULE_COUNT + 2);", start)]
 life = gamelib[gamelib.index("static bool progression_recovery_pending;"):gamelib.index("// 0x403410")]
 wrapper = gamelib[gamelib.index("bool gamelib_load(const char* name)"):gamelib.index("// 0x403790")]
 autosave_write = autosave[autosave.index("static bool autosave_write(void)\n"):autosave.index("void modern_autosave_reset(void)")]
 menu_load = menu[menu.index("bool sub_5432B0(const char* name)\n"):menu.index("// 0x543380")]
+quickload = menu[menu.index("bool sub_543220(void)\n"):menu.index("// 0x5432B0")]
+f8 = main_source[main_source.index("case SDL_SCANCODE_F8:"):main_source.index("case SDL_SCANCODE_F11:")]
 save_log = (src / "game/modern_save_log.inc").read_text()
 
 harness = r'''
@@ -260,7 +263,7 @@ typedef struct { unsigned count; const char** names; } GameSaveList;
 typedef struct { unsigned count; } TigFileList;
 
 static bool in_load, save_impl_ok, final_load_ok = true, autosave_running;
-static int check, stop_at, aborted, warnings, feedback, pruned, renamed, fail_rename;
+static int check, stop_at, aborted, warnings, feedback, failed_feedback, pruned, renamed, fail_rename;
 static bool background_rules_saved_objects_valid(void) { assert(check == 0); return ++check != stop_at; }
 static bool modern_world_updates_finish_load(void) { assert(check == 1); return ++check != stop_at; }
 static void modern_world_updates_abort_load(void) { aborted++; }
@@ -311,6 +314,8 @@ static void ui_display_msg(UiMessage* message)
     assert(message->type == UI_MSG_TYPE_EXCLAMATION);
     if (!strcmp(message->str, "Game Loaded Successfully.")) {
         ++feedback;
+    } else if (!strcmp(message->str, "Save Game Corrupt! Load Failed!")) {
+        ++failed_feedback;
     } else {
         assert(!in_load && strstr(message->str, "uncapped") && strstr(message->str, "100%")
             && strstr(message->str, "Options > Game"));
@@ -348,7 +353,8 @@ static void mes_get_msg(int f, MesFileEntry* out)
 {
     assert(f == 1);
     if (out->num == 5056) out->str = "Autosave";
-    else { assert(out->num == 5000); out->str = "Game Loaded Successfully."; }
+    else if (out->num == 5000) out->str = "Game Loaded Successfully.";
+    else { assert(out->num == 5001); out->str = "Save Game Corrupt! Load Failed!"; }
 }
 static void autosave_remove_stage(void) {}
 static int tig_file_rename(const char* a, const char* b)
@@ -365,7 +371,8 @@ static void mainmenu_ui_feedback_saving_failed(void) {}
 
 ''' + autosave_write + r'''
 
-static struct { int version; const char* module_name; } mainmenu_ui_gsi = {25, "Synthetic"};
+typedef struct { int version; const char* module_name; } GameSaveInfo;
+static GameSaveInfo mainmenu_ui_gsi = {25, "Synthetic"};
 static int mainmenu_ui_mainmenu_mes_file = 1;
 static bool mainmenu_ui_start_new_game = true;
 static void sub_542200(void) {}
@@ -376,6 +383,28 @@ static void sub_5412D0(void) {}
 static const char* modern_world_updates_error(void) { return ""; }
 
 ''' + menu_load + r'''
+
+static bool mainmenu_ui_active, mainmenu_ui_gsi_loaded, quickinfo_available = true;
+static int loading_feedback, completed_feedback, saveinfo_cleanup;
+static const char* gamelib_last_save_name(void) { return "SlotAuto"; }
+static bool gamelib_saveinfo_load(const char* path, GameSaveInfo* info)
+{
+    assert(!strcmp(path,"SlotAuto") && info==&mainmenu_ui_gsi);
+    return quickinfo_available;
+}
+static void gamelib_saveinfo_exit(GameSaveInfo* info) { assert(info==&mainmenu_ui_gsi); ++saveinfo_cleanup; }
+static void mainmenu_ui_feedback_loading(void) { ++loading_feedback; }
+static void mainmenu_ui_feedback_loading_completed(void) { ++completed_feedback; }
+
+''' + quickload + r'''
+
+static void dispatch_quickload(void)
+{
+    enum { SDL_SCANCODE_F8 = 65 };
+    switch (SDL_SCANCODE_F8) {
+''' + f8 + r'''
+    }
+}
 
 static int log_count(const char* event)
 {
@@ -468,11 +497,41 @@ static void test_final_load(void)
     assert(warnings == 2 && aborted == 37);
 }
 
+static void test_quickload(void)
+{
+    unsigned char bytes[FILE_MAX];
+    size_t p = prefix(bytes, 1, expected_grace, 1);
+    fixture(bytes, tail(bytes, p, "XPR1", 1, 75, 50));
+    int before = warnings, normal_feedback = feedback;
+    dispatch_quickload();
+    assert(warnings == before + 1 && feedback == normal_feedback && loading_feedback == 1);
+    assert(completed_feedback == 0 && saveinfo_cleanup == 1 && gamelib_last_load_recovered_progression());
+
+    // This attempt stops before gamelib_load(), leaving the previous getter true.
+    quickinfo_available = false;
+    dispatch_quickload();
+    assert(gamelib_last_load_recovered_progression() && warnings == before + 1);
+    assert(loading_feedback == 2 && completed_feedback == 1 && saveinfo_cleanup == 1);
+    quickinfo_available = true;
+
+    fixture(bytes, p + 1);
+    dispatch_quickload();
+    assert(!gamelib_last_load_recovered_progression() && warnings == before + 1 && failed_feedback == 1);
+    assert(loading_feedback == 3 && completed_feedback == 2 && saveinfo_cleanup == 2);
+
+    fixture(bytes, tail(bytes, p, "XPR1", 50, 75, 50));
+    dispatch_quickload();
+    assert(!gamelib_last_load_recovered_progression() && warnings == before + 1 && feedback == normal_feedback + 1);
+    assert(loading_feedback == 4 && completed_feedback == 3 && saveinfo_cleanup == 3);
+    assert(gamelib_progression_recovery_pending()); /* Only a successful published save clears it. */
+}
+
 int main(void)
 {
     test_progression();
     test_final_load();
-    puts("PASS: strict XPR1 boundary; 42 recovered / 144 valid combinations; read-only loads, warning lifecycle, real publication seam");
+    test_quickload();
+    puts("PASS: strict XPR1 boundary; 42 recovered / 144 valid combinations; read-only loads, warning/quickload lifecycle, real publication seam");
     return 0;
 }
 '''
