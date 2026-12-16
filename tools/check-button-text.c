@@ -309,6 +309,7 @@ static void check_native_map_note(void)
 #include "check-companion-journal.inc"
 #include "check-map-coordinates.inc"
 #include "check-gamepad-ui.inc"
+#include "check-tutorial-gamepad.inc"
 
 /* Run with --party-fixture and ARCANUM_CHECK_WORLD_EDGES=1. Read before
  * HUD composition and presentation so the test also works on GPU backends. */
@@ -421,7 +422,8 @@ int main(int argc,char** argv)
     highres_config_load();
     TigInitInfo init={0};init.width=1360;init.height=768;init.bpp=32;
     init.texture_width=init.texture_height=2048;init.flags=TIG_INITIALIZE_WINDOWED|TIG_INITIALIZE_NO_SOUND;
-    if(SDL_getenv("ARCANUM_CHECK_TUTORIAL_PORTRAIT") || SDL_getenv("ARCANUM_CHECK_MAP_COORDINATES"))init.flags &= ~TIG_INITIALIZE_NO_SOUND;
+    if(SDL_getenv("ARCANUM_CHECK_TUTORIAL_PORTRAIT") || SDL_getenv("ARCANUM_CHECK_TUTORIAL_GAMEPAD")
+        || SDL_getenv("ARCANUM_CHECK_MAP_COORDINATES"))init.flags &= ~TIG_INITIALIZE_NO_SOUND;
     init.art_file_path_resolver=name_resolve_path;init.art_id_reset_func=name_normalize_aid;init.sound_file_path_resolver=gsound_resolve_path;
     puts("Initialize TIG");assert(tig_init(&init)==TIG_OK);intgame_set_iso_window_width(init.width);intgame_set_iso_window_height(init.height);
     puts("Initialize game");GameInitInfo game={0};assert(intgame_create_iso_window(&game.iso_window_handle)&&gamelib_init(&game));
@@ -454,6 +456,7 @@ int main(int argc,char** argv)
     int64_t pc=player_get_local_pc_obj();object_flags_unset(pc,OF_OFF);
     location_origin_set(obj_field_int64_get(pc,OBJ_F_LOCATION));iso_interface_refresh();
 
+    if(SDL_getenv("ARCANUM_CHECK_TUTORIAL_GAMEPAD")){check_tutorial_gamepad();return 0;}
     if(SDL_getenv("ARCANUM_CHECK_WORLD_EDGES")){check_world_edges();return 0;}
     if(SDL_getenv("ARCANUM_CHECK_CONFIRMATION")){check_confirmation();return 0;}
     if(SDL_getenv("ARCANUM_CHECK_GAMEPAD")){check_gamepad_ui();return 0;}

@@ -1,5 +1,5 @@
 ﻿ID	FR	EN
-TUTORIAL_HELLO	Bonjour et bienvenue dans Arcanum Renaissance. Ce tutoriel vous fera découvrir ce qui rend ce mod unique.	Hello, and welcome to Arcanum Renaissance. In this tutorial, you will discover what makes this mod unique.
+TUTORIAL_HELLO	Bienvenue dans Arcanum Renaissance. Ce tutoriel présente les fonctionnalités du mod. Certaines étapes nécessitent un clavier, même si vous jouez à la manette.	Welcome to Arcanum Renaissance. This tutorial introduces the mod’s features. Some steps require a keyboard, even when playing with a controller.
 TUTORIAL_GUIDE	Parlez au garde dans la maison et invitez-le à rejoindre le groupe.	Talk to the guard in the house and ask him to join you.
 TUTORIAL_MOVE	Le portrait du garde affiche sa vie et sa fatigue. Cliquez sur le plancher pour marcher ensemble.	The guard’s portrait shows his health and fatigue. Click the floor to walk together.
 TUTORIAL_CAMERA	Utilisez la molette pour zoomer. Dans les options graphiques, la caméra peut suivre le personnage ou rester libre.	Use the wheel to zoom. Graphics options let the camera follow your character or move freely.
@@ -41,3 +41,7 @@ INVITATION_03	Commencer le tutoriel	Start tutorial
 INVITATION_04	Plus tard	Later
 INVITATION_05	Ne plus proposer	Don’t ask again
 BUTTON_SKIP	Passer	Skip
+CONTROLS_QUESTION	Quelles commandes voulez-vous apprendre ?	Which controls would you like to learn?
+BUTTON_KEYBOARD	Clavier / souris	Keyboard / mouse
+BUTTON_GAMEPAD	Manette	Gamepad
+BUTTON_SKIP_GAMEPAD	Passer [View]	Skip [View]

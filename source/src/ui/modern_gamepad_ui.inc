@@ -34,6 +34,7 @@ static int pad_screen(void)
 {
     int screen=mainmenu_ui_is_active()?100+mainmenu_ui_window_type_get():native_panel();
     if(journal)screen=20;
+    if(tutorial_choosing)screen=310;
     if(confirming_menu)screen=300;
     if(album.pages)screen=301;
     if(portrait_editor.active)screen=302;
@@ -210,6 +211,8 @@ static void pad_collect_focus(void)
         PadFocus* n=&pad_focus_nodes[i];
         if(screen==pad_draw_context && n->action==previous.action && n->x==previous.x && n->y==previous.y){pad_focus_index=i;break;}
     }
+    if(tutorial_choosing && screen!=pad_draw_context && gamepad.active && pad_focus_count==2)
+        pad_focus_index=1;
     pad_draw_context=screen;
     if(pad_focus_index<0 && pad_focus_count)pad_focus_index=0;
 }
@@ -320,6 +323,7 @@ static void pad_cancel(void)
 {
     if(save_directory_open){save_directory_cancel();return;}
     modern_pad_log("cancel",pad_screen(),intgame_mode_get());
+    if(party_menu_obj){party_menu_obj=0;return;}
     if(pad_binding.type){pad_binding.type=HOTKEY_NONE;modern_pad_barrier(&gamepad);return;}
     if(pad_radial){pad_radial=false;pad_radial_slot=-1;modern_pad_barrier(&gamepad);return;}
     if(inven_ui_drag_item_obj_get()){sub_575770();return;}
@@ -422,6 +426,10 @@ static void pad_world_activate(void)
     if(!actor || !critter_is_active(actor))return;
     if(pad_cursor_mode && hud_region(mouse_x,mouse_y)) {
         int action=hit(mouse_x,mouse_y);
+        if(party_region(mouse_x,mouse_y)){
+            party_action_obj=party_button_object(action);
+            party_menu_obj=0;
+        }
         if(action>=0){tactical_pressed_actor=actor;pending_action=action;}
         return;
     }
@@ -459,6 +467,13 @@ static void pad_ui_tick(void)
     modern_pad_clear_edges(&gamepad);
     if(!gamepad.active){pad_radial=false;return;}
     if(pressed&PAD_BUTTON(SDL_GAMEPAD_BUTTON_EAST)){pad_cancel();return;}
+    if(tutorial_pad_visible && tutorial_next_rect.w>0 && !native_menu() && !pad_radial && !pad_binding.type
+        && ((pressed&PAD_BUTTON(SDL_GAMEPAD_BUTTON_BACK)) ||
+            ((pressed&PAD_BUTTON(SDL_GAMEPAD_BUTTON_SOUTH)) && pad_cursor_mode && inside(tutorial_next_rect,mouse_x,mouse_y)))){
+        tutorial_skip=true;
+        modern_pad_barrier(&gamepad);
+        return;
+    }
     if(pressed&PAD_BUTTON(SDL_GAMEPAD_BUTTON_START)) {
         if(pad_modal())pad_cancel();
         else if(in_game) {
@@ -484,6 +499,13 @@ static void pad_ui_tick(void)
     /* Leaving combat is not an actor action: native threat checks still apply. */
     if(!modal && in_game && !menu_suspended && !slide_ui_is_active()
         && (pressed&PAD_BUTTON(SDL_GAMEPAD_BUTTON_NORTH))) {
+        if(pad_cursor_mode && !combat_realtime_active() && party_region(mouse_x,mouse_y)){
+            int action=hit(mouse_x,mouse_y);
+            if(action>=1800 && action<1800+party_count){
+                party_open_commands(party_button_object(action),mouse_y);
+                return;
+            }
+        }
         modern_intgame_gamepad_combat();modern_pad_log("combat-toggle",screen,combat_turn_based_is_active());return;
     }
     if(pad_binding.type) {
@@ -635,7 +657,7 @@ static void pad_draw(void)
     pad_collect_focus();
     if(!gamepad.active || !gamepad.enabled || !gamepad.device)return;
     if(pad_radial || pad_binding.type){pad_draw_wheel();return;}
-    if(pad_modal() && !(confirming_menu && confirmation_texture) && !pad_cursor_mode && pad_focus_index>=0) {
+    if(pad_modal() && !((confirming_menu || tutorial_choosing) && confirmation_texture) && !pad_cursor_mode && pad_focus_index>=0) {
         SDL_FRect r=pad_focus_nodes[pad_focus_index].rect;
         r.x-=3;r.y-=3;r.w+=6;r.h+=6;outline(r,(SDL_Color){255,227,151,255});
         r.x-=1;r.y-=1;r.w+=2;r.h+=2;outline(r,GOLD);

@@ -1,26 +1,26 @@
-﻿Doublage du tutoriel Arcanum Renaissance
+﻿Arcanum Renaissance tutorial voice recording
 
-Les scripts tutoriel-fr.txt et tutoriel-en.txt reprennent exactement les textes
-actuels des encadrés, dans leur ordre de lecture. Le fichier TSV aligne les langues.
-36 textes de leçon, dont l’accueil, le choix du portrait et les deux variantes de comparaison.
-Les six textes d’invitation et de boutons figurent à part, en fin de fichier.
+Record one English MP3 per bracketed ID. Read only the sentence below the ID.
+Use the exact ID as the filename, for example TUTORIAL_PAD_GUIDE.mp3. Place
+lesson recordings in resources/tutorial/sound/. The game uses English audio
+with English, French or Spanish subtitles.
 
-Enregistrer un fichier par identifiant et par langue, par exemple :
-fr/TUTORIAL_GUIDE.wav et en/TUTORIAL_GUIDE.wav.
-Ne pas lire les identifiants. Pour TUTORIAL_COMPARE_1, la comparaison est déjà
-active ; pour TUTORIAL_COMPARE_2, le joueur doit l’activer.
-Les touches entre crochets ajoutées dynamiquement à l’écran ne font pas partie
-de la voix, puisqu’elles dépendent des raccourcis choisis par le joueur.
-Les dialogues du garde et les textes du journal ne sont pas des encadrés tutoriels
-et ne sont pas inclus dans ces scripts.
+Gamepad
+  Record only the 15 lines in gamepad-en.txt. The other lessons use the
+  existing narration from tutoriel-en.txt, including both equipment
+  comparison variants and the closing line. Screen prompts show the
+  controller buttons even when the narration is shared. A missing
+  gamepad recording leaves its lesson playable with subtitles.
 
-Les MP3 anglais sont utilisés dans les deux langues. TUTORIAL_HELLO précède
-TUTORIAL_GUIDE de 9 secondes. Les identifiants INVITATION et BUTTON_SKIP restent
-sans voix. Les textes français servent aux sous-titres.
-Installation : python tutorial/install-voice.py VOICES GAME
-L’export se régénère avec :
-python tutorial/export-voiceover.py
+Keyboard and mouse
+  tutoriel-en.txt contains 36 lessons. TUTORIAL_COMPARE_1 plays when
+  comparison is already on. TUTORIAL_COMPARE_2 explains how to turn it on.
+  The invitation, control selection and button labels are unvoiced.
+  tutoriel-fr.txt and tutoriel-fr-en.tsv provide translation references.
 
-Le dialogue du garde figure dans garde-en.txt. Les enregistrements anglais
-48874-1.mp3 et 48874-10.mp3 accompagnent les répliques 1 et 10 dans les deux
-langues. Ils sont intégrés au pack tutoriel par tools/tutorial/build-content.py.
+Guard dialogue
+  garde-en.txt covers lines 1 and 10. The corresponding audio files are
+  resources/tutorial/speech/16106/v1_m.mp3 and v10_m.mp3.
+
+Run python tutorial/export-voiceover.py from the repository root to regenerate
+the lesson scripts. The build assembles the pack with tools/tutorial/build-content.py.

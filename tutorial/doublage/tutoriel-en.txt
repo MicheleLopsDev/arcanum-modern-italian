@@ -1,5 +1,5 @@
 ﻿[TUTORIAL_HELLO]
-Hello, and welcome to Arcanum Renaissance. In this tutorial, you will discover what makes this mod unique.
+Welcome to Arcanum Renaissance. This tutorial introduces the mod’s features. Some steps require a keyboard, even when playing with a controller.
 
 [TUTORIAL_GUIDE]
 Talk to the guard in the house and ask him to join you.
@@ -125,3 +125,15 @@ Don’t ask again
 
 [BUTTON_SKIP]
 Skip
+
+[CONTROLS_QUESTION]
+Which controls would you like to learn?
+
+[BUTTON_KEYBOARD]
+Keyboard / mouse
+
+[BUTTON_GAMEPAD]
+Gamepad
+
+[BUTTON_SKIP_GAMEPAD]
+Skip [View]

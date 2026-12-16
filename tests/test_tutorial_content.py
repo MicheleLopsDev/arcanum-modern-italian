@@ -28,7 +28,8 @@ class TutorialContentTests(unittest.TestCase):
         self.assertTrue((base / 'scr/48874_guide.scr').is_file())
         self.assertEqual(len(list((base / 'tutorial/mobs').glob('*.mob'))), 7)
         self.assertEqual(len(list((base / 'townmap/tutorial-island').glob('*.bmp'))), 32)
-        self.assertEqual(len(list((base / 'sound/tutorial').glob('TUTORIAL_*.mp3'))), 36)
+        self.assertEqual({p.name for p in (base / 'sound/tutorial').glob('*.mp3')},
+                         {p.name for p in (ROOT / 'resources/tutorial/sound').glob('*.mp3')})
         self.assertEqual((base / 'sound/tutorial/TUTORIAL_PORTRAIT.mp3').read_bytes(),
                          (ROOT / 'resources/tutorial/sound/TUTORIAL_PORTRAIT.mp3').read_bytes())
         for line in ('1', '10'):
@@ -47,6 +48,38 @@ class TutorialContentTests(unittest.TestCase):
         # Ensure zero extracted base-game MES files are shipped.
         for forbidden in ('gamequest.mes', 'townmap.mes', 'gamequestlog.mes', 'game_rd_npc_m2m.mes'):
             self.assertEqual(list(output.rglob(forbidden)), [])
+
+    def test_gamepad_recording_script_and_voice_pack(self):
+        spec = importlib.util.spec_from_file_location('voiceover', ROOT / 'tutorial/export-voiceover.py')
+        voiceover = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(voiceover)
+        script = voiceover.gamepad_script()
+        self.assertEqual(script, (ROOT / 'tutorial/doublage/gamepad-en.txt').read_text(encoding='utf-8'))
+        ids = {line[1:-1] for line in script.splitlines() if line.startswith('[')}
+        self.assertEqual(ids, self.builder.gamepad_voice_ids())
+        self.assertNotRegex(script, r'\[[ABXY]\]')
+        self.assertEqual(script.count('View'), 1)
+        self.assertIn('View', script.split('\n\n')[0])
+        self.assertEqual(ids, {'TUTORIAL_PAD_' + name for name in (
+            'HELLO MOVE CAMERA SEARCH TRANSFER HOTBAR BANK DETACH ZOOM NOTE '
+            'PORTRAIT SPELLS SKILLS SERVICES ROUTE').split()})
+        res = self.work / 'res'
+        shutil.copytree(ROOT / 'resources/tutorial', res)
+        self.builder.build(self.work / 'out', resources=res)
+        for voice in ids:
+            name = voice + '.mp3'
+            packed = self.work / 'out/base/sound/tutorial' / name
+            self.assertEqual((res / 'sound' / name).read_bytes(), packed.read_bytes())
+        sample = res / 'sound/TUTORIAL_PAD_MOVE.mp3'
+        sample.unlink()
+        with self.assertRaisesRegex(ValueError, 'missing=.*TUTORIAL_PAD_MOVE'):
+            self.builder.validate_resources(res)
+        sample.write_bytes(b'')
+        with self.assertRaisesRegex(ValueError, 'TUTORIAL_PAD_MOVE'):
+            self.builder.validate_resources(res)
+        sample.rename(res / 'sound/TUTORIAL_PAD_UNKNOWN.mp3')
+        with self.assertRaisesRegex(ValueError, 'TUTORIAL_PAD_UNKNOWN'):
+            self.builder.validate_resources(res)
 
     def test_rejects_missing_voice_clip_or_mob(self):
         res = self.work / 'res'

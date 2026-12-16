@@ -268,7 +268,13 @@ follow the connected controller's face-button labels.
 | Start / Options; Back / View | Pause menu; journal |
 
 Tilt the left stick slightly to walk or fully to run. Use the right stick to activate the cursor (for combat targets and action-point previews); moving the left stick returns to direct character control.
-Press A to interact with objects or NPCs in front of you. Hold RB to open the quick-access wheel (Character, Journal, Map, Inventory, Skills, Spells, Schematics, Rest, Fate Points).
+Press A to interact with objects or NPCs in front of you. Point at a companion’s portrait with the right stick and press Y to open their orders. Hold RB to open the quick-access wheel (Character, Journal, Map, Inventory, Skills, Spells, Schematics, Rest, Fate Points).
+
+Choose **Keyboard / mouse** or **Gamepad** when starting or replaying the
+island tutorial. The lessons keep your selection even if you use a trackpad.
+In the gamepad tutorial, **Back / View** skips an optional lesson. Press
+**D-pad up** to open the journal. Search and map notes accept text from
+the on-screen keyboard. On Steam Deck, press **Steam + X** to open it.
 
 On Steam Deck, use a Steam Input **Gamepad** layout so the game receives controller
 events. Keyboard/mouse layouts continue to use the keyboard controls instead.
