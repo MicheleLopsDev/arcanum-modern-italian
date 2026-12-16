@@ -607,9 +607,8 @@ static void pad_ui_tick(void)
         modern_intgame_gamepad_hover((int)(mouse_x*hrp_iso_window_width_get()/canvas_w),(int)(mouse_y*hrp_iso_window_height_get()/canvas_h));
 }
 
-static void pad_glyph(SDL_FRect r,SDL_GamepadButton button)
+static void pad_glyph_symbol(SDL_FRect r,SDL_GamepadButton button)
 {
-    outline(r,GOLD);
     SDL_GamepadButtonLabel label=gamepad.device?SDL_GetGamepadButtonLabel(gamepad.device,button):SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN;
     float cx=r.x+r.w/2,cy=r.y+r.h/2;
     SDL_SetRenderDrawColor(renderer,GOLD.r,GOLD.g,GOLD.b,255);
@@ -623,24 +622,20 @@ static void pad_glyph(SDL_FRect r,SDL_GamepadButton button)
     } else button_label(0,modern_pad_button_name(&gamepad,button),r,true,GOLD);
 }
 
-static void pad_wheel_label(const char* label,SDL_FRect rect)
+static void pad_glyph(SDL_FRect r,SDL_GamepadButton button)
 {
-    ButtonTextLayout layout=button_text_layout(BUTTON_FONT,label,rect.w,rect.h);
-    float gap=6*button_scale/100.0f;
-    float height=layout.ink[0].h+(layout.count==2?gap+layout.ink[1].h:0);
-    float y=rect.y+(rect.h-height)/2;
-    for(int i=0;i<layout.count;i++) {
-        SDL_FRect ink=layout.ink[i];
-        text_draw(BUTTON_FONT,layout.lines[i],rect.x+(rect.w-ink.w)/2-ink.x,y-ink.y,GOLD);
-        y+=ink.h+gap;
-    }
+    outline(r,GOLD);
+    pad_glyph_symbol(r,button);
 }
+
+#include "modern_gamepad_wheel.inc"
 
 static void pad_draw(void)
 {
     pad_collect_focus();
     if(!gamepad.active || !gamepad.enabled || !gamepad.device)return;
-    if(pad_modal() && !pad_cursor_mode && pad_focus_index>=0) {
+    if(pad_radial || pad_binding.type){pad_draw_wheel();return;}
+    if(pad_modal() && !(confirming_menu && confirmation_texture) && !pad_cursor_mode && pad_focus_index>=0) {
         SDL_FRect r=pad_focus_nodes[pad_focus_index].rect;
         r.x-=3;r.y-=3;r.w+=6;r.h+=6;outline(r,(SDL_Color){255,227,151,255});
         r.x-=1;r.y-=1;r.w+=2;r.h+=2;outline(r,GOLD);
@@ -649,35 +644,6 @@ static void pad_draw(void)
         TigRect target;object_get_rect(pad_target,0,&target);
         float sx=canvas_w/hrp_iso_window_width_get(),sy=canvas_h/hrp_iso_window_height_get();
         outline((SDL_FRect){target.x*sx-4,target.y*sy-4,target.width*sx+8,target.height*sy+8},GOLD);
-    }
-    if(pad_radial || pad_binding.type) {
-        float cx=canvas_w/2,cy=canvas_h/2;
-        bool menus=pad_radial && pad_menu_radial;
-        int selected=pad_binding.type?pad_binding_slot:pad_radial_slot;
-        int offset=pad_binding.type?(gamepad.left_trigger?10:0):pad_radial_offset;
-        float half_width=menus?410:280,half_height=menus?340:280;
-        fill((SDL_FRect){cx-half_width,cy-half_height,half_width*2,half_height*2},(SDL_Color){12,9,7,245});
-        int count=menus?9:10;
-        for(int i=0;i<count;i++) {
-            float angle=i*6.2831853f/count-1.5707963f;
-            float width=menus?180:98;
-            float height=menus?96:72;
-            SDL_FRect r={cx+(menus?310:215)*cosf(angle)-width/2,cy+(menus?290:215)*sinf(angle)-height/2,width,height};
-            fill(r,i==selected?(SDL_Color){96,64,27,255}:(SDL_Color){34,27,19,255});outline(r,i==selected?GOLD:MUTED);
-            if(menus)pad_wheel_label(game_text(modern_intgame_text(pad_menu_labels[i])),(SDL_FRect){r.x+5,r.y+8,r.w-10,r.h-16});
-            else {
-                Hotkey* hotkey=modern_hotkey_get(offset+i);
-                if(hotkey && hotkey->type!=HOTKEY_NONE)draw_art_id(hotkey->art_id,(SDL_FRect){r.x+28,r.y+7,42,42},true);
-                char number[16];snprintf(number,sizeof(number),"%s%d",offset?"Alt + ":"",(i+1)%10);button_label(0,number,(SDL_FRect){r.x,r.y+47,r.w,24},true,GOLD);
-            }
-        }
-        button_label(1,pad_binding.type?tr("A : affecter","A: assign"):menus?tr("Relâcher RB / R1","Release RB / R1"):tr("Relâcher LB / L1","Release LB / L1"),
-            (SDL_FRect){cx-145,cy-65,290,50},true,GOLD);
-        if(!menus)button_label(0,offset?tr("Barre Alt · LT maintenu","Alt bar · holding LT"):tr("LT : barre Alt","LT: Alt bar"),
-            (SDL_FRect){cx-145,cy-15,290,35},true,MUTED);
-        pad_glyph((SDL_FRect){cx-55,cy+18,28,28},SDL_GAMEPAD_BUTTON_EAST);
-        button_label(0,tr("Annuler","Cancel"),(SDL_FRect){cx-18,cy+18,100,28},false,MUTED);
-        return;
     }
     bool modal=pad_modal();
     bool binding=native_panel()==2 || native_panel()==5;

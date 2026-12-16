@@ -310,6 +310,58 @@ static void check_native_map_note(void)
 #include "check-map-coordinates.inc"
 #include "check-gamepad-ui.inc"
 
+static void check_confirmation(void)
+{
+    assert(confirmation_texture);
+    assert(SDL_SetWindowSize(window,1600,900));
+    button_scale=text_scale=100;
+    capture_frame("confirmation-world");
+    tutorial_checked=true;tutorial_invite=false;
+    mainmenu_ui_start(MM_TYPE_IN_PLAY);
+    capture_frame("confirmation-pause");
+    confirming_menu=true;
+    const int messages[]={5100,5150,5064};
+    const char* names[]={"confirmation-quit","confirmation-delete","confirmation-overwrite"};
+    for(int i=0;i<3;i++){
+        SDL_strlcpy(confirmation_text,menu_text(messages[i]),sizeof(confirmation_text));
+        assert(*confirmation_text);
+        capture_frame(names[i]);
+        assert(button_count==2 && buttons[0].action==450 && buttons[1].action==451);
+        for(int j=0;j<2;j++){
+            SDL_FRect r=buttons[j].rect;
+            assert(hit(r.x+r.w/2,r.y+r.h/2)==450+j);
+            assert(r.y+r.h<canvas_h && r.x>0 && r.x+r.w<canvas_w);
+        }
+    }
+    SDL_strlcpy(confirmation_text,menu_text(5100),sizeof(confirmation_text));
+    assert(SDL_SetWindowSize(window,800,600));button_scale=text_scale=150;
+    capture_frame("confirmation-large");
+    SDL_strlcat(confirmation_text,"\n",sizeof(confirmation_text));
+    SDL_strlcat(confirmation_text,menu_text(5150),sizeof(confirmation_text));
+    capture_frame("confirmation-multiline");
+    assert(buttons[0].rect.y+buttons[0].rect.h<canvas_h);
+    assert(SDL_SetWindowSize(window,2560,1440));button_scale=text_scale=100;
+    mainmenu_ui_close(false);
+    mainmenu_ui_window_type_set(MM_WINDOW_MAINMENU);
+    mainmenu_ui_open();
+    SDL_strlcpy(confirmation_text,menu_text(5100),sizeof(confirmation_text));
+    capture_frame("confirmation-title");
+    SDL_Event event={0};event.type=SDL_EVENT_MOUSE_BUTTON_DOWN;
+    event.button.button=SDL_BUTTON_LEFT;event.button.down=true;
+    for(int j=0;j<2;j++){
+        SDL_FRect r=buttons[j].rect;
+        event.button.x=(r.x+r.w/2)*2560/canvas_w;
+        event.button.y=(r.y+r.h/2)*1440/canvas_h;
+        event.type=SDL_EVENT_MOUSE_BUTTON_DOWN;event.button.down=true;
+        assert(handle_event(&event) && pressed_action==450+j);
+        SDL_Delay(120);
+        event.type=SDL_EVENT_MOUSE_BUTTON_UP;event.button.down=false;
+        assert(handle_event(&event) && pending_action==450+j);
+        pending_action=-1;
+    }
+    puts("PASS: localized confirmation dialogs, title and pause menus, large text, held clicks on both actions");
+}
+
 int main(int argc,char** argv)
 {
     if((argc!=3&&argc!=4)||chdir(argv[1])||access(".map-export-sandbox",R_OK))return 2;
@@ -364,6 +416,7 @@ int main(int argc,char** argv)
     int64_t pc=player_get_local_pc_obj();object_flags_unset(pc,OF_OFF);
     location_origin_set(obj_field_int64_get(pc,OBJ_F_LOCATION));iso_interface_refresh();
 
+    if(SDL_getenv("ARCANUM_CHECK_CONFIRMATION")){check_confirmation();return 0;}
     if(SDL_getenv("ARCANUM_CHECK_GAMEPAD")){check_gamepad_ui();return 0;}
     if(SDL_getenv("ARCANUM_CHECK_PARTY_HINTS")){check_party_hints();return 0;}
     if(SDL_getenv("ARCANUM_CHECK_NATIVE_MAP_NOTE")){check_native_map_note();return 0;}

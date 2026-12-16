@@ -487,6 +487,9 @@ There is no patch-generation step. Keep engine changes focused and preserve
 third-party notices. The [repository guide](repository.md) describes the layout,
 tool families and documentation.
 
+For UI work, use the [Interface Design Reference](design-reference.md) for
+layout, typography, iconography, control states, and the design review checklist.
+
 Focused tests are in `tests/` and use Python and, where needed, a C compiler.
 Examples:
 

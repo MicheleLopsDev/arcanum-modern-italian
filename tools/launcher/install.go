@@ -59,7 +59,7 @@ func allowed(name string) bool {
 	}
 	if strings.HasPrefix(name, "modern-ui/") {
 		asset := strings.TrimPrefix(name, "modern-ui/")
-		for _, item := range []string{"Book.ttf", "Heading.ttf", "FONT-LICENSE.txt", "menu-background.png", "main-menu.png", "single-player.png", "death-background.png", "inventory-actions.png", "skill-icons.png", "hud-atlas.png", "top-bar.png", "bottom-bar.png", "play-panel.png", "control-icons.png", "splash/splash1.png", "splash/splash2.png", "splash/splash3.png"} {
+		for _, item := range []string{"Book.ttf", "Heading.ttf", "FONT-LICENSE.txt", "menu-background.png", "main-menu.png", "single-player.png", "death-background.png", "inventory-actions.png", "skill-icons.png", "hud-atlas.png", "gamepad-wheel.png", "confirmation.png", "top-bar.png", "bottom-bar.png", "play-panel.png", "control-icons.png", "splash/splash1.png", "splash/splash2.png", "splash/splash3.png"} {
 			if asset == item {
 				return true
 			}

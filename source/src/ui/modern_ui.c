@@ -130,6 +130,7 @@ static size_t art_png_bytes;
 static SDL_Texture *wood_texture, *paper_texture;
 static SDL_Texture* menu_background;
 static SDL_Texture* main_menu_texture;
+static SDL_Texture* confirmation_texture;
 static float main_menu_width, main_menu_height;
 static SDL_Texture* single_player_texture;
 static float single_player_width, single_player_height;
@@ -181,6 +182,7 @@ static bool save_directory_event(SDL_Event* event);
 static void follow_walk_stop(void);
 static void pad_ui_tick(void);
 static void pad_draw(void);
+static void quickslot_hint(int slot,char* hint,size_t capacity,bool show_key);
 static void draw_pad_options(float x,float y,float w);
 static bool pad_options_action(int action);
 static bool pad_world_ready(void);
@@ -1903,31 +1905,7 @@ static void sheet_item(int64_t obj,int category,int index,const char** name,cons
 
 #include "modern_sheet.inc"
 
-static void draw_confirmation(void)
-{
-    float w=fminf(850,canvas_w-60), x=(canvas_w-w)/2, y=(canvas_h-340)/2;
-    frame((SDL_FRect){x,y,w,340});
-    centered(3,"Arcanum",canvas_w/2,y+28,GOLD);
-    /* Wrap locally, without changing the journal's pagination. */
-    char remaining[512];
-    const char* cursor=confirmation_text;
-    float line_y=y+99;
-    while (*cursor && line_y<y+215) {
-        SDL_strlcpy(remaining,cursor,sizeof(remaining));
-        size_t end=strlen(remaining);
-        while (end>0 && text_measure(1,remaining)>w-80) {
-            char* space=strrchr(remaining,' ');
-            if (!space) break;
-            end=(size_t)(space-remaining);*space=0;
-        }
-        centered(1,remaining,canvas_w/2,line_y,GOLD);
-        cursor+=end;
-        while (*cursor==' ') cursor++;
-        line_y+=31;
-    }
-    menu_button((SDL_FRect){x+40,y+251,(w-100)/2,54},450,menu_text(260),true);
-    menu_button((SDL_FRect){x+60+(w-100)/2,y+251,(w-100)/2,54},451,menu_text(54),true);
-}
+static void draw_confirmation(void);
 
 bool modern_ui_confirm(const char* message)
 {
@@ -2528,6 +2506,7 @@ void modern_ui_menu_tick(void)
 #include "modern_combat.inc"
 #include "modern_party.inc"
 #include "modern_gamepad_ui.inc"
+#include "modern_confirmation.inc"
 #include "modern_save_directory_ui.inc"
 
 /* Stable-size maintenance controls for the character currently controlled. */
@@ -2660,7 +2639,7 @@ static int hit(float x,float y)
     return -1;
 }
 
-static void quickslot_hint(int slot,char* hint,size_t capacity)
+static void quickslot_hint(int slot,char* hint,size_t capacity,bool show_key)
 {
     hint[0]=0;
     if(slot<0 || slot>=20)return;
@@ -2677,7 +2656,8 @@ static void quickslot_hint(int slot,char* hint,size_t capacity)
     else if(hk->type==HOTKEY_SKILL && hk->data>=0 && hk->data<4)
         SDL_strlcpy(name,sub_57A700(hk->data),sizeof(name));
     if(!*name)return;
-    snprintf(hint,capacity,"[%s%d] %s",slot>=10?tr("Maj + ","Shift + "):"",(slot+1)%10,game_text(name));
+    if(show_key)snprintf(hint,capacity,"[%s%d] %s",slot>=10?tr("Maj + ","Shift + "):"",(slot+1)%10,game_text(name));
+    else SDL_strlcpy(hint,game_text(name),capacity);
     if(hk->type==HOTKEY_ITEM_SPELL && hk->data>=0 && hk->data<SPELL_COUNT) {
         SDL_strlcat(hint," · ",capacity);
         SDL_strlcat(hint,game_text(spell_name(hk->data)),capacity);
@@ -2696,7 +2676,7 @@ static void draw_quickslot_hint(void)
             break;
         }
     }
-    char hint[4096];quickslot_hint(slot,hint,sizeof(hint));if(!*hint)return;
+    char hint[4096];quickslot_hint(slot,hint,sizeof(hint),true);if(!*hint)return;
     float width=fminf(fminf(540,canvas_w-24),fmaxf(150,text_measure(1,hint)+28));
     float xx=fmaxf(12,fminf(canvas_w-width-12,anchor.x+anchor.w/2-width/2));
     SDL_FRect content={xx+14,0,width-28,0};
@@ -3234,6 +3214,8 @@ bool modern_ui_init(void)
         if(top_bar_texture)SDL_SetTextureScaleMode(top_bar_texture,SDL_SCALEMODE_LINEAR);
     }
     bottom_bar_load();
+    pad_wheel_load();
+    confirmation_load();
     SDL_Surface* play_panel=SDL_LoadPNG("modern-ui/play-panel.png");
     if(play_panel) {
         play_panel_texture=SDL_CreateTextureFromSurface(renderer,play_panel);
@@ -3527,6 +3509,8 @@ void modern_ui_exit(void)
     SDL_DestroyTexture(top_bar_texture);top_bar_texture=NULL;
     SDL_DestroyTexture(bottom_bar_texture);bottom_bar_texture=NULL;
     for(int i=0;i<2;i++){SDL_DestroyTexture(bottom_bar_liquid[i]);bottom_bar_liquid[i]=NULL;}
+    SDL_DestroyTexture(confirmation_texture);confirmation_texture=NULL;
+    SDL_DestroyTexture(pad_wheel_texture);pad_wheel_texture=NULL;
     SDL_DestroyTexture(hud_atlas);hud_atlas=NULL;drawing_hud=false;
     SDL_DestroyTexture(play_panel_texture);play_panel_texture=NULL;drawing_play_panel=false;
     SDL_DestroyTexture(skill_icons_texture);skill_icons_texture=NULL;

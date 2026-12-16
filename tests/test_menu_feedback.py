@@ -29,6 +29,8 @@ typedef struct { int mouse_down_snd_id,mouse_up_snd_id,mouse_enter_snd_id,mouse_
 static MainMenuWindowInfo info={2,{{0},{1}}};
 static TigButtonData sounds[]={{3027,-1,3026,-1},{3000,3001,-1,-1}};
 static bool active=true,confirming_menu,hidden;
+static int gamepad,pulses;
+static void modern_pad_menu_pulse(int* pad){assert(pad==&gamepad);pulses++;}
 static int menu_hovered_action=-1,failed,played[32],count;
 static bool native_menu(void){return active;}
 static int mainmenu_ui_window_type_get(void){return 0;}
@@ -44,7 +46,7 @@ int main(void)
     menu_hover_sound(500);
     assert(count==1 && played[0]==3026);
     for(int i=0;i<100;i++)menu_hover_sound(500);
-    assert(count==1);
+    assert(count==1 && pulses==1);
     menu_button_sound(500,TIG_BUTTON_STATE_PRESSED);
     assert(count==2 && played[1]==3027);
     menu_button_sound(500,TIG_BUTTON_STATE_RELEASED);
@@ -64,7 +66,7 @@ int main(void)
     active=false;menu_button_sound(500,TIG_BUTTON_STATE_PRESSED);active=true;
     assert(count==5);
     menu_hovered_action=-1;menu_hover_sound(500);
-    assert(count==6 && played[5]==3026);
+    assert(count==6 && played[5]==3026 && pulses==3);
     puts("PASS: original hover/click/release IDs, one hover per entry, silent unsupported events, hidden/modal/inactive/invalid buttons");
 }
 '''
