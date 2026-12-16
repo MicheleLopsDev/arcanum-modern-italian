@@ -16,8 +16,25 @@ code=r'''
 #define TIG_MAX_PATH 260
 #define SDL_arraysize(a) (sizeof(a)/sizeof((a)[0]))
 #define SDL_strcasecmp strcasecmp
+#define SDL_strlen strlen
+#define SDL_snprintf snprintf
 #define tig_debug_printf(...) ((void)0)
+enum { SDL_PATHTYPE_DIRECTORY = 1 };
+typedef struct { int type; } SDL_PathInfo;
 typedef FILE TigFile;
+static const char* language;
+static const char* SDL_getenv(const char* name)
+{
+    assert(!strcmp(name, "ARCANUM_UI_LANGUAGE"));
+    return language;
+}
+static bool SDL_GetPathInfo(const char* path, SDL_PathInfo* info)
+{
+    struct stat status;
+    if (stat(path, &status) != 0) return false;
+    info->type = S_ISDIR(status.st_mode) ? SDL_PATHTYPE_DIRECTORY : 0;
+    return true;
+}
 static void SDL_strlcpy(char* dst,const char* src,size_t n){snprintf(dst,n,"%s",src);}
 static bool installed;
 static int added,removed,fail_at=-1;
@@ -30,6 +47,51 @@ static TigFile* tig_file_fopen_repository(const char* repo,const char* path){(vo
 void modern_uap_module_unload(void);
 '''+source+r'''
 static void marker(const char* lang,const char* text){char path[260];snprintf(path,260,"modern-ui/uap-%s",lang);mkdir(path,0700);snprintf(path,260,"modern-ui/uap-%s/active",lang);mkdir(path,0700);snprintf(path,260,"modern-ui/uap-%s/active/ready",lang);FILE* f=fopen(path,"wb");assert(f);fputs(text,f);fclose(f);}
+static void check_french_language_pack(void)
+{
+    const char* expected[] = {
+        "modern-ui/uap-fr/active/modules/arcanum.patch1",
+        "modern-ui/uap-fr/active/modules/arcanum.patch9",
+        "modern-ui/uap-fr/active/french-module.dat",
+        "modern-ui/uap-fr/active/hotfix/Arcanum.PATCH8",
+        "modern-ui/uap-fr/active/hotfix/french-module.dat",
+        "modern-ui/language-packs/ru/module",
+    };
+    marker("fr", "2.0.2-fr-1\n");
+    FILE* file = fopen("modern-ui/uap-fr/active/hotfix/Arcanum8.dat", "wb");
+    assert(file);
+    fclose(file);
+    assert(mkdir("modern-ui/language-packs", 0700) == 0);
+    assert(mkdir("modern-ui/language-packs/ru", 0700) == 0);
+    assert(mkdir(expected[5], 0700) == 0);
+    language = "ru";
+
+    added = removed = 0;
+    size_t full = SDL_arraysize(module_paths);
+    assert(!module_path_mount("extra", &full));
+    assert(!added);
+
+    fail_at = 5;
+    assert(!modern_uap_module_load("Arcanum"));
+    assert(added == 6 && removed == 5);
+    for (int i = 0; i < added; i++) assert(!strcmp(paths[i], expected[i]));
+    for (int i = 0; i < removed; i++) assert(!strcmp(removed_paths[i], expected[4 - i]));
+    modern_uap_module_unload();
+    assert(removed == 5);
+
+    fail_at = -1;
+    added = removed = 0;
+    assert(modern_uap_module_load("Arcanum"));
+    assert(added == 6 && !removed);
+    for (int i = 0; i < added; i++) assert(!strcmp(paths[i], expected[i]));
+
+    assert(modern_uap_module_load("Vormantown"));
+    assert(added == 7 && removed == 6);
+    for (int i = 0; i < removed; i++) assert(!strcmp(removed_paths[i], expected[5 - i]));
+    assert(!strcmp(paths[6], "modern-ui/uap-fr/active/modules/vormantown.patch9"));
+    modern_uap_module_unload();
+    assert(removed == 7 && !strcmp(removed_paths[6], paths[6]));
+}
 int main(void){
  mkdir("modern-ui",0700);assert(!modern_uap_ready());
  marker("en","partial");assert(!modern_uap_ready());
@@ -65,6 +127,30 @@ int main(void){
    assert(added==4&&!strcmp(paths[3],UAP_SPANISH "module.dat"));
    modern_uap_module_unload();assert(removed==4&&!strcmp(removed_paths[0],paths[3]));
    added=removed=0;assert(modern_uap_module_load("Vormantown"));assert(added==1);modern_uap_module_unload();
+   assert(mkdir("modern-ui/language-packs",0700)==0);
+   assert(mkdir("modern-ui/language-packs/zz",0700)==0);
+   assert(mkdir("modern-ui/language-packs/zz/global",0700)==0);
+   assert(mkdir("modern-ui/language-packs/zz/module",0700)==0);
+   language="zz";
+   added=removed=0;assert(modern_uap_load()&&modern_uap_spanish());
+   assert(added==10&&!strcmp(paths[8],UAP_SPANISH "global.dat")
+          &&!strcmp(paths[9],"modern-ui/language-packs/zz/global"));
+   added=removed=0;fail_at=4;assert(!modern_uap_module_load("Arcanum"));
+   assert(added==5&&removed==4&&!strcmp(removed_paths[0],UAP_SPANISH "module.dat"));
+   for(int i=0;i<4;i++)assert(!strcmp(removed_paths[i],paths[3-i]));
+   modern_uap_module_unload();assert(removed==4);
+   added=removed=0;fail_at=-1;assert(modern_uap_module_load("Arcanum"));
+   assert(added==5&&!strcmp(paths[3],UAP_SPANISH "module.dat")
+          &&!strcmp(paths[4],"modern-ui/language-packs/zz/module"));
+   assert(modern_uap_module_load("Vormantown"));
+   assert(added==6&&removed==5&&strstr(paths[5],"vormantown.patch9"));
+   for(int i=0;i<5;i++)assert(!strcmp(removed_paths[i],paths[4-i]));
+   modern_uap_module_unload();assert(removed==6);
+   language=NULL;
+   assert(rmdir("modern-ui/language-packs/zz/global")==0);
+   assert(rmdir("modern-ui/language-packs/zz/module")==0);
+   assert(rmdir("modern-ui/language-packs/zz")==0);
+   assert(rmdir("modern-ui/language-packs")==0);
    es=fopen(UAP_ROOT_EN "hotfix/ready","wb");assert(es);fputs("1.1.0-en-1\n",es);fclose(es);
    added=removed=0;assert(modern_uap_load()&&!modern_uap_spanish());assert(added==8);
   }
@@ -74,7 +160,8 @@ int main(void){
   added=removed=0;fail_at=french?7:6;assert(!modern_uap_load());assert(removed==fail_at);assert(!modern_uap_ready());disabled=false;fail_at=-1;
   char path[260];snprintf(path,260,"modern-ui/uap-%s/active/ready",lang);unlink(path);
  }
- puts("PASS: FR/EN/ES markers, external UAP precedence, language-specific files, module switching and failed-mount rollback");
+ check_french_language_pack();
+ puts("PASS: FR/EN/ES overlays, external language pack precedence, capacity, rollback and module switching");
 }
 '''
 with tempfile.TemporaryDirectory(prefix='arcanum-uap-mount-') as d:

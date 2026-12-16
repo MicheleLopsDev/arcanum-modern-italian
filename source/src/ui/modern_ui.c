@@ -241,8 +241,103 @@ static bool capturing, captured;
 #include "game/modern_uap.h"
 #include "modern_spanish.inc"
 
-const char* modern_ui_translate(const char* fr,const char* en)
+typedef struct UiTranslation {
+    const char* english;
+    const char* localized;
+} UiTranslation;
+
+static UiTranslation ui_translations[1024];
+static size_t ui_translation_count;
+static char* ui_translation_data;
+static bool ui_translation_loaded;
+
+static int ui_translation_compare(const void* lhs, const void* rhs)
 {
+    return SDL_strcmp(((const UiTranslation*)lhs)->english,
+        ((const UiTranslation*)rhs)->english);
+}
+
+/* Some translated labels are printf formats. Only accept the original
+ * conversion sequences, in order, and never permit a write conversion. */
+static bool ui_translation_format_matches(const char* english, const char* localized)
+{
+    while ((english = SDL_strchr(english, '%')) != NULL) {
+        localized = SDL_strchr(localized, '%');
+        if (!localized) return false;
+        size_t length = 1;
+        while (english[length] && SDL_strchr("-+ #0'123456789.*$hljztL", english[length])) length++;
+        if (english[length] && SDL_strchr("diuoxXfFeEgGaAcsp%", english[length])) length++;
+        else length = 1;
+        if (SDL_strncmp(english, localized, length) != 0) return false;
+        if (length == 1) {
+            size_t end = 1;
+            while (localized[end] && SDL_strchr("-+ #0'123456789.*$hljztL", localized[end])) end++;
+            if (localized[end] && SDL_strchr("diuoxXfFeEgGaAcspn%", localized[end])) return false;
+        }
+        english += length;
+        localized += length;
+    }
+    return SDL_strchr(localized, '%') == NULL;
+}
+
+static void ui_translation_load(void)
+{
+    ui_translation_loaded = true;
+    const char* locale = SDL_getenv("ARCANUM_UI_LANGUAGE");
+    if (!locale) return;
+    size_t length = SDL_strlen(locale);
+    if (length < 2 || length > 15) return;
+    for (size_t i = 0; i < length; i++) {
+        if ((locale[i] < 'a' || locale[i] > 'z') && locale[i] != '-') return;
+    }
+
+    char path[64];
+    SDL_snprintf(path, sizeof(path), "modern-ui/language-packs/%s/interface.tsv", locale);
+    SDL_PathInfo info;
+    if (!SDL_GetPathInfo(path, &info) || info.type != SDL_PATHTYPE_FILE || info.size > 256 * 1024) return;
+
+    size_t size;
+    ui_translation_data = SDL_LoadFile(path, &size);
+    if (!ui_translation_data) return;
+    if (size > 256 * 1024) {
+        SDL_free(ui_translation_data);
+        ui_translation_data = NULL;
+        return;
+    }
+
+    char* next = ui_translation_data;
+    while (*next && ui_translation_count < SDL_arraysize(ui_translations)) {
+        char* line = next;
+        char* end = SDL_strchr(line, '\n');
+        if (end) {
+            *end = '\0';
+            next = end + 1;
+        } else {
+            end = line + SDL_strlen(line);
+            next = end;
+        }
+        if (end > line && end[-1] == '\r') end[-1] = '\0';
+        if (*line == '#' || *line == '\0') continue;
+        char* value = SDL_strchr(line, '\t');
+        if (!value || value == line) continue;
+        *value++ = '\0';
+        if (!*value || SDL_strchr(value, '\t') || !ui_translation_format_matches(line, value)) continue;
+
+        ui_translations[ui_translation_count++] = (UiTranslation){line, value};
+    }
+
+    SDL_qsort(ui_translations, ui_translation_count, sizeof(ui_translations[0]), ui_translation_compare);
+    tig_debug_printf("Arcanum Modern: loaded %d interface translations from %s\n",
+        (int)ui_translation_count, path);
+}
+
+const char* modern_ui_translate(const char* fr, const char* en)
+{
+    if (!ui_translation_loaded) ui_translation_load();
+    UiTranslation key = {en, NULL};
+    const UiTranslation* match = SDL_bsearch(&key, ui_translations, ui_translation_count,
+        sizeof(ui_translations[0]), ui_translation_compare);
+    if (match) return match->localized;
     if (modern_uap_spanish()) return spanish_label(en);
     return strcmp(modern_intgame_text(0),"Niveau")==0?fr:en;
 }
@@ -3544,6 +3639,10 @@ void modern_ui_exit(void)
     if(combat_mode_file!=MES_FILE_HANDLE_INVALID){mes_unload(combat_mode_file);combat_mode_file=MES_FILE_HANDLE_INVALID;}
     if(option_boolean_file!=MES_FILE_HANDLE_INVALID){mes_unload(option_boolean_file);option_boolean_file=MES_FILE_HANDLE_INVALID;}
     modern_graphics_cancel();
+    SDL_free(ui_translation_data);
+    ui_translation_data = NULL;
+    ui_translation_count = 0;
+    ui_translation_loaded = false;
     tig_video_set_overlay(NULL);tig_video_set_cursor_overlay(NULL);tig_message_set_native_filter(NULL);
     for(int i=0;i<FONT_COUNT;i++) {SDL_DestroyTexture(fonts[i].texture);fonts[i].texture=NULL;}
     for(int i=0;i<art_count;i++) SDL_DestroyTexture(arts[i].texture);
