@@ -126,3 +126,22 @@ For companion-menu animation stops, see [follower diagnostics](follower-diagnost
 For hit outcomes, critical misses, protective shields and measured HP changes,
 see [combat diagnostics](combat-diagnostics.md). These use a separate bounded
 journal; older save/crash reports do not contain per-hit evidence.
+
+## XPR1 settings recovery
+
+`load_finalize_recovery` with detail `progression_xpr1` means the native
+progression prefix and awards loaded and the complete 16-byte XPR1 block
+had the right tag but invalid cap, XP rate or fractional XP. The load
+keeps the awards and encounter grace and resets all three values together
+to uncapped, 100%, and zero fractional XP. The player is warned after
+successful load and can adjust their campaign in Options > Game. A failed
+save or an autosave stage alone does not clear the recovery state; a
+successfully published manual, quick or automatic save does.
+
+This is not archive repair. A partial/extra/mistagged tail, rejected award
+or I/O error remains a failed load with the progression diagnostic.
+Existing optional-member absence still uses the legacy lookup/defaults and
+is not recorded as recovery. The recovery itself does not rewrite the
+archive or the restored working sidecar; a later deliberate or automatic
+save writes the same valid v1 layout. As before, quick-save or autosave
+rotation may replace its own slot when it publishes a later save.

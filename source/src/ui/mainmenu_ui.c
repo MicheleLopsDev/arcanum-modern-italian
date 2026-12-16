@@ -3089,12 +3089,14 @@ bool sub_5432B0(const char* name)
         if (gamelib_load(name)) {
             gamelib_current_mode_name_set(mainmenu_ui_gsi.module_name);
 
-            mes_file_entry.num = 5000; // "Game Loaded Successfully."
-            mes_get_msg(mainmenu_ui_mainmenu_mes_file, &mes_file_entry);
-
-            ui_message.type = UI_MSG_TYPE_EXCLAMATION;
-            ui_message.str = mes_file_entry.str;
-            ui_display_msg(&ui_message);
+            // The core load has already displayed the more specific warning.
+            if (!gamelib_last_load_recovered_progression()) {
+                mes_file_entry.num = 5000; // "Game Loaded Successfully."
+                mes_get_msg(mainmenu_ui_mainmenu_mes_file, &mes_file_entry);
+                ui_message.type = UI_MSG_TYPE_EXCLAMATION;
+                ui_message.str = mes_file_entry.str;
+                ui_display_msg(&ui_message);
+            }
 
             mainmenu_ui_start_new_game = false;
             sub_5412D0();

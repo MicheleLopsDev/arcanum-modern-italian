@@ -109,7 +109,12 @@ const char* gamelib_current_module_name_get(void);
 void gamelib_current_mode_name_set(const char* name);
 void gamelib_save_log(const char* event, const char* detail);
 bool gamelib_save(const char* name, const char* description);
+/* Autosave staging does not publish the player-visible slot. */
+bool gamelib_save_staged(const char* name, const char* description);
+void gamelib_save_published(void);
 bool gamelib_load(const char* name);
+bool gamelib_last_load_recovered_progression(void);
+bool gamelib_progression_recovery_pending(void);
 bool gamelib_delete(const char* name);
 const char* gamelib_last_save_name(void);
 bool gamelib_in_save(void);

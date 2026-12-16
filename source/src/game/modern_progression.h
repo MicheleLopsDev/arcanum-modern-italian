@@ -17,7 +17,12 @@ int modern_progression_total(int64_t member, int xp, int gain);
 void modern_progression_reset(void);
 void modern_progression_tick(void);
 bool modern_progression_save(void);
-bool modern_progression_load(void);
+typedef enum ModernProgressionLoadResult {
+    MODERN_PROGRESSION_LOAD_FAILED = 0,
+    MODERN_PROGRESSION_LOAD_OK,
+    MODERN_PROGRESSION_LOAD_RECOVERED_RULES,
+} ModernProgressionLoadResult;
+ModernProgressionLoadResult modern_progression_load(void);
 void modern_combat_xp_add(int64_t actor, int amount);
 bool modern_combat_xp_sharing(void);
 void modern_encounter_started(void);

@@ -4,6 +4,8 @@ on:
     paths:
       - '.github/workflows/progression-save.yml'
       - 'source/src/game/gamelib.c'
+      - 'source/src/game/modern_autosave.c'
+      - 'source/src/ui/mainmenu_ui.c'
       - 'source/src/game/modern_progression*'
       - 'source/src/game/modern_save_log.inc'
       - 'tests/test_modern_progression_file.py'
@@ -12,6 +14,8 @@ on:
     paths:
       - '.github/workflows/progression-save.yml'
       - 'source/src/game/gamelib.c'
+      - 'source/src/game/modern_autosave.c'
+      - 'source/src/ui/mainmenu_ui.c'
       - 'source/src/game/modern_progression*'
       - 'source/src/game/modern_save_log.inc'
       - 'tests/test_modern_progression_file.py'
@@ -30,7 +34,10 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /source/src/game/gamelib.c
+            /source/src/game/modern_autosave.c
+            /source/src/ui/mainmenu_ui.c
             /source/src/game/modern_progression.h
+            /source/src/game/modern_progression.c
             /source/src/game/modern_progression_file.inc
             /source/src/game/modern_save_log.inc
             /tests/test_modern_progression_file.py

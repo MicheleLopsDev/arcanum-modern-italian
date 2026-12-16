@@ -1152,18 +1152,47 @@ static bool gamelib_save_impl(const char* name, const char* description)
     return true;
 }
 
-bool gamelib_save(const char* name, const char* description)
+static bool progression_recovery_pending;
+static bool last_load_recovered_progression;
+
+bool gamelib_progression_recovery_pending(void)
+{
+    return progression_recovery_pending;
+}
+
+bool gamelib_last_load_recovered_progression(void)
+{
+    return last_load_recovered_progression;
+}
+
+void gamelib_save_published(void)
+{
+    progression_recovery_pending = false;
+}
+
+static bool gamelib_save_logged(const char* name, const char* description, bool final_slot)
 {
     save_diagnostic_phase = "begin";
     gamelib_save_log("save_begin", name);
     bool success = gamelib_save_impl(name, description);
+    if (success && final_slot) gamelib_save_published();
     gamelib_save_log(success ? "save_success" : "save_failure", name);
     save_diagnostic_phase = "idle";
     return success;
 }
 
+bool gamelib_save(const char* name, const char* description)
+{
+    return gamelib_save_logged(name, description, true);
+}
+
+bool gamelib_save_staged(const char* name, const char* description)
+{
+    return gamelib_save_logged(name, description, false);
+}
+
 // 0x403410
-static bool gamelib_load_internal(const char* name)
+static bool gamelib_load_internal(const char* name, bool* recovered_progression)
 {
     int start_pos = 0;
     int pos;
@@ -1323,8 +1352,13 @@ static bool gamelib_load_internal(const char* name)
         failed_final_check = "background_rules";
     } else if (!modern_world_updates_finish_load()) {
         failed_final_check = "world_updates";
-    } else if (!modern_progression_load()) {
-        failed_final_check = "progression";
+    } else {
+        ModernProgressionLoadResult result = modern_progression_load();
+        if (result == MODERN_PROGRESSION_LOAD_FAILED) {
+            failed_final_check = "progression";
+        } else if (result == MODERN_PROGRESSION_LOAD_RECOVERED_RULES) {
+            *recovered_progression = true;
+        }
     }
     if (failed_final_check != NULL) {
         gamelib_save_log("load_finalize_failure", failed_final_check);
@@ -1348,7 +1382,20 @@ bool gamelib_load(const char* name)
     const char* previous_phase = save_diagnostic_phase;
     save_diagnostic_phase = "begin";
     gamelib_save_log("load_begin", "");
-    bool success = gamelib_load_internal(name);
+    bool recovered_progression = false;
+    bool success = gamelib_load_internal(name, &recovered_progression);
+    last_load_recovered_progression = success && recovered_progression;
+    if (last_load_recovered_progression) {
+        progression_recovery_pending = true;
+        gamelib_save_log("load_finalize_recovery", "progression_xpr1");
+        UiMessage warning = {
+            .type = UI_MSG_TYPE_EXCLAMATION,
+            .str = (char*)modern_ui_translate(
+                "Sauvegarde chargee. Niveau sans limite, gains d'XP a 100 %. Reglages : Options > Jeu.",
+                "Save loaded. Level cap reset to uncapped and XP gain to 100%. Change them in Options > Game."),
+        };
+        ui_display_msg(&warning);
+    }
     gamelib_save_log(success ? "load_success" : "load_failure", "");
     save_diagnostic_phase = previous_phase;
     return success;

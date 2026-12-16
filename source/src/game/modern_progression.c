@@ -192,12 +192,14 @@ bool modern_progression_save(void)
         &id, sizeof(id), progression_write_award, current, xp_remainder);
 }
 
-bool modern_progression_load(void)
+ModernProgressionLoadResult modern_progression_load(void)
 {
     modern_progression_reset();
     ObjectID id;
     ProgressionFileResult result = progression_file_load(progression_path,
         &id, sizeof(id), progression_read_award, &grace_remaining, &current, &xp_remainder);
+    if (result == PROGRESSION_FILE_OK) return MODERN_PROGRESSION_LOAD_OK;
+    if (result == PROGRESSION_FILE_RECOVERED_RULES) return MODERN_PROGRESSION_LOAD_RECOVERED_RULES;
     if (result == PROGRESSION_FILE_INVALID) modern_progression_reset();
-    return result == PROGRESSION_FILE_OK;
+    return MODERN_PROGRESSION_LOAD_FAILED;
 }
