@@ -100,6 +100,10 @@ int main(void){
     for(int i=0;i<=KB_SORT;i++)fprintf(f,"%d=%d\n",i,i==KB_INVENTORY?(SDL_SCANCODE_A|KEY_SHIFT):key_legacy_defaults[i]);
     fclose(f);key_load();assert(key_binding[KB_INVENTORY]==(SDL_SCANCODE_A|KEY_SHIFT));
     assert(key_binding[KB_COMBAT]==(SDL_SCANCODE_SPACE|KEY_SHIFT) && key_binding[KB_LAST]==0);
+    /* A player who already uses Space keeps it. The HUD switch stays available. */
+    f=fopen("modern-ui/keys.ini","w");assert(f);
+    fprintf(f,"version=2\n%d=%d\n",KB_END,SDL_SCANCODE_SPACE);fclose(f);
+    key_load();assert(key_binding[KB_END]==SDL_SCANCODE_SPACE && !key_binding[KB_MODE]);
     /* Logical menu letters follow AZERTY; camera directions retain physical WASD. */
     assert(remove("modern-ui/keys.ini")==0);azerty=true;key_load();
     assert(key_binding[KB_LAST]==(SDL_SCANCODE_Q|KEY_SHIFT));

@@ -1,29 +1,40 @@
 /* Physical bindings: labels follow the active SDL keyboard layout. */
 enum {KB_INVENTORY,KB_JOURNAL,KB_CHARACTER,KB_MAP,KB_SPELLS,KB_SKILLS,
     KB_SCHEMATICS,KB_REST,KB_STEALTH,KB_STEAL,KB_END,
-    KB_UP,KB_LEFT,KB_DOWN,KB_RIGHT,KB_COMBAT,KB_SORT,KB_LAST,KB_COUNT};
+    KB_UP,KB_LEFT,KB_DOWN,KB_RIGHT,KB_COMBAT,KB_SORT,KB_LAST,KB_MODE,KB_COUNT};
 enum {KEY_SHIFT=1<<16,KEY_MOUSE=1<<17};
 static int key_binding[KB_COUNT];
 /* Original shortcuts, with A/S/W moved to leave physical WASD available. */
 static const int key_defaults[]={SDL_SCANCODE_I,SDL_SCANCODE_L,SDL_SCANCODE_C,SDL_SCANCODE_G,
     SDL_SCANCODE_M,SDL_SCANCODE_K,SDL_SCANCODE_T,SDL_SCANCODE_H,SDL_SCANCODE_H|KEY_SHIFT,SDL_SCANCODE_P,
-    SDL_SCANCODE_E,SDL_SCANCODE_W,SDL_SCANCODE_A,SDL_SCANCODE_S,SDL_SCANCODE_D,SDL_SCANCODE_R,KEY_MOUSE|SDL_BUTTON_MIDDLE,SDL_SCANCODE_A|KEY_SHIFT};
+    SDL_SCANCODE_E,SDL_SCANCODE_W,SDL_SCANCODE_A,SDL_SCANCODE_S,SDL_SCANCODE_D,SDL_SCANCODE_R,KEY_MOUSE|SDL_BUTTON_MIDDLE,SDL_SCANCODE_A|KEY_SHIFT,SDL_SCANCODE_SPACE};
 static const int key_legacy_defaults[]={SDL_SCANCODE_I,SDL_SCANCODE_J,SDL_SCANCODE_C,SDL_SCANCODE_G,
     SDL_SCANCODE_M,SDL_SCANCODE_K,SDL_SCANCODE_T,SDL_SCANCODE_R,SDL_SCANCODE_H,SDL_SCANCODE_P,
     SDL_SCANCODE_E,SDL_SCANCODE_W,SDL_SCANCODE_A,SDL_SCANCODE_S,SDL_SCANCODE_D,SDL_SCANCODE_SPACE|KEY_SHIFT,KEY_MOUSE|SDL_BUTTON_MIDDLE};
 /* Display order is independent of the persisted binding IDs. */
-enum {KEY_ROWS_PER_PAGE=9};
+enum {KEY_ROWS_PER_PAGE=10};
 static const int key_display_order[KB_COUNT]={KB_INVENTORY,KB_SORT,KB_JOURNAL,KB_CHARACTER,
     KB_MAP,KB_SPELLS,KB_SKILLS,KB_SCHEMATICS,KB_REST,KB_STEALTH,KB_STEAL,KB_END,
-    KB_UP,KB_LEFT,KB_DOWN,KB_RIGHT,KB_COMBAT,KB_LAST};
+    KB_COMBAT,KB_MODE,KB_LAST,KB_UP,KB_LEFT,KB_DOWN,KB_RIGHT};
 static int key_edit=-1,key_page,key_mouse_capture;
 static bool key_gamepad;
 static char key_status[256];
 static const char* tr(const char* fr,const char* en)
 {return modern_ui_translate(fr,en);}
+static const char* combat_mode_text(int mode)
+{
+    MesFileEntry entry={.num=mode};
+    if(combat_mode_file!=MES_FILE_HANDLE_INVALID && mes_search(combat_mode_file,&entry))return game_text(entry.str);
+    return tr("Changer de mode de combat","Switch combat mode");
+}
 static const char* key_label(int i)
 {
     const int labels[]={1006,1004,1005,1007,1000,1001,1003,1009};
+    if(i==KB_MODE){
+        static char modes[256];
+        snprintf(modes,sizeof(modes),"%s / %s",combat_mode_text(0),combat_mode_text(1));
+        return modes;
+    }
     if(i==KB_LAST)return tr("Dernier raccourci actif","Last active shortcut");
     if(i==KB_SORT)return tr("Trier l’inventaire","Sort inventory");
     if(i==KB_COMBAT)return game_text(modern_intgame_text(1002));
@@ -50,7 +61,8 @@ static const char* key_name(int i)
         int button=key_binding[i]&~(KEY_SHIFT|KEY_MOUSE);
         name=button==SDL_BUTTON_MIDDLE?tr("Clic molette","Middle click"):
             button==SDL_BUTTON_X1?tr("Souris 4","Mouse 4"):tr("Souris 5","Mouse 5");
-    } else name=SDL_GetKeyName(SDL_GetKeyFromScancode(key_binding[i]&~KEY_SHIFT,SDL_KMOD_NONE,false));
+    } else if((key_binding[i]&~KEY_SHIFT)==SDL_SCANCODE_SPACE)name=tr("Espace","Space");
+    else name=SDL_GetKeyName(SDL_GetKeyFromScancode(key_binding[i]&~KEY_SHIFT,SDL_KMOD_NONE,false));
     snprintf(names[i],sizeof(names[i]),"%s%s",(key_binding[i]&KEY_SHIFT)?tr("Maj + ","Shift + "):"",name);
     return names[i];
 }
@@ -107,7 +119,8 @@ static void key_load(void)
     if(next[KB_SORT])for(i=0;i<KB_COUNT;i++)
         if(i!=KB_SORT && next[KB_SORT]==key_default(i))legacy=false;
     if(legacy){int sort=next[KB_SORT];key_reset_defaults(next);next[KB_SORT]=sort;}
-    if(!loaded[KB_LAST])for(i=0;i<KB_LAST;i++)if(next[i]==next[KB_LAST])next[KB_LAST]=0;
+    for(int id=KB_LAST;id<=KB_MODE;id++)if(!loaded[id])
+        for(i=0;i<id;i++)if(next[i]==next[id])next[id]=0;
     for(i=0;i<KB_COUNT;i++)for(int j=0;j<i;j++)if(next[i] && next[i]==next[j])return;
     memcpy(key_binding,next,sizeof(next));
     if(legacy)key_save();
@@ -156,9 +169,9 @@ static void draw_key_options(float x,float y,float w)
         int index=key_page*KEY_ROWS_PER_PAGE+row;
         if(index>=KB_COUNT)break;
         int i=key_display_order[index];
-        float yy=y+191+row*44;
+        float yy=y+190+row*40;
         option_row(x,yy,w,key_label(i),true);
-        option_button((SDL_FRect){x+option_label_width(w),yy+3,228,36},480+i,
+        option_button((SDL_FRect){x+option_label_width(w),yy+2,228,36},480+i,
             key_edit==i?tr("Appuyez sur une touche","Press a key"):key_name(i),key_edit==i,true);
     }
     const char* hint=key_edit>=0?tr("Échap annule. Retour arrière efface le raccourci.","Escape cancels. Backspace clears the binding."):
@@ -202,5 +215,5 @@ static int key_for_action(int action)
     switch(action){case 2:case 1104:return KB_INVENTORY;case 0:return KB_JOURNAL;
     case 1:case 1105:return KB_CHARACTER;case 3:return KB_MAP;case 6:return KB_SPELLS;
     case 7:case 1103:return KB_COMBAT;case 5:return KB_SKILLS;case 8:return KB_SCHEMATICS;case 9:return KB_REST;
-    case 952:return KB_LAST;case 731:return KB_SORT;case 951:return KB_STEALTH;case 950:return KB_STEAL;case 1100:return KB_END;default:return -1;}
+    case 952:return KB_LAST;case 731:return KB_SORT;case 951:return KB_STEALTH;case 950:return KB_STEAL;case 1100:return KB_END;case 1112:return KB_MODE;default:return -1;}
 }

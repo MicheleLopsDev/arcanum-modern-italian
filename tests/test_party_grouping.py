@@ -48,6 +48,8 @@ static int obj_field_int32_get(int64_t obj,int field){
 static int64_t critter_pc_leader_get(int64_t obj){return member&&obj==2?1:0;}
 static ObjectID obj_get_id(int64_t obj){return (ObjectID){obj};}
 static bool objid_is_equal(ObjectID a,ObjectID b){return a.id==b.id;}
+static bool realtime;
+static bool combat_realtime_active(void){return realtime;}
 static bool combat_turn_based_is_active(void){return combat;}
 static bool dialog_ui_is_in_dialog(int64_t obj){(void)obj;return dialog;}
 static bool critter_is_active(int64_t obj){return obj&&alive;}
@@ -68,7 +70,10 @@ int main(void){
  assert(party_control_load()&&modern_party_detached(2)&&!modern_party_selected());
  assert(modern_party_select(2));combat=true;
  assert(!modern_party_selected()&&!modern_party_set_grouped(2,true));
- combat=false;assert(modern_party_set_grouped(2,true)&&!modern_party_detached(2));
+ combat=false;realtime=true;
+ assert(!modern_party_selected()&&!modern_party_select(2)&&!modern_party_detached(2));
+ realtime=false;assert(modern_party_detached(2));
+ assert(modern_party_set_grouped(2,true)&&!modern_party_detached(2));
  dialog=true;assert(!modern_party_select(2));dialog=false;
  interruptible=false;assert(!modern_party_select(2)&&!modern_party_detached(2));
  interruptible=true;spells=OSF_MIND_CONTROLLED;assert(!modern_party_select(2));

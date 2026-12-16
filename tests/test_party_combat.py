@@ -19,13 +19,14 @@ code = r'''
 static bool tactical_enabled=true,combat_turn_based_active,turn_based=true,can_start=true;
 static int starts,added;
 static int64_t pc=1;
-static bool combat_is_turn_based(void){return turn_based;}
+static bool realtime;
+static bool combat_realtime_active(void){return realtime;}
 static int64_t player_get_local_pc_obj(void){return pc;}
 static bool obj_handle_is_valid(int64_t obj){return obj>0&&obj<10;}
 static int obj_field_int32_get(int64_t obj,int field){(void)field;return obj==8?3:OBJ_TYPE_NPC;}
 static int64_t critter_pc_leader_get(int64_t obj){return obj==2||obj==3?1:0;}
 static bool obj_type_is_critter(int type){return type==OBJ_TYPE_NPC;}
-static void combat_critter_activate_combat_mode(int64_t obj){assert(obj==pc);starts++;combat_turn_based_active=can_start;}
+static void combat_critter_activate_combat_mode(int64_t obj){assert(obj==pc);starts++;combat_turn_based_active=can_start&&turn_based;realtime=can_start&&!turn_based;}
 static void combat_turn_based_add_critter(int64_t obj){assert(obj==2||obj==3||obj==4);added++;}
 ''' + body + r'''
 int main(void){
@@ -38,15 +39,16 @@ int main(void){
  combat_party_engage(2,0);assert(starts==3&&added==5);
  combat_turn_based_active=false;tactical_enabled=false;
  combat_party_engage(2,4);assert(starts==3);
- tactical_enabled=true;turn_based=false;
- combat_party_engage(2,4);assert(starts==3);
- turn_based=true;pc=0;
+ tactical_enabled=true;pc=0;
  combat_party_engage(2,4);assert(starts==3);
  pc=1;can_start=false;
  combat_party_engage(2,4);assert(starts==4&&added==5);
  can_start=true;
  combat_party_engage(2,8);assert(starts==5&&added==6);
- puts("PASS: party combat triggers, unrelated NPCs, inactive modes and failed startup");
+ combat_turn_based_active=false;turn_based=false;
+ combat_party_engage(2,4);assert(starts==6&&added==6&&realtime&&!combat_turn_based_active);
+ combat_party_engage(2,4);assert(starts==6);
+ puts("PASS: party combat in both modes, unrelated NPCs, inactive modes and failed startup");
 }
 '''
 with tempfile.TemporaryDirectory(prefix='arcanum-party-combat-') as directory:

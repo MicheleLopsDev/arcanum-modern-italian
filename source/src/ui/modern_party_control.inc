@@ -14,7 +14,7 @@ static bool party_control_member(int64_t obj)
 
 bool modern_party_detached(int64_t obj)
 {
-    if(!party_control_member(obj))return false;
+    if(combat_realtime_active() || !party_control_member(obj))return false;
     ObjectID id=obj_get_id(obj);
     for(int i=0;i<party_detached_count;i++)if(objid_is_equal(id,party_detached[i]))return true;
     return false;
@@ -22,7 +22,7 @@ bool modern_party_detached(int64_t obj)
 
 bool modern_party_set_grouped(int64_t obj,bool grouped)
 {
-    if(!party_control_member(obj) || combat_turn_based_is_active()
+    if(!party_control_member(obj) || combat_turn_based_is_active() || combat_realtime_active()
         || dialog_ui_is_in_dialog(player_get_local_pc_obj()))return false;
     ObjectID id=obj_get_id(obj);
     int index=0;while(index<party_detached_count && !objid_is_equal(id,party_detached[index]))index++;
@@ -38,7 +38,7 @@ bool modern_party_set_grouped(int64_t obj,bool grouped)
 
 int64_t modern_party_selected(void)
 {
-    if(combat_turn_based_is_active() || !modern_party_detached(party_selected)
+    if(combat_turn_based_is_active() || combat_realtime_active() || !modern_party_detached(party_selected)
         || !critter_is_active(party_selected)
         || (obj_field_int32_get(party_selected,OBJ_F_CRITTER_FLAGS)&(OCF_FLEEING|OCF_SPELL_FLEE|OCF_SURRENDERED))
         || ((obj_field_int32_get(party_selected,OBJ_F_SPELL_FLAGS)&OSF_MIND_CONTROLLED) && !critter_can_command_familiar(party_selected)))party_selected=OBJ_HANDLE_NULL;

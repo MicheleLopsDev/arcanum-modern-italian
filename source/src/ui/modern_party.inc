@@ -34,6 +34,7 @@ static void party_tick(void)
 {
     modern_followers_sync(enabled);
     if(!party_visible()){party_menu_obj=0;return;}
+    if(combat_realtime_active())party_menu_obj=0;
     party_count=modern_followers_get(party_members,128);
     int pages=(party_count+party_rows()-1)/party_rows();
     if(party_page>=pages)party_page=pages>0?pages-1:0;
@@ -45,13 +46,14 @@ static void party_tick(void)
 static void draw_party(void)
 {
     if(!party_visible())return;
+    bool exploration=!tactical_active() && !combat_realtime_active();
     for(int row=0;row<party_rows();row++){
         int index=party_page*party_rows()+row;if(index>=party_count)break;
         int64_t obj=party_members[index];if(!obj_handle_is_valid(obj))continue;
         SDL_FRect r=party_rect(row);
         bool selected=(tactical_active() && obj==tactical_actor) || obj==modern_party_selected();
         button(r,1800+index,"",-1,selected,true);
-        if(!tactical_active())button((SDL_FRect){r.x+4,r.y+4,22,22},2600+index,modern_party_detached(obj)?"/":"=",-1,false,intgame_mode_get()==INTGAME_MODE_MAIN);
+        if(exploration)button((SDL_FRect){r.x+4,r.y+4,22,22},2600+index,modern_party_detached(obj)?"/":"=",-1,false,intgame_mode_get()==INTGAME_MODE_MAIN);
         SDL_FRect portrait={r.x+27,r.y+6,40,48};
         fill(portrait,(SDL_Color){12,9,6,255});outline(portrait,MUTED);
         tactical_portrait(obj,(SDL_FRect){portrait.x+3,portrait.y+3,portrait.w-6,portrait.h-6});
@@ -78,7 +80,7 @@ static void draw_party(void)
         if(inside(r,mouse_x,mouse_y) && !party_menu_obj){
             /* This complete description also covers truncated names/values. */
             button_overflow_hint[0]=0;
-            char detail[1200];snprintf(detail,sizeof(detail),"%s  ·  %s : %d / %d  ·  %s : %d / %d%s%s",game_text(name),character_text(106),hp,max,character_text(107),ft,ftmax,tactical_active()?"":"  ·  ",tactical_active()?"":modern_party_detached(obj)?tr("Détaché — cliquer / pour regrouper","Ungrouped — click / to group"):tr("Groupé — cliquer = pour détacher","Grouped — click = to ungroup"));
+            char detail[1200];snprintf(detail,sizeof(detail),"%s  ·  %s : %d / %d  ·  %s : %d / %d%s%s",game_text(name),character_text(106),hp,max,character_text(107),ft,ftmax,exploration?"  ·  ":"",!exploration?"":modern_party_detached(obj)?tr("Détaché — cliquer / pour regrouper","Ungrouped — click / to group"):tr("Groupé — cliquer = pour détacher","Grouped — click = to ungroup"));
             if(has_points) {
                 size_t used=strlen(detail);
                 snprintf(detail+used,sizeof(detail)-used,"  ·  %s : %d (+)",character_text(0),stat_level_get(obj,STAT_UNSPENT_POINTS));
@@ -150,6 +152,7 @@ static bool party_action(int action)
         if(!combat_shared_turn_select(obj))tactical_camera_focus(obj,false);return true;
     }
     if(!tactical_active() && intgame_mode_get()==INTGAME_MODE_MAIN){
+        if(combat_realtime_active())return true;
         if(modern_party_selected()==obj)modern_party_select(0);
         else if(modern_party_select(obj))location_origin_set(obj_field_int64_get(obj,OBJ_F_LOCATION));
         return true;
@@ -185,7 +188,7 @@ static bool party_event(SDL_Event* event)
     if(!party_capture)return false;
     party_capture=false;
     if(event->button.button!=party_pressed_button || party_pressed!=hit(x,y))return true;
-    if(party_pressed_button==SDL_BUTTON_RIGHT && party_pressed>=1800 && party_pressed<1928){
+    if(!combat_realtime_active() && party_pressed_button==SDL_BUTTON_RIGHT && party_pressed>=1800 && party_pressed<1928){
         modern_follower_log_menu(party_pressed_obj);
         party_menu_obj=party_pressed_obj;party_menu_y=fminf(canvas_h-130-party_menu_rect().h,fmaxf(88,y));
     } else if(party_pressed_button==SDL_BUTTON_LEFT && party_pressed>=1800){

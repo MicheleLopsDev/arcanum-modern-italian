@@ -85,7 +85,7 @@ int main(void){
     active=true;
     assert(press(SDL_SCANCODE_W,0) && follow_walk_taps==0);
     assert(press(SDL_SCANCODE_R,0) && pending_action==7);
-    assert(!press(SDL_SCANCODE_SPACE,0) && pending_action==-1);
+    assert(press(SDL_SCANCODE_SPACE,0) && pending_action==1112);
     assert(press(SDL_SCANCODE_E,0) && pending_action==1100);
     assert(tactical_pressed_actor==42);
     panel=true;assert(press(SDL_SCANCODE_R,0) && pending_action==-1);panel=false;
@@ -104,7 +104,9 @@ int main(void){
     e.key.repeat=true;e.key.mod=SDL_KMOD_SHIFT;
     assert(handle_event(&e) && pending_action==-1);
     e.type=SDL_EVENT_KEY_UP;assert(handle_event(&e) && pending_action==-1);
-    assert(!press(SDL_SCANCODE_SPACE,0) && pending_action==-1);
+    key_binding[KB_MODE]=SDL_SCANCODE_R|KEY_SHIFT;
+    assert(press(SDL_SCANCODE_SPACE,0) && pending_action==-1);
+    assert(press(SDL_SCANCODE_R,SDL_KMOD_SHIFT) && pending_action==1112);
 }
 '''
 with tempfile.TemporaryDirectory(prefix='arcanum-combat-binding-') as directory:

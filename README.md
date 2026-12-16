@@ -191,6 +191,7 @@ Existing custom bindings are preserved.
 | Ready / unready weapons | R |
 | Last active shortcut | Shift + A |
 | Called shot: head / arms / legs (hold while attacking) | QWERTY key positions `,` / `.` / `/` (`;` / `:` / `!` on AZERTY) |
+| Switch between real-time and turn-based combat | Space |
 | End turn | E |
 | Move character (follow camera) or pan (free camera) | WASD positions, ZQSD on AZERTY. Arrow keys also pan in free mode. |
 | Zoom game view, travel map, local map or continent map | Mouse wheel over the world or map |
@@ -210,12 +211,17 @@ Existing custom bindings are preserved.
   Click the portrait again, **Player**, or right-click the world to return to
   your main character. Right-click a familiar’s portrait to have it wait, follow again,
   or dismiss it permanently. Dismissal frees the slot for a new familiar.
-- **Combat:** select an available ally in the initiative bar to act. Allies
+- **Combat** starts in turn-based mode by default. Press **Space** or click
+  **Real Time** to control your character while companions fight on their own.
+  Press **Space** again or click **Turn Based** to stop the action and rebuild
+  the turn order. The selected mode carries over to the next fight and is saved
+  with your game.
+- In **turn-based combat**, select an available ally in the initiative bar to act. Allies
   with consecutive turns can switch while they have action points. **End turn**
   finishes the selected character; enemies act after the group finishes.
   Left-click doors, containers and scenery to interact with them, including during combat.
   Hold **Alt** while clicking to attack them.
-  Use **Companions: auto / manual** beside the combat log to let companions act automatically
+  Use **Auto allies / Manual allies** beside the combat log to let companions act automatically
   or take manual control again. Your character remains under manual control.
   Changes wait for the current companion action to finish and preserve remaining
   action points. The choice carries over to subsequent combats and is preserved

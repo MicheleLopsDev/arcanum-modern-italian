@@ -221,7 +221,7 @@ bool combat_tactical_enabled(void) { return tactical_enabled; }
 
 void combat_party_engage(int64_t source_obj, int64_t target_obj)
 {
-    if (!tactical_enabled || !combat_is_turn_based() || combat_turn_based_active) return;
+    if (!tactical_enabled || combat_turn_based_active || combat_realtime_active()) return;
     int64_t pc = player_get_local_pc_obj();
     if (pc == OBJ_HANDLE_NULL) return;
     int64_t participants[] = { source_obj, target_obj };
@@ -375,6 +375,7 @@ void combat_reset(void)
     in_combat_reset = true;
     combat_turn_based_end();
     in_combat_reset = false;
+    if (tactical_enabled) combat_turn_based = true;
 }
 
 // 0x4B1EA0
@@ -424,7 +425,9 @@ bool combat_load(GameLoadInfo* load_info)
     if (tig_file_fread(&combat_turn_based_active, sizeof(combat_turn_based_active), 1, load_info->stream) != 1) return false;
     if (tig_file_fread(&combat_turn_based_turn, sizeof(combat_turn_based_turn), 1, load_info->stream) != 1) return false;
 
-    if (tactical_enabled) combat_turn_based = true;
+    /* Only Renaissance saves carry a per-game choice. Ignore legacy defaults. */
+    if (tactical_enabled && (combat_turn_based_active || tig_net_is_active()
+            || !tig_file_exists("Save\\Current\\modern-turns.dat", NULL))) combat_turn_based = true;
     if (!combat_turn_based_active) {
         return shared_turn_load();
     }
@@ -551,7 +554,7 @@ void turn_based_changed(void)
 
     value = settings_get_value(&settings, TURN_BASED_KEY);
 
-    sub_4B6C90(value);
+    sub_4B6C90(tactical_enabled || value);
 }
 
 // 0x4B2410
@@ -1555,6 +1558,8 @@ void combat_critter_toggle_combat_mode(int64_t obj)
             if (is_tb) {
                 combat_callbacks.field_8();
                 combat_turn_based_end();
+            } else if (tactical_enabled && !in_combat_reset) {
+                modern_autosave_after_combat();
             }
             gsound_stop_combat_music(obj);
         }
@@ -3103,11 +3108,17 @@ bool combat_is_turn_based(void)
     return combat_turn_based;
 }
 
+bool combat_realtime_active(void)
+{
+    if (!tactical_enabled || combat_turn_based || combat_turn_based_active) return false;
+    int64_t pc = player_get_local_pc_obj();
+    return pc && combat_critter_is_combat_mode_active(pc);
+}
+
 // 0x4B6C90
 bool sub_4B6C90(bool turn_based)
 {
     int64_t pc;
-    if (tactical_enabled) turn_based = true;
 
     if (combat_turn_based == turn_based) {
         return true;
@@ -3120,7 +3131,9 @@ bool sub_4B6C90(bool turn_based)
         combat_turn_based = turn_based;
         return true;
     }
-    if (!sub_424070(pc, 3, 0, 1)) {
+    /* Tactical mode changes must also work during a running animation.
+     * TB startup interrupts the combatants together, including the PC. */
+    if (!tactical_enabled && !sub_424070(pc, 3, 0, 1)) {
         return false;
     }
 
@@ -3131,24 +3144,30 @@ bool sub_4B6C90(bool turn_based)
 
     if (!turn_based) {
         combat_callbacks.field_8();
+        combat_turn_based = false;
         combat_turn_based_end();
-        combat_turn_based = turn_based;
         return true;
     }
 
+    combat_turn_based = true;
     combat_callbacks.field_4();
-    if (combat_turn_based_start()) {
-        combat_turn_based = turn_based;
-        return true;
-    }
+    if (combat_turn_based_start()) return true;
 
+    combat_turn_based = false;
     combat_callbacks.field_8();
-    return 1;
+    return false;
 }
 
 // 0x4B6D20
 void combat_turn_based_toggle(void)
 {
+    if (tactical_enabled) {
+        int64_t pc = player_get_local_pc_obj();
+        if (pc && !tig_net_is_active() && combat_critter_is_combat_mode_active(pc)) {
+            sub_4B6C90(!combat_turn_based);
+        }
+        return;
+    }
     if (combat_is_turn_based()) {
         settings_set_value(&settings, TURN_BASED_KEY, 0);
     } else {
@@ -3441,7 +3460,7 @@ void combat_turn_based_end(void)
 
     if (combat_turn_based_active) {
         combat_turn_based_active = false;
-        if (!in_combat_reset) modern_autosave_after_combat();
+        if (!in_combat_reset && combat_turn_based) modern_autosave_after_combat();
 
         sub_423FE0(NULL);
 
@@ -3453,6 +3472,8 @@ void combat_turn_based_end(void)
             }
         }
 
+        dword_5FC240 = NULL;
+        qword_5FC248 = OBJ_HANDLE_NULL;
         object_list_destroy(&combat_critter_list);
     }
 }

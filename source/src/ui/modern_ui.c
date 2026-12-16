@@ -150,6 +150,7 @@ static bool click_captured;
 static bool menu_suspended;
 static int options_tab=-1;
 static mes_file_handle_t option_boolean_file=MES_FILE_HANDLE_INVALID;
+static mes_file_handle_t combat_mode_file=MES_FILE_HANDLE_INVALID;
 static int menu_previous_type = -1;
 static int menu_hovered_action = -1;
 static bool confirming_menu;
@@ -1697,9 +1698,9 @@ static float option_label_width(float w)
 
 static void option_row(float x,float y,float w,const char* label,bool enabled)
 {
-    float height=options_tab==0?38:42;
+    float height=options_tab==0?38:options_tab==3?40:42;
     button_label(1,label,(SDL_FRect){x,y,option_label_width(w)-12,height},false,enabled?GOLD:MUTED);
-    rule(x,y+(options_tab==0?38:44),w,(SDL_Color){104,78,48,110});
+    rule(x,y+(options_tab==0?38:options_tab==3?40:44),w,(SDL_Color){104,78,48,110});
 }
 
 static void option_choice(float x,float y,float w,const char* label,const char* value,
@@ -2852,6 +2853,16 @@ static void load_settings(void)
 
 static void activate(int action)
 {
+    if(action==1112){
+        if(!mainmenu_ui_is_active() && !native_panel() && !journal && intgame_mode_get()!=INTGAME_MODE_DIALOG
+            && (tactical_active() || combat_realtime_active()) && !tig_net_is_active()){
+            selector=0;party_menu_obj=0;tactical_has_preview=false;
+            if(intgame_mode_get()==INTGAME_MODE_SPELL)spell_ui_cancel();
+            else if(intgame_mode_get()==INTGAME_MODE_SKILL || intgame_mode_get()==INTGAME_MODE_ITEM)intgame_mode_set(INTGAME_MODE_MAIN);
+            combat_turn_based_toggle();
+        }
+        return;
+    }
     if(modern_combat_input_blocked())return;
     if((action>=2000 && action<2128) || action==2300 || action==2301){notebook_action(action);return;}
     if(maintained_action(action))return;
@@ -2952,7 +2963,7 @@ static bool handle_binding_event(SDL_Event* event)
             follow_walk_taps|=1U<<(i-KB_UP);
         return true;
     }
-    const int actions[]={2,0,1,3,6,5,8,9,951,950,1100,-1,-1,-1,-1,7,-1,952};
+    const int actions[]={2,0,1,3,6,5,8,9,951,950,1100,-1,-1,-1,-1,7,-1,952,1112};
     int binding=-1;
     for(int i=0;i<KB_COUNT;i++)if(key_is(i,key,mods)){binding=i;break;}
     if(binding==KB_SORT)return true; /* Active only inside the inventory. */
@@ -2966,7 +2977,7 @@ static bool handle_binding_event(SDL_Event* event)
         return true;
     }
     /* Unassigned defaults must not trigger an engine shortcut. */
-    for(int i=0;i<KB_COUNT;i++)if((i<KB_UP || i==KB_COMBAT || i==KB_LAST) && key_default(i)==key_chord(key,mods))return true;
+    for(int i=0;i<KB_COUNT;i++)if((i<KB_UP || i==KB_COMBAT || i==KB_LAST || i==KB_MODE) && key_default(i)==key_chord(key,mods))return true;
     // The native A shortcut has moved to its own configurable binding.
     if(key==SDL_GetScancodeFromKey('a',NULL))return true;
     return false;
@@ -3251,6 +3262,7 @@ bool modern_ui_init(void)
         if(skill_icons_texture)SDL_SetTextureScaleMode(skill_icons_texture,SDL_SCALEMODE_LINEAR);
     }
     mes_load("mes\\OptionsOffOn.mes",&option_boolean_file);
+    mes_load("mes\\OptionsCombatMode.mes",&combat_mode_file);
     enabled=true;
     combat_tactical_enable();
     if(SDL_getenv("ARCANUM_UI_SELFTEST")) verify_text_layout();
@@ -3433,6 +3445,9 @@ void modern_ui_tick(void)
 {
     modern_ui_menu_tick();
     modern_map_route_tick();
+    /* A turn change can clear pending actor commands, but the mode switch
+     * belongs to the whole encounter, even during an enemy's action. */
+    if(pending_action==1112){pending_action=-1;activate(1112);}
     tactical_tick();
     follow_walk_tick();
     if(pending_action==999 && tactical_active())pending_action=-1;
@@ -3497,6 +3512,7 @@ void modern_ui_exit(void)
     }
     portrait_editor_close();
     tactical_portraits_clear();
+    if(combat_mode_file!=MES_FILE_HANDLE_INVALID){mes_unload(combat_mode_file);combat_mode_file=MES_FILE_HANDLE_INVALID;}
     if(option_boolean_file!=MES_FILE_HANDLE_INVALID){mes_unload(option_boolean_file);option_boolean_file=MES_FILE_HANDLE_INVALID;}
     modern_graphics_cancel();
     tig_video_set_overlay(NULL);tig_video_set_cursor_overlay(NULL);tig_message_set_native_filter(NULL);

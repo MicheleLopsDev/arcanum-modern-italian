@@ -140,6 +140,7 @@ bool combat_set_callbacks(CombatCallbacks* callbacks);
 bool combat_is_turn_based(void);
 bool sub_4B6C90(bool turn_based);
 void combat_turn_based_toggle(void);
+bool combat_realtime_active(void);
 bool combat_turn_based_is_active(void);
 int64_t combat_turn_based_whos_turn_get(void);
 void combat_turn_based_whos_turn_set(int64_t obj);

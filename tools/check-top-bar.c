@@ -2,7 +2,17 @@
 #undef NDEBUG
 #include <assert.h>
 #include <stdio.h>
+#ifdef _WIN32
+#include <io.h>
+#include <direct.h>
+#include <process.h>
+#define chdir _chdir
+#define access _access
+#define getpid _getpid
+#define R_OK 4
+#else
 #include <unistd.h>
+#endif
 #include <tig/tig.h>
 #include "game/gamelib.h"
 #include "game/gsound.h"
@@ -18,6 +28,11 @@
 #include "../source/src/ui/modern_ui.c"
 #undef modern_maintained_spells
 #undef modern_spell_stop
+#ifdef _WIN32
+/* Report assertion failures without opening a native CRT dialog. */
+#undef assert
+#define assert(expr) do { if(!(expr)){fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#expr);exit(3);} } while(0)
+#endif
 static int fixture_count,stopped_id=-1;
 int fixture_maintained(int64_t actor,int* ids,int* spells,int capacity) {
     for(int i=0;i<fixture_count && i<capacity;i++){ids[i]=100+i;spells[i]=i*5;}
@@ -49,7 +64,7 @@ static void held_click(int action)
 int main(int argc,char** argv)
 {
     if(argc!=4 || chdir(argv[1]) || access(".map-export-sandbox",R_OK))return 2;
-    setvbuf(stdout,NULL,_IOLBF,0);
+    setvbuf(stdout,NULL,_IONBF,0);
     SDL_SetHintWithPriority(SDL_HINT_VIDEO_DRIVER,"dummy",SDL_HINT_OVERRIDE);
     SDL_SetHintWithPriority(SDL_HINT_AUDIO_DRIVER,"dummy",SDL_HINT_OVERRIDE);
     SDL_SetHintWithPriority(SDL_HINT_RENDER_DRIVER,"software",SDL_HINT_OVERRIDE);

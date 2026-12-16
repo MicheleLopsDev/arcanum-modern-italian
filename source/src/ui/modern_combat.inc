@@ -254,6 +254,12 @@ static bool tactical_camera_event(SDL_Event* event)
         return true;
     }
     if(!modern_combat_input_blocked())return false;
+    if((event->type==SDL_EVENT_KEY_DOWN || event->type==SDL_EVENT_KEY_UP)
+        && key_is(KB_MODE,event->key.scancode,event->key.mod))return false;
+    if(event->type==SDL_EVENT_MOUSE_BUTTON_DOWN || event->type==SDL_EVENT_MOUSE_BUTTON_UP){
+        int w,h;SDL_GetWindowSize(window,&w,&h);
+        if(w>0 && h>0 && hit(event->button.x*canvas_w/w,event->button.y*canvas_h/h)==1112)return false;
+    }
     if(event->type==SDL_EVENT_MOUSE_BUTTON_DOWN){
         tactical_camera.buttons|=SDL_BUTTON_MASK(event->button.button);
         return true;
@@ -385,6 +391,13 @@ static void tactical_button(SDL_FRect r,int action,const char* label,bool select
         button_label(BUTTON_FONT,label,(SDL_FRect){r.x+5,r.y+3,r.w-10,r.h-6},
             true,menu_control_color(r,selected,available));
 }
+static void draw_combat_mode_button(SDL_FRect content,bool turn_based)
+{
+    const char* label=combat_mode_text(turn_based?0:1);
+    SDL_FRect mode={content.x+content.w*.445f,content.y+content.h-30,content.w*.265f,30};
+    tactical_button(mode,1112,label,false,!tig_net_is_active() && intgame_mode_get()!=INTGAME_MODE_DIALOG);
+}
+
 static void draw_tactical_bottom_content(int64_t actor,bool ready,SDL_FRect content)
 {
     /* Inspection occupies only the upper part: turn controls never disappear. */
@@ -412,12 +425,13 @@ static void draw_tactical_bottom_content(int64_t actor,bool ready,SDL_FRect cont
             i*maximum<pa*cells?(preview && i*maximum>=after*cells?(SDL_Color){215,157,70,255}:(SDL_Color){126,173,108,255}):(SDL_Color){57,49,35,255});
     }
     float y=content.y+content.h-control_height,gap=6;
-    float ai_width=content.w*.37f,log_width=content.w*.25f;
+    float ai_width=content.w*.27f,log_width=content.w*.175f-2*gap;
     SDL_FRect ai={content.x,y,ai_width,control_height};
     SDL_FRect log={ai.x+ai.w+gap,y,log_width,control_height};
-    SDL_FRect end={log.x+log.w+gap,y,content.x+content.w-log.x-log.w-gap,control_height};
+    SDL_FRect end={content.x+content.w*.71f+gap,y,content.w*.29f-gap,control_height};
+    draw_combat_mode_button(content,true);
     bool automatic=combat_companion_ai_get();char label[128];
-    snprintf(label,sizeof(label),"%s%s",automatic?tr("Compagnons : auto","Companions: auto"):tr("Compagnons : manuel","Companions: manual"),combat_companion_ai_pending()?" *":"");
+    snprintf(label,sizeof(label),"%s%s",automatic?tr("Alliés auto","Auto allies"):tr("Alliés manuels","Manual allies"),combat_companion_ai_pending()?" *":"");
     tactical_button(ai,1109,label,automatic,!tig_net_is_active());
     tactical_button(log,1106,game_text(modern_intgame_text(1004)),tactical_log_open,true);
     snprintf(label,sizeof(label),"%s [%s]",tactical_text(TC_END),key_name(KB_END));

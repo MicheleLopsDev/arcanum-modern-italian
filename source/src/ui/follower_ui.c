@@ -1459,6 +1459,7 @@ bool modern_follower_command_available(int64_t obj, int command)
         || !pc || !player_is_local_pc_obj(critter_pc_leader_get(obj))
         || dialog_ui_is_in_dialog(pc) || command < 0 || command >= FOLLOWER_UI_COMMAND_COUNT) return false;
     if (command == FOLLOWER_UI_COMMAND_CHARACTER_SHEET) return true;
+    if (combat_realtime_active()) return false;
     if (combat_turn_based_is_active()) {
         /* Never issue AI orders or change the active actor through this menu. */
         return command == FOLLOWER_UI_COMMAND_INVENTORY && obj == combat_input_actor() && combat_input_ready(obj);
