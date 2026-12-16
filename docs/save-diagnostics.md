@@ -87,7 +87,9 @@ context; review them before sharing. An exit code alone does not identify a caus
 
 The save journal also records `load_begin`, `load_phase`, `load_success` and
 `load_failure`. Load phases identify archive restoration, module readers and
-finalization without recording the save description or serialized data. An
+finalization without recording the save description or serialized data. If a
+final check fails, `load_finalize_failure` names the first failed check in
+`detail`: `background_rules`, `world_updates` or `progression`. An
 unfinished load sequence identifies the last reached phase, not necessarily the
 function responsible for termination. These entries require an engine containing
 the load diagnostics; adding them to source does not update an installed game.
