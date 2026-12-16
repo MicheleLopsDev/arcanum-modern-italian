@@ -2321,6 +2321,28 @@ void modern_follow_camera_tick(void)
     }
 }
 
+static void world_zoom_log(int width,int height,bool resized)
+{
+    /* A held trigger can resize every frame. Sample at most twice a second
+     * and retain only this session's first 128 samples. */
+    static unsigned samples;
+    static Uint64 next;
+    Uint64 now=SDL_GetTicks();
+    if(samples>=128 || (resized && now<next))return;
+    next=now+500;
+    int w=0,h=0;
+    SDL_FRect r={0};
+    SDL_GetRenderOutputSize(renderer,&w,&h);
+    SDL_GetRenderLogicalPresentationRect(renderer,&r);
+    FILE* log=fopen("ArcanumModern/world-zoom.log",samples?"a":"w");
+    if(log){
+        fprintf(log,"ticks_ms=%llu requested=%dx%d resized=%d output=%dx%d viewport=%.1f,%.1f,%.1f,%.1f\n",
+            (unsigned long long)now,width,height,resized,w,h,r.x,r.y,r.w,r.h);
+        fclose(log);
+        samples++;
+    }
+}
+
 static void world_zoom_sync(void)
 {
     int output_width,output_height;
@@ -2342,7 +2364,9 @@ static void world_zoom_sync(void)
     int width=(int)lroundf(zoom_base_width/zoom),height=(int)lroundf(zoom_base_height/zoom);
     if(width==hrp_iso_window_width_get() && height==hrp_iso_window_height_get()) {zoom_pending=false;return;}
     float ax=active && zoom_pending?zoom_anchor_x:.5f,ay=active && zoom_pending?zoom_anchor_y:.5f;
-    if(!modern_world_resize(width,height,ax,ay)) {
+    bool resized=modern_world_resize(width,height,ax,ay);
+    world_zoom_log(width,height,resized);
+    if(!resized) {
         world_zoom=(float)zoom_base_width/hrp_iso_window_width_get();
         SDL_Log("World zoom: unable to resize framebuffer");
     }

@@ -264,8 +264,20 @@ int tig_video_flip(void)
 {
     SDL_UpdateTexture(tig_video_state.texture, NULL, tig_video_state.surface->pixels, tig_video_state.surface->pitch);
 
+    /* Overlays leave their last draw colour on the renderer. */
+    SDL_SetRenderDrawColor(tig_video_state.renderer, 0, 0, 0, SDL_ALPHA_OPAQUE);
     SDL_RenderClear(tig_video_state.renderer);
-    SDL_RenderTexture(tig_video_state.renderer, tig_video_state.texture, NULL, NULL);
+    /* At fractional scales even a full logical rectangle can be truncated
+     * by the software renderer (e.g. 1670 * (1920 / 1670) < 1920).
+     * Copy the world in output pixels, then restore logical input/overlays. */
+    SDL_Renderer* renderer = tig_video_state.renderer;
+    SDL_RendererLogicalPresentation mode;
+    int width, height;
+    bool world = SDL_GetRenderLogicalPresentation(renderer, &width, &height, &mode)
+        && mode == SDL_LOGICAL_PRESENTATION_STRETCH;
+    if (world) SDL_SetRenderLogicalPresentation(renderer, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
+    SDL_RenderTexture(renderer, tig_video_state.texture, NULL, NULL);
+    if (world) SDL_SetRenderLogicalPresentation(renderer, width, height, mode);
 
     /* Native-resolution slides participate in the engine fade, unlike HUD text. */
     if (slide_overlay != NULL) slide_overlay(tig_video_state.renderer);
@@ -1499,7 +1511,10 @@ int tig_video_resize_logical(int width, int height)
         SDL_DestroySurface(surface); SDL_DestroyTexture(texture);
         return TIG_ERR_GENERIC;
     }
-    if (!SDL_SetRenderLogicalPresentation(tig_video_state.renderer, width, height, SDL_LOGICAL_PRESENTATION_LETTERBOX)) {
+    /* The world raster follows the window aspect, rounded to whole pixels.
+     * Letterboxing that rounding error can expose a row or column of clear
+     * colour. Use the same full output for drawing and input conversion. */
+    if (!SDL_SetRenderLogicalPresentation(tig_video_state.renderer, width, height, SDL_LOGICAL_PRESENTATION_STRETCH)) {
         SDL_DestroySurface(surface); SDL_DestroyTexture(texture);
         return TIG_ERR_GENERIC;
     }
