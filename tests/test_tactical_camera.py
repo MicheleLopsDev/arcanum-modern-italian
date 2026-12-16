@@ -18,12 +18,20 @@ harness = r'''
 typedef uint64_t Uint64;
 typedef uint32_t Uint32;
 typedef int tig_sound_handle_t;
-enum {SDL_SCANCODE_UNKNOWN,SDL_SCANCODE_ESCAPE,SDL_SCANCODE_E,SDL_SCANCODE_COUNT};
+enum {SDL_SCANCODE_UNKNOWN,SDL_SCANCODE_ESCAPE,SDL_SCANCODE_E,SDL_SCANCODE_SPACE,SDL_SCANCODE_COUNT};
 enum {SDL_EVENT_KEY_DOWN,SDL_EVENT_KEY_UP,SDL_EVENT_MOUSE_BUTTON_DOWN,SDL_EVENT_MOUSE_BUTTON_UP,SDL_EVENT_MOUSE_WHEEL,SDL_EVENT_MOUSE_MOTION};
 enum {TIG_MOUSE_BUTTON_LEFT,TIG_MOUSE_BUTTON_RIGHT,TIG_MOUSE_BUTTON_MIDDLE};
 enum {TIG_SOUND_HANDLE_INVALID=-1,SND_INTERFACE_BUTTON_LOW_RELEASE=3015,OBJ_F_LOCATION=1};
 #define SDL_BUTTON_MASK(b) (1u<<((b)-1))
-typedef struct {int type;struct {int scancode;}key;struct {int button;}button;}SDL_Event;
+typedef struct {int type;struct {int scancode,mod;}key;struct {int button;float x,y;}button;}SDL_Event;
+enum {KB_MODE};
+static int window,canvas_w=1600,canvas_h=900;
+static void SDL_GetWindowSize(int win,int* w,int* h){assert(win==window);*w=1280;*h=720;}
+static int hit(float px,float py){return px==100 && py==50 ? 1112 : -1;}
+static bool key_is(int binding,int key,int mod){
+    assert(binding==KB_MODE);
+    return key==SDL_SCANCODE_SPACE && !mod;
+}
 static bool enabled=true,active=true,menu,valid=true,keys[SDL_SCANCODE_COUNT];
 static bool tactical_has_preview,click_captured;
 static int64_t tactical_actor=1,turn=1,x,y;
@@ -62,6 +70,11 @@ int main(void){
     assert(x==800&&y==400&&modern_combat_input_blocked());
     SDL_Event event={.type=SDL_EVENT_KEY_DOWN,.key={SDL_SCANCODE_ESCAPE}};
     assert(!tactical_camera_event(&event));
+    /* Mode switching stays available during the camera guard. Check both
+     * edges, including scaled coordinates for the combat bar button. */
+    event.key.scancode=SDL_SCANCODE_SPACE;
+    assert(!tactical_camera_event(&event));
+    event.type=SDL_EVENT_KEY_UP;assert(!tactical_camera_event(&event));
     event.type=SDL_EVENT_MOUSE_BUTTON_DOWN;event.button.button=3;assert(tactical_camera_event(&event));
     now+=499;assert(modern_combat_input_blocked());
     now++;assert(!modern_combat_input_blocked());
@@ -74,11 +87,14 @@ int main(void){
     assert(x>400&&x<800&&sounds==1);
     tactical_camera_focus(2,false);now+=250;tactical_camera_tick();assert(x==800&&y==400);
     assert(modern_combat_input_blocked());menu=true;assert(!modern_combat_input_blocked());menu=false;
+    event.button.button=1;event.button.x=80;event.button.y=40;
+    event.type=SDL_EVENT_MOUSE_BUTTON_DOWN;assert(!tactical_camera_event(&event));
+    event.type=SDL_EVENT_MOUSE_BUTTON_UP;assert(!tactical_camera_event(&event));
     now+=500;assert(!modern_combat_input_blocked());
     tactical_camera_focus(1,false);valid=false;tactical_camera_tick();assert(!modern_combat_input_blocked());valid=true;
     tactical_camera_focus(1,false);active=false;assert(!modern_combat_input_blocked());
     assert(stops==5&&redraws>=4);
-    puts("PASS: smooth centering, 500 ms guard, held mouse/key releases, interrupted pan, pause and invalid target");
+    puts("PASS: smooth centering, 500 ms guard, combat mode controls, held mouse/key releases, interrupted pan, pause and invalid target");
 }
 '''
 with tempfile.TemporaryDirectory(prefix='arcanum-camera-test-') as temporary:

@@ -40,6 +40,11 @@ def expected_voice_ids(lessons_source=ROOT / 'source/src/ui/modern_tutorial_less
     return ids
 
 
+def gamepad_voice_ids():
+    source = ROOT / 'source/src/ui/modern_tutorial_gamepad.inc'
+    return set(re.findall(r'"(TUTORIAL_PAD_[A-Z0-9_]+)"', source.read_text(encoding='utf-8')))
+
+
 def validate_dlg(data, label):
     text = data.decode('cp1252')
     for lineno, raw in enumerate(text.splitlines(), 1):
@@ -118,14 +123,14 @@ def validate_resources(resources=ROOT / 'resources/tutorial',
     if found_bmps != expected_bmps:
         raise ValueError('Incomplete or unexpected townmap tiles in tutorial-island')
 
-    voice_ids = expected_voice_ids(lessons_source)
+    voice_ids = set(expected_voice_ids(lessons_source)) | gamepad_voice_ids()
     sound_dir = resources / 'sound'
-    found_mp3s = tuple(sorted(p.stem for p in sound_dir.glob('*.mp3'))) if sound_dir.is_dir() else ()
-    if found_mp3s != voice_ids:
-        missing = set(voice_ids) - set(found_mp3s)
-        extra = set(found_mp3s) - set(voice_ids)
+    found_mp3s = {p.stem for p in sound_dir.glob('*.mp3')}
+    missing = voice_ids - found_mp3s
+    extra = found_mp3s - voice_ids
+    if missing or extra:
         raise ValueError(f'Voice clips mismatch (missing={sorted(missing)}, extra={sorted(extra)})')
-    for clip in voice_ids:
+    for clip in found_mp3s:
         if (sound_dir / f'{clip}.mp3').stat().st_size < 256:
             raise ValueError(f'Empty or corrupt voice clip: {clip}.mp3')
 
@@ -171,8 +176,8 @@ def build(output,
 
     snd_out = base / 'sound/tutorial'
     snd_out.mkdir(parents=True, exist_ok=True)
-    for clip in expected_voice_ids(lessons_source):
-        shutil.copy2(resources / 'sound' / f'{clip}.mp3', snd_out / f'{clip}.mp3')
+    for clip in sorted((resources / 'sound').glob('*.mp3')):
+        shutil.copy2(clip, snd_out / clip.name)
 
     speech_out = base / 'sound/speech' / GUIDE_SPEECH_DIR
     speech_out.mkdir(parents=True, exist_ok=True)

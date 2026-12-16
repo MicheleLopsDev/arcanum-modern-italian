@@ -2000,7 +2000,7 @@ static void sheet_item(int64_t obj,int category,int index,const char** name,cons
 
 #include "modern_sheet.inc"
 
-static void draw_confirmation(void);
+static void draw_choice(const char* question,const char* left,const char* right);
 
 bool modern_ui_confirm(const char* message)
 {
@@ -2032,13 +2032,19 @@ bool modern_ui_confirm(const char* message)
 static void draw_menu(void)
 {
     MainMenuWindowType type=mainmenu_ui_window_type_get();
+    if(tutorial_choosing && !confirming_menu){
+        draw_menu_background();
+        draw_choice(tr("Quelles commandes voulez-vous apprendre ?","Which controls would you like to learn?"),
+            tr("Clavier / souris","Keyboard / mouse"),tr("Manette","Gamepad"));
+        return;
+    }
     if(type==MM_WINDOW_MAINMENU && !confirming_menu && tutorial_invite){tutorial_draw_invite();return;}
     if(type==MM_WINDOW_MAINMENU && !confirming_menu && draw_main_menu())return;
     bool options = type == MM_WINDOW_OPTIONS;
     bool pause = type == MM_WINDOW_MAINMENU_IN_PLAY || type == MM_WINDOW_MAINMENU_IN_PLAY_LOCKED || type == MM_WINDOW_26;
     if((pause || type==MM_WINDOW_SINGLE_PLAYER || type==MM_WINDOW_PICK_NEW_OR_PREGEN) && !confirming_menu && draw_navigation_menu(type))return;
     draw_menu_background();
-    if (confirming_menu) {draw_confirmation();return;}
+    if (confirming_menu) {draw_choice(confirmation_text,menu_text(260),menu_text(54));return;}
     if(type==MM_WINDOW_NEW_CHAR || type==MM_WINDOW_PREGEN_CHAR) {draw_character_menu();return;}
     if(type==MM_WINDOW_LOAD_GAME || type==MM_WINDOW_SAVE_GAME) {draw_load_menu();return;}
     if(type==MM_WINDOW_CHAREDIT) {draw_character_sheet();return;}
@@ -2416,6 +2422,28 @@ void modern_follow_camera_tick(void)
     }
 }
 
+static void world_zoom_log(int width,int height,bool resized)
+{
+    /* A held trigger can resize every frame. Sample at most twice a second
+     * and retain only this session's first 128 samples. */
+    static unsigned samples;
+    static Uint64 next;
+    Uint64 now=SDL_GetTicks();
+    if(samples>=128 || (resized && now<next))return;
+    next=now+500;
+    int w=0,h=0;
+    SDL_FRect r={0};
+    SDL_GetRenderOutputSize(renderer,&w,&h);
+    SDL_GetRenderLogicalPresentationRect(renderer,&r);
+    FILE* log=fopen("ArcanumModern/world-zoom.log",samples?"a":"w");
+    if(log){
+        fprintf(log,"ticks_ms=%llu requested=%dx%d resized=%d output=%dx%d viewport=%.1f,%.1f,%.1f,%.1f\n",
+            (unsigned long long)now,width,height,resized,w,h,r.x,r.y,r.w,r.h);
+        fclose(log);
+        samples++;
+    }
+}
+
 static void world_zoom_sync(void)
 {
     int output_width,output_height;
@@ -2437,7 +2465,9 @@ static void world_zoom_sync(void)
     int width=(int)lroundf(zoom_base_width/zoom),height=(int)lroundf(zoom_base_height/zoom);
     if(width==hrp_iso_window_width_get() && height==hrp_iso_window_height_get()) {zoom_pending=false;return;}
     float ax=active && zoom_pending?zoom_anchor_x:.5f,ay=active && zoom_pending?zoom_anchor_y:.5f;
-    if(!modern_world_resize(width,height,ax,ay)) {
+    bool resized=modern_world_resize(width,height,ax,ay);
+    world_zoom_log(width,height,resized);
+    if(!resized) {
         world_zoom=(float)zoom_base_width/hrp_iso_window_width_get();
         SDL_Log("World zoom: unable to resize framebuffer");
     }
@@ -2800,6 +2830,7 @@ static void render_overlay(SDL_Renderer* target)
     SDL_SetRenderDrawBlendMode(renderer,SDL_BLENDMODE_BLEND);
     button_count=0;
     button_overflow_hint[0]=0;
+    tutorial_pad_visible=false;
     if(menu) {
         draw_menu();
         if(mainmenu_ui_window_type_get()==MM_WINDOW_MAINMENU && !confirming_menu) {
@@ -2832,7 +2863,7 @@ static void render_overlay(SDL_Renderer* target)
         tutorial_draw_lesson();
         drawing_play_panel=false;
     }
-    if(key_edit<0 && !*button_overflow_hint)for(int i=button_count-1;i>=0;i--)if(inside(buttons[i].rect,mouse_x,mouse_y)) {
+    if(key_edit<0 && !*button_overflow_hint && !tutorial_pad_visible)for(int i=button_count-1;i>=0;i--)if(inside(buttons[i].rect,mouse_x,mouse_y)) {
         int action=buttons[i].action,binding=key_for_action(action);char hint[256]="";
         if(binding>=0)snprintf(hint,sizeof(hint),"%s [%s]",key_label(binding),key_name(binding));
         if(*hint)hud_control_hint(hint,buttons[i].rect,mouse_x,450);
@@ -3128,6 +3159,22 @@ static bool handle_ui_event(SDL_Event* event)
     }
     if(menu) {
         MainMenuWindowType type=mainmenu_ui_window_type_get();
+        if(tutorial_choosing && !confirming_menu){
+            if(event->type==SDL_EVENT_MOUSE_MOTION)tutorial_key_choice=-1;
+            if(event->type==SDL_EVENT_KEY_DOWN || event->type==SDL_EVENT_KEY_UP){
+                if(event->type==SDL_EVENT_KEY_DOWN && !event->key.repeat){
+                    switch(event->key.scancode){
+                    case SDL_SCANCODE_ESCAPE:pending_action=681;break;
+                    case SDL_SCANCODE_LEFT:tutorial_key_choice=450;break;
+                    case SDL_SCANCODE_RIGHT:tutorial_key_choice=451;break;
+                    case SDL_SCANCODE_TAB:tutorial_key_choice=tutorial_key_choice==450?451:450;break;
+                    case SDL_SCANCODE_RETURN:pending_action=tutorial_key_choice==451?451:450;break;
+                    default:break;
+                    }
+                }
+                return true;
+            }
+        }
         if(type==MM_WINDOW_MAINMENU && tutorial_invite && (event->type==SDL_EVENT_KEY_DOWN || event->type==SDL_EVENT_KEY_UP)) {
             if(event->type==SDL_EVENT_KEY_DOWN && !event->key.repeat) {
                 if(event->key.scancode==SDL_SCANCODE_ESCAPE)pending_action=681;

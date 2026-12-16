@@ -161,6 +161,21 @@ static bool party_action(int action)
     TargetDescriptor td;target_descriptor_set_obj(&td,obj);sub_54EA80(&td);
     return true;
 }
+static int64_t party_button_object(int action)
+{
+    if(action>=1800 && action<1800+party_count)return party_members[action-1800];
+    if(action>=2600 && action<2600+party_count)return party_members[action-2600];
+    if(action>=2800 && action<2800+party_count)return party_members[action-2800];
+    return party_menu_obj;
+}
+
+static void party_open_commands(int64_t obj,float y)
+{
+    modern_follower_log_menu(obj);
+    party_menu_obj=obj;
+    party_menu_y=fminf(canvas_h-130-party_menu_rect().h,fmaxf(88,y));
+}
+
 static bool party_event(SDL_Event* event)
 {
     if(!party_visible()){party_menu_obj=0;party_capture=false;return false;}
@@ -180,8 +195,7 @@ static bool party_event(SDL_Event* event)
     if(event->button.down){
         if(!party_menu_obj && !party_region(x,y))return false;
         party_capture=true;party_pressed=hit(x,y);party_pressed_button=event->button.button;
-        party_pressed_obj=party_pressed>=1800 && party_pressed<1800+party_count?party_members[party_pressed-1800]:party_pressed>=2600 && party_pressed<2600+party_count?party_members[party_pressed-2600]:party_menu_obj;
-        if(party_pressed>=2800 && party_pressed<2800+party_count)party_pressed_obj=party_members[party_pressed-2800];
+        party_pressed_obj=party_button_object(party_pressed);
         if(party_menu_obj && !inside(party_menu_rect(),x,y)){party_menu_obj=0;party_pressed=-1;}
         return true;
     }
@@ -189,8 +203,7 @@ static bool party_event(SDL_Event* event)
     party_capture=false;
     if(event->button.button!=party_pressed_button || party_pressed!=hit(x,y))return true;
     if(!combat_realtime_active() && party_pressed_button==SDL_BUTTON_RIGHT && party_pressed>=1800 && party_pressed<1928){
-        modern_follower_log_menu(party_pressed_obj);
-        party_menu_obj=party_pressed_obj;party_menu_y=fminf(canvas_h-130-party_menu_rect().h,fmaxf(88,y));
+        party_open_commands(party_pressed_obj,y);
     } else if(party_pressed_button==SDL_BUTTON_LEFT && party_pressed>=1800){
         party_action_obj=party_pressed_obj;pending_action=party_pressed;party_menu_obj=0;
     }

@@ -17,6 +17,7 @@ static void confirmation_button(SDL_FRect rect,int action,const char* label)
     int selected=pad_draw_context==pad_screen() && pad_focus_index>=0
         ?pad_focus_nodes[pad_focus_index].action:450;
     bool hot=focus?selected==action:inside(rect,mouse_x,mouse_y);
+    if(!focus && tutorial_choosing && tutorial_key_choice>=0)hot=tutorial_key_choice==action;
     bool pressed=hot && pressed_action==action;
     SDL_FRect src={hot?512.0f:0.0f,728,512,128};
     if(pressed)SDL_SetTextureColorMod(confirmation_texture,186,168,155);
@@ -29,13 +30,13 @@ static void confirmation_button(SDL_FRect rect,int action,const char* label)
     if(button_count<MAX_BUTTONS)buttons[button_count++]=(Button){rect,action,true};
 }
 
-static void draw_confirmation(void)
+static void draw_choice(const char* question,const char* left,const char* right)
 {
     float w=fminf(736,canvas_w-16),cx=canvas_w/2;
     SDL_Color ivory={245,224,184,255};
     float step=32*text_scale/100.0f;
     SDL_FRect body={cx-w/2+86,0,w-172,0};
-    int lines=text_paragraph(2,step,confirmation_text,body,0,ivory,true);
+    int lines=text_paragraph(2,step,question,body,0,ivory,true);
     float extra=fmaxf(0,lines*step-48),y=(canvas_h-360-extra)/2;
     if(confirmation_texture && extra==0) {
         SDL_FRect src={0,0,1472,720},dst={cx-w/2,y,w,360};
@@ -57,8 +58,8 @@ static void draw_confirmation(void)
     else button_label(3,"Arcanum",(SDL_FRect){cx-105,y+66,210,66},true,GOLD);
     body.h=lines*step+1;
     body.y=y+164+(extra-body.h)/2;
-    text_paragraph(2,step,confirmation_text,body,0,ivory,true);
+    text_paragraph(2,step,question,body,0,ivory,true);
     float bw=fminf(256,(w-188)/2);
-    confirmation_button((SDL_FRect){cx-bw-12,y+212+extra,bw,64},450,menu_text(260));
-    confirmation_button((SDL_FRect){cx+12,y+212+extra,bw,64},451,menu_text(54));
+    confirmation_button((SDL_FRect){cx-bw-12,y+212+extra,bw,64},450,left);
+    confirmation_button((SDL_FRect){cx+12,y+212+extra,bw,64},451,right);
 }

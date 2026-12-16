@@ -309,6 +309,45 @@ static void check_native_map_note(void)
 #include "check-companion-journal.inc"
 #include "check-map-coordinates.inc"
 #include "check-gamepad-ui.inc"
+#include "check-tutorial-gamepad.inc"
+
+/* Run with --party-fixture and ARCANUM_CHECK_WORLD_EDGES=1. Read before
+ * HUD composition and presentation so the test also works on GPU backends. */
+static void check_world_pixels(SDL_Renderer* output)
+{
+    int w,h;
+    SDL_FRect view;
+    assert(SDL_GetRenderOutputSize(output,&w,&h));
+    assert(SDL_GetRenderLogicalPresentationRect(output,&view));
+    assert(view.x==0 && view.y==0 && view.w==w && view.h==h);
+    SDL_Surface* s=SDL_RenderReadPixels(output,NULL);
+    assert(s && s->w==w && s->h==h);
+    for(int y=0;y<h;y++)for(int x=0;x<w;x+=y==0 || y==h-1?1:w-1){
+        Uint8 r,g,b;
+        assert(SDL_ReadSurfacePixel(s,x,y,&r,&g,&b,NULL));
+        assert(r==255 && g==255 && b==255);
+    }
+    SDL_DestroySurface(s);
+}
+
+static void check_world_edges(void)
+{
+    const int sizes[][2]={{1920,1080},{1280,800},{1365,767}};
+    for(size_t i=0;i<SDL_arraysize(sizes);i++){
+        assert(SDL_SetWindowSize(window,sizes[i][0],sizes[i][1]));
+        for(int z=55;z<=165;z+=10){
+            world_zoom=z/100.0f;
+            world_zoom_sync();
+            assert(tig_video_fill(NULL,tig_color_make(255,255,255))==TIG_OK);
+            tig_video_set_slide_overlay(check_world_pixels);
+            SDL_SetRenderDrawColor(renderer,0,0,255,255);
+            assert(tig_video_flip()==TIG_OK);
+            tig_video_set_slide_overlay(NULL);
+        }
+    }
+    capture_frame("world-edges");
+    puts("PASS: all four world edges across fractional zooms and window sizes");
+}
 
 static void check_confirmation(void)
 {
@@ -383,7 +422,8 @@ int main(int argc,char** argv)
     highres_config_load();
     TigInitInfo init={0};init.width=1360;init.height=768;init.bpp=32;
     init.texture_width=init.texture_height=2048;init.flags=TIG_INITIALIZE_WINDOWED|TIG_INITIALIZE_NO_SOUND;
-    if(SDL_getenv("ARCANUM_CHECK_TUTORIAL_PORTRAIT") || SDL_getenv("ARCANUM_CHECK_MAP_COORDINATES"))init.flags &= ~TIG_INITIALIZE_NO_SOUND;
+    if(SDL_getenv("ARCANUM_CHECK_TUTORIAL_PORTRAIT") || SDL_getenv("ARCANUM_CHECK_TUTORIAL_GAMEPAD")
+        || SDL_getenv("ARCANUM_CHECK_MAP_COORDINATES"))init.flags &= ~TIG_INITIALIZE_NO_SOUND;
     init.art_file_path_resolver=name_resolve_path;init.art_id_reset_func=name_normalize_aid;init.sound_file_path_resolver=gsound_resolve_path;
     puts("Initialize TIG");assert(tig_init(&init)==TIG_OK);intgame_set_iso_window_width(init.width);intgame_set_iso_window_height(init.height);
     puts("Initialize game");GameInitInfo game={0};assert(intgame_create_iso_window(&game.iso_window_handle)&&gamelib_init(&game));
@@ -416,6 +456,8 @@ int main(int argc,char** argv)
     int64_t pc=player_get_local_pc_obj();object_flags_unset(pc,OF_OFF);
     location_origin_set(obj_field_int64_get(pc,OBJ_F_LOCATION));iso_interface_refresh();
 
+    if(SDL_getenv("ARCANUM_CHECK_TUTORIAL_GAMEPAD")){check_tutorial_gamepad();return 0;}
+    if(SDL_getenv("ARCANUM_CHECK_WORLD_EDGES")){check_world_edges();return 0;}
     if(SDL_getenv("ARCANUM_CHECK_CONFIRMATION")){check_confirmation();return 0;}
     if(SDL_getenv("ARCANUM_CHECK_GAMEPAD")){check_gamepad_ui();return 0;}
     if(SDL_getenv("ARCANUM_CHECK_PARTY_HINTS")){check_party_hints();return 0;}

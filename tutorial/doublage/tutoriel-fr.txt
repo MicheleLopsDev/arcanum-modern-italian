@@ -1,5 +1,5 @@
 ﻿[TUTORIAL_HELLO]
-Bonjour et bienvenue dans Arcanum Renaissance. Ce tutoriel vous fera découvrir ce qui rend ce mod unique.
+Bienvenue dans Arcanum Renaissance. Ce tutoriel présente les fonctionnalités du mod. Certaines étapes nécessitent un clavier, même si vous jouez à la manette.
 
 [TUTORIAL_GUIDE]
 Parlez au garde dans la maison et invitez-le à rejoindre le groupe.
@@ -125,3 +125,15 @@ Ne plus proposer
 
 [BUTTON_SKIP]
 Passer
+
+[CONTROLS_QUESTION]
+Quelles commandes voulez-vous apprendre ?
+
+[BUTTON_KEYBOARD]
+Clavier / souris
+
+[BUTTON_GAMEPAD]
+Manette
+
+[BUTTON_SKIP_GAMEPAD]
+Passer [View]

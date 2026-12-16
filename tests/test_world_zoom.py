@@ -26,6 +26,7 @@ code = r'''
 #define INTGAME_MODE_SKILL 2
 #define INTGAME_MODE_ITEM 3
 #define SDL_Log(...) ((void)0)
+#define world_zoom_log(...) ((void)0)
 typedef struct {int type;struct {float mouse_x,mouse_y,y;int direction;} wheel;} SDL_Event;
 static bool enabled=true,in_game=true,journal,menu,compact,fail_resize;
 static int panel;
