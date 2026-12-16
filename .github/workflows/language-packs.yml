@@ -33,6 +33,14 @@ jobs:
         run: |
           python3 tools/language-packs/pack.py --export english.tsv
           python3 tools/language-packs/pack.py tools/language-packs/sample
+      - name: Prepare the verified Go toolchain on macOS
+        if: runner.os == 'macOS'
+        run: |
+          python3 tools/build-launcher.py --target macos
+          for bin in "$PWD"/build/uap-tools/go-*-darwin-*/go/bin; do
+            test -x "$bin/go"
+            echo "$bin" >> "$GITHUB_PATH"
+          done
       - name: Check launcher behaviour on disposable installations
         working-directory: tools/launcher
         env:
