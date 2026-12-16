@@ -13,13 +13,10 @@ import (
 )
 
 func (v view) busy() bool {
-	return v.Phase == "install" || v.Phase == "uap-probe" || v.Phase == "uap-install"
+	return v.Pack.Working || v.Phase == "install" || v.Phase == "uap-probe" || v.Phase == "uap-install"
 }
-func (v view) autoStart() bool { return v.Ready && !v.Fatal && v.Phase != "uap-failed" }
+func (v view) autoStart() bool { return !v.Pack.Open && v.Ready && !v.Fatal && v.Phase != "uap-failed" }
 func (v view) playLabel(language string) string {
-	if v.Offer == 24 || v.Offer == 25 {
-		return "Seguir en inglés"
-	}
 	if v.Offer != 0 {
 		return localized(language, "Continuer sans installer", "Continue without installing")
 	}
@@ -29,9 +26,6 @@ func (v view) playLabel(language string) string {
 	return localized(language, "Jouer", "Play")
 }
 func (v view) secondaryLabel(language string) string {
-	if v.Offer == 24 || v.Offer == 25 {
-		return "Instalar en español"
-	}
 	if v.Offer != 0 {
 		return localized(language, "Installer", "Install")
 	}
@@ -48,9 +42,6 @@ func (v view) heading(language string) string {
 	return s
 }
 func (v view) notes(language string) string {
-	if v.Offer == 24 || v.Offer == 25 {
-		return v.spanishOffer()
-	}
 	if v.Offer != 0 {
 		edition := localized(language, "anglais", "English")
 		if v.GameLanguage == "fr" {
@@ -73,7 +64,7 @@ func (v view) notes(language string) string {
 	}
 	if v.Phase == "uap-failed" {
 		if language == "es" || v.GameLanguage == "es" {
-			return "No se pudo completar la instalación. Puedes seguir jugando con los archivos anteriores. No se ha activado ningún parche parcial.\r\n\r\nConsulta ArcanumModern/launcher.log, modern-ui/uap-probe.log y preparation.log en la carpeta correspondiente de modern-ui (uap-es, uap-en, uap-fr o uap-hotfix)."
+			return "No se pudo completar la instalación. Puedes seguir jugando con los archivos anteriores. No se ha activado ningún parche parcial.\r\n\r\nConsulta ArcanumModern/launcher.log, modern-ui/uap-probe.log y preparation.log en la carpeta correspondiente de modern-ui (uap-en, uap-fr o uap-hotfix)."
 		}
 		return localized(language,
 			"La préparation de l'UAP ou des Hotfixes n'a pas abouti. Aucun patch partiel n'est activé. Vous pouvez lancer le jeu avec les données déjà installées.\r\n\r\nConsultez ArcanumModern/launcher.log et le journal preparation.log dans modern-ui/uap-en, modern-ui/uap-fr ou modern-ui/uap-hotfix. Le contrôle initial est dans modern-ui/uap-probe.log.",
@@ -97,7 +88,7 @@ func (a *application) respond(install bool) {
 }
 
 // The helper remains the sole owner of edition detection, checksums, save
-// backups and atomic overlay activation. Spanish only changes the offer on an English base.
+// backups and atomic overlay activation.
 func (a *application) prepareUAP(ctx context.Context) {
 	if !preparationSupported() {
 		return
@@ -115,11 +106,6 @@ func (a *application) prepareUAP(ctx context.Context) {
 	previous := a.snapshot().Phase
 	a.phase("uap-probe")
 	probe := "auto"
-	a.mu.Lock()
-	if a.language == "es" {
-		probe = "es"
-	}
-	a.mu.Unlock()
 	code, err := a.uapHelper(ctx, exe, "probe", probe, "")
 	if ctx.Err() != nil {
 		return
@@ -133,7 +119,7 @@ func (a *application) prepareUAP(ctx context.Context) {
 		a.phase(previous)
 		return
 	}
-	if code < 20 || code > 25 {
+	if code < 20 || code > 23 {
 		a.record(fmt.Errorf("UAP probe exited with %d", code))
 		a.phase("uap-failed")
 		return
@@ -142,15 +128,12 @@ func (a *application) prepareUAP(ctx context.Context) {
 	if code == 20 || code == 22 {
 		lang = "fr"
 	}
-	if code >= 24 {
-		lang = "es"
-	}
 	a.set(func(v *view) {
+		v.Pack.Open = false
 		v.Phase = "uap-choice"
 		v.Offer = code
 		v.GameLanguage = lang
 		v.Percent = 0
-		a.updateOffer()
 	})
 	var install bool
 	select {

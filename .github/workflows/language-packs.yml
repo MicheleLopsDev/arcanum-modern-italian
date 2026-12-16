@@ -1,0 +1,46 @@
+name: Language packs
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/language-packs.yml'
+      - 'tools/launcher/**'
+      - 'tools/language-packs/**'
+  pull_request:
+    paths:
+      - '.github/workflows/language-packs.yml'
+      - 'tools/launcher/**'
+      - 'tools/language-packs/**'
+
+permissions:
+  contents: read
+
+jobs:
+  launcher:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Build sample and export catalogue
+        shell: bash
+        run: |
+          python3 tools/language-packs/pack.py --export english.tsv
+          python3 tools/language-packs/pack.py tools/language-packs/sample
+      - name: Check launcher behaviour on disposable installations
+        working-directory: tools/launcher
+        env:
+          RENAISSANCE_PACK_CANDIDATE: ../../dist/arcanum-de-1.0.0.zip
+        run: go test -count=1 -v -run TestPack
+      - name: Install published Spanish release and migrate legacy Spanish
+        if: github.event_name != 'pull_request'
+        working-directory: tools/launcher
+        env:
+          RENAISSANCE_PACK_TEST: github
+        run: go test -count=1 -v -run TestPublishedPack

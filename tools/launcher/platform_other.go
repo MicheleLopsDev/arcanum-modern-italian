@@ -77,7 +77,7 @@ func gameRunning(root string) bool {
 	return false
 }
 func runGame(root string, args []string) error {
-	env := os.Environ()
+	env := packEnvironment(root)
 	for _, arg := range args {
 		if arg == "-window" {
 			env = append(env, "ARCANUM_IGNORE_DISPLAY_SETTINGS=1")

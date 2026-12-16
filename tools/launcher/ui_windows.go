@@ -56,6 +56,7 @@ type drawItem struct {
 }
 
 type launcherWindow struct {
+	packButtons                                                           [5]uintptr
 	app                                                                   *application
 	prefs                                                                 preferences
 	hwnd, notes, releases, play, auto, language, install                  uintptr
@@ -121,7 +122,7 @@ func (w *launcherWindow) paint() {
 	}
 	w.box(memory, track, 0x6199c1)
 	label := w.view.heading(w.prefs.Language)
-	if !w.communityTab {
+	if !w.communityTab && !w.view.Pack.Open {
 		w.text(memory, label, rect{w.s(382), w.s(307), w.s(820), w.s(332)}, w.smallFont, muted, 0x20)
 	}
 	w.text(memory, fmt.Sprintf(w.tr("Version installée : %s", "Installed version: %s"), w.view.Installed), rect{w.s(80), w.s(576), w.s(820), w.s(600)}, w.smallFont, muted, 0x20)
@@ -155,7 +156,9 @@ func (w *launcherWindow) drawButton(d *drawItem) {
 	case 105:
 		text = w.view.secondaryLabel(w.prefs.Language)
 	case 103:
-		text = "EN/ES/FR"
+		text = w.tr("Langues", "Languages")
+	case 115, 116, 117, 118, 119:
+		text = w.packLabel(int(d.ID) - 115)
 	case 106:
 		text = w.tr("Actualités", "News")
 	case 107:
@@ -182,7 +185,29 @@ func (w *launcherWindow) drawButton(d *drawItem) {
 		user.NewProc("DrawFocusRect").Call(d.DC, uintptr(unsafe.Pointer(&r)))
 	}
 }
+func (w *launcherWindow) packLabel(i int) string {
+	return []string{"<", ">", w.view.Pack.Action, w.tr("Retirer", "Remove"), w.tr("Actualiser", "Refresh")}[i]
+}
 func (w *launcherWindow) refresh() {
+	previous := w.view
+	w.view = w.app.snapshot()
+	if w.view.Pack.Language != "" {
+		w.prefs.Language = w.view.Pack.Language
+	}
+	if previous.Pack != w.view.Pack {
+		show, news := uintptr(0), uintptr(1)
+		if w.view.Pack.Open {
+			show, news = 1, 0
+		}
+		if !w.communityTab {
+			user.NewProc("ShowWindow").Call(w.releases, news)
+		}
+		for i, b := range w.packButtons {
+			user.NewProc("SetWindowTextW").Call(b, ptr(w.packLabel(i)))
+			user.NewProc("ShowWindow").Call(b, show)
+			user.NewProc("InvalidateRect").Call(b, 0, 1)
+		}
+	}
 	if w.lastLanguage != w.prefs.Language {
 		for h, label := range map[uintptr]string{w.releases: w.tr("Versions plus anciennes sur GitHub", "Older releases on GitHub"), w.tabNews: w.tr("Actualités", "News"), w.send: w.tr("Envoyer", "Send"), w.privacy: w.tr("Confidentialité", "Privacy"), w.github: w.tr("Ça vous plaît ? Une étoile sur GitHub !", "You like it? Star it on GitHub!")} {
 			user.NewProc("SetWindowTextW").Call(h, ptr(label))
@@ -203,12 +228,13 @@ func (w *launcherWindow) refresh() {
 		user.NewProc("SetWindowTextW").Call(w.feedbackStatus, ptr(status))
 	default:
 	}
-	previous := w.view
-	w.view = w.app.snapshot()
 	if w.view.Phase == "uap-failed" && previous.Phase != "uap-failed" {
 		w.wantPlay = false
 	}
 	note := w.view.notes(w.prefs.Language)
+	if w.view.Pack.Open {
+		note = w.view.Pack.Text
+	}
 	if note != w.lastNotes {
 		user.NewProc("SetWindowTextW").Call(w.notes, ptr(note))
 		w.lastNotes = note
@@ -314,15 +340,19 @@ func windowProcedure(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 				savePreferences(w.app.root, w.prefs)
 			}
 			w.readyAt = time.Now()
-		case 103:
-			w.prefs.Language = nextLanguage(w.prefs.Language)
-			w.app.selectLanguage(w.prefs.Language)
-			w.refresh()
-			w.readyAt = time.Now()
-			if !w.app.preview {
-				savePreferences(w.app.root, w.prefs)
+		case 115, 116, 117, 118, 119:
+			if w.view.Pack.Open {
+				w.app.packCommand([]string{"previous", "next", "apply", "remove", "refresh"}[int(wp&0xffff)-115])
 			}
-		case 106, 107:
+		case 103, 106, 107:
+			if w.view.Pack.Working {
+				break
+			}
+			if wp&0xffff == 103 {
+				w.app.packCommand("open")
+			} else {
+				w.app.packCommand("close")
+			}
 			w.communityTab = wp&0xffff == 107
 			w.wantPlay = false
 			w.readyAt = time.Now()
@@ -480,7 +510,11 @@ func showLauncher(a *application, p preferences) error {
 		checked = 1
 	}
 	user.NewProc("SendMessageW").Call(w.auto, 0xf1, checked, 0)
-	w.language = create("BUTTON", "EN/ES/FR", 0x00010000|0x000b, 705, 33, 112, 28, 103)
+	w.language = create("BUTTON", w.tr("Langues", "Languages"), 0x00010000|0x000b, 669, 33, 148, 28, 103)
+	for i, x := range []int{82, 151, 220, 430, 600} {
+		w.packButtons[i] = create("BUTTON", w.packLabel(i), 0x10000|0xb, x, 489, []int{61, 61, 202, 162, 218}[i], 26, 115+i)
+		user.NewProc("ShowWindow").Call(w.packButtons[i], 0)
+	}
 	user.NewProc("ShowWindow").Call(hwnd, 1)
 	user.NewProc("SetTimer").Call(hwnd, 1, 100, 0)
 	w.refresh()

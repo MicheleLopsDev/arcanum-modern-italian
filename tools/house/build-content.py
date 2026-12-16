@@ -13,7 +13,7 @@ import struct
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-LANGUAGES = ('en', 'fr', 'es')
+LANGUAGES = ('en', 'fr')
 
 def validate(catalog):
     if catalog['version'] != 1:
@@ -50,48 +50,47 @@ def row(n, text, target=0, player=False):
 
 def dialogue(catalog, lang):
     fr = lang == 'fr'
-    es = lang == "es"
     props = sorted(catalog['properties'], key=lambda p: p['slot'])
     rows = []
     add = lambda *a, **k: rows.append(row(*a, **k))
-    back = 'Revenir au catalogue.' if fr else 'Volver al catálogo.' if es else 'Back to the catalogue.'
-    bye = 'Au revoir.' if fr else 'Adiós.' if es else 'Goodbye.'
-    add(1, f"{catalog['seller']['name']}, agent immobilier. Je peux vous présenter nos propriétés ou vous aider avec une maison déjà achetée." if fr else f"{catalog['seller']['name']}, agente inmobiliario. Puedo enseñarle nuestras propiedades o ayudarle con una que ya haya adquirido." if es else f"{catalog['seller']['name']}, estate agent. I can show you our properties or help you with a house you already own.")
-    add(2, 'Voir les propriétés.' if fr else 'Enséñeme las propiedades.' if es else 'Show me your properties.', 1000, True)
+    back = 'Revenir au catalogue.' if fr else 'Back to the catalogue.'
+    bye = 'Au revoir.' if fr else 'Goodbye.'
+    add(1, f"{catalog['seller']['name']}, agent immobilier. Je peux vous présenter nos propriétés ou vous aider avec une maison déjà achetée." if fr else f"{catalog['seller']['name']}, estate agent. I can show you our properties or help you with a house you already own.")
+    add(2, 'Voir les propriétés.' if fr else 'Show me your properties.', 1000, True)
     add(3, bye, 0, True)
     # Three listings + next page + exit: the engine allows five responses.
     pages = [props[i:i+3] for i in range(0, len(props), 3)] or [[]]
     for page, entries in enumerate(pages):
         base = 1000 + page * 10
-        add(base, 'Quelle propriété vous intéresse ?' if fr else 'Este es nuestro catálogo. ¿Qué propiedad le interesa?' if es else 'Here is our catalogue. Which property interests you?')
+        add(base, 'Quelle propriété vous intéresse ?' if fr else 'Here is our catalogue. Which property interests you?')
         for j, p in enumerate(entries, 1):
             t = p['text'][lang]
-            price = f"{p['price']:,}".replace(',', ' ' if fr else '.' if es else ',')
-            add(base+j, f"{t['name']} - {t['standing']} - {price} " + ('pièces' if fr else 'monedas' if es else 'coins'), -(100+p['slot']*10), True)
+            price = f"{p['price']:,}".replace(',', ' ' if fr else ',')
+            add(base+j, f"{t['name']} - {t['standing']} - {price} " + ('pièces' if fr else 'coins'), -(100+p['slot']*10), True)
         if len(pages)>1:
-            add(base+4, 'Page suivante.' if fr else 'Página siguiente.' if es else 'Next page.', 1000+((page+1)%len(pages))*10, True)
+            add(base+4, 'Page suivante.' if fr else 'Next page.', 1000+((page+1)%len(pages))*10, True)
         add(base+5, bye, 0, True)
     for p in props:
         t = p['text'][lang]; b = 3000 + p['slot']*100
         command = 100 + p['slot']*10
-        price = f"{p['price']:,}".replace(',', ' ' if fr else '.' if es else ',')
-        add(b, f"{t['name']} - {t['standing']}. {t['description']} " + (f"Prix : {price} pièces." if fr else f"Precio de {price} monedas." if es else f"Price: {price} coins."))
-        add(b+1, "Je souhaite l'acheter." if fr else "Me gustaría comprarla." if es else "I would like to buy it.", b+10, True)
+        price = f"{p['price']:,}".replace(',', ' ' if fr else ',')
+        add(b, f"{t['name']} - {t['standing']}. {t['description']} " + (f"Prix : {price} pièces." if fr else f"Price: {price} coins."))
+        add(b+1, "Je souhaite l'acheter." if fr else "I would like to buy it.", b+10, True)
         add(b+2, back, 1000, True)
-        add(b+10, t['disclosure']+' '+(f"L'achat coûte {price} pièces et comprend la clé. Confirmez-vous ?" if fr else f"La compra cuesta {price} monedas e incluye la llave. ¿Está de acuerdo?" if es else f"The purchase costs {price} coins and includes the key. Shall we proceed?"))
-        add(b+11, f"Oui, acheter pour {price} pièces." if fr else f"Sí, comprar por {price} monedas." if es else f"Yes, buy it for {price} coins.", -(command+1), True)
-        add(b+12, 'Je vais réfléchir.' if fr else "Me lo pensaré." if es else "I'll think about it.", 1000, True)
-        add(b+20, f"Vous êtes déjà propriétaire de {t['name']}. Avez-vous besoin d'une clé de remplacement ?" if fr else f"La propiedad {t['name']} ya es suya. ¿Necesita otra llave?" if es else f"You already own {t['name']}. Do you need a replacement key?")
-        add(b+21, 'Oui, une clé de remplacement.' if fr else 'Sí, otra llave, por favor.' if es else 'Yes, a replacement key.', -(command+2), True)
+        add(b+10, t['disclosure']+' '+(f"L'achat coûte {price} pièces et comprend la clé. Confirmez-vous ?" if fr else f"The purchase costs {price} coins and includes the key. Shall we proceed?"))
+        add(b+11, f"Oui, acheter pour {price} pièces." if fr else f"Yes, buy it for {price} coins.", -(command+1), True)
+        add(b+12, 'Je vais réfléchir.' if fr else "I'll think about it.", 1000, True)
+        add(b+20, f"Vous êtes déjà propriétaire de {t['name']}. Avez-vous besoin d'une clé de remplacement ?" if fr else f"You already own {t['name']}. Do you need a replacement key?")
+        add(b+21, 'Oui, une clé de remplacement.' if fr else 'Yes, a replacement key.', -(command+2), True)
         add(b+22, back, 1000, True)
         messages = {
-          30: ("La vente est conclue. Voici votre clé. La maison est à vous.", "The sale is complete. Here is your key. The house is yours.", "Trato hecho. Aquí tiene la llave. La casa es suya."),
-          40: (f"Il vous faut {price} pièces pour cet achat. Revenez quand vous aurez la somme.", f"You need {price} coins for this purchase. Come back when you have the funds.", f"Necesita {price} monedas. Vuelva cuando las tenga."),
-          50: ("Je n'ai pas pu vous remettre la clé. La transaction n'a pas été effectuée et vous n'avez rien payé.", "I could not give you the key. The transaction was not completed and you have not been charged.", "No he podido entregarle la llave. La compra se ha cancelado y no se le ha cobrado nada."),
-          60: ("Vous avez déjà la clé de cette propriété.", "You already have the key to this property.", "Ya tiene la llave de esta propiedad."),
-          70: ("Voici votre clé de remplacement, sans frais.", "Here is your replacement key, free of charge.", "Aquí tiene una copia de la llave, sin coste alguno.")}
+          30: ("La vente est conclue. Voici votre clé. La maison est à vous.", "The sale is complete. Here is your key. The house is yours."),
+          40: (f"Il vous faut {price} pièces pour cet achat. Revenez quand vous aurez la somme.", f"You need {price} coins for this purchase. Come back when you have the funds."),
+          50: ("Je n'ai pas pu vous remettre la clé. La transaction n'a pas été effectuée et vous n'avez rien payé.", "I could not give you the key. The transaction was not completed and you have not been charged."),
+          60: ("Vous avez déjà la clé de cette propriété.", "You already have the key to this property."),
+          70: ("Voici votre clé de remplacement, sans frais.", "Here is your replacement key, free of charge.")}
         for offset, texts in messages.items():
-            add(b+offset, texts[0 if fr else 2 if es else 1]); add(b+offset+1, back, 1000, True); add(b+offset+2, bye, 0, True)
+            add(b+offset, texts[0 if fr else 1]); add(b+offset+1, back, 1000, True); add(b+offset+2, bye, 0, True)
     ids = [n for n,_ in rows]
     if len(set(ids)) != len(ids): raise ValueError('Dialogue line collision')
     return '\n'.join(s for _,s in sorted(rows))+'\n'
@@ -291,20 +290,19 @@ def build(catalog, output, scenes=ROOT/'resources/house'):
         (base/relative).parent.mkdir(parents=True, exist_ok=True)
         (base/relative).write_bytes(data)
     for lang in LANGUAGES:
-        # The 2.3.3 updater accepts new house resources under base/.
-        local = base/lang if lang == 'es' else output/lang
+        local = output/lang
         (local/'dlg').mkdir(parents=True,exist_ok=True); (local/'house').mkdir(exist_ok=True)
         (local/'dlg/48301_estate_agent.dlg').write_bytes(dialogue(catalog,lang).encode('cp1252'))
         seller = catalog['seller']
         guard = []
         for p in catalog['properties']:
-            t = p['text'][lang]; price = f"{p['price']:,}".replace(',', ' ' if lang=='fr' else '.' if lang=='es' else ',')
-            message = (f"{t['name']} ({t['standing']}) est à vendre. Adressez-vous à {seller['name']}, {seller['location'][lang]}. Le prix est de {price} pièces." if lang=='fr' else f"{t['name']} ({t['standing']}) está en venta. Hable con {seller['name']}, {seller['location'][lang]}. Cuesta {price} monedas." if lang=='es' else f"{t['name']} ({t['standing']}) is for sale. Speak to {seller['name']}, {seller['location'][lang]}. The price is {price} coins.")
+            t = p['text'][lang]; price = f"{p['price']:,}".replace(',', ' ' if lang=='fr' else ',')
+            message = (f"{t['name']} ({t['standing']}) est à vendre. Adressez-vous à {seller['name']}, {seller['location'][lang]}. Le prix est de {price} pièces." if lang=='fr' else f"{t['name']} ({t['standing']}) is for sale. Speak to {seller['name']}, {seller['location'][lang]}. The price is {price} coins.")
             line = 1+p['slot']*10
-            guard.extend([row(line,message),row(line+1,'Merci.' if lang=='fr' else 'Gracias.' if lang=='es' else 'Thank you.',0,True)])
+            guard.extend([row(line,message),row(line+1,'Merci.' if lang=='fr' else 'Thank you.',0,True)])
         (local/'dlg/48300_estate_guard.dlg').write_bytes(('\n'.join(s for _,s in sorted(guard))+'\n').encode('cp1252'))
         descriptions = [f"{{{seller['description_id']}}}{{{seller['name']}}}"]
-        descriptions.append('{61005}{'+('Agent immobilier' if lang=='fr' else 'Agente inmobiliario' if lang=='es' else 'Estate agent')+'}')
+        descriptions.append('{61005}{'+('Agent immobilier' if lang=='fr' else 'Estate agent')+'}')
         descriptions += [f"{{{p['key_id']}}}{{{p['text'][lang]['key']}}}" for p in catalog['properties']]
         descriptions += [f"{{{70000+p['slot']}}}{{{p['text'][lang]['name']}}}" for p in catalog['properties']]
         (local/'house/descriptions.mes').write_bytes(('\n'.join(descriptions)+'\n').encode('cp1252'))

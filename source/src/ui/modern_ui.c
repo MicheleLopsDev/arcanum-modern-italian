@@ -239,14 +239,13 @@ static void verify_text_layout(void);
 static bool capturing, captured;
 
 #include "game/modern_uap.h"
-#include "modern_spanish.inc"
 
 typedef struct UiTranslation {
     const char* english;
     const char* localized;
 } UiTranslation;
 
-static UiTranslation ui_translations[1024];
+static UiTranslation ui_translations[4096];
 static size_t ui_translation_count;
 static char* ui_translation_data;
 static bool ui_translation_loaded;
@@ -284,7 +283,7 @@ static void ui_translation_load(void)
 {
     ui_translation_loaded = true;
     const char* locale = SDL_getenv("ARCANUM_UI_LANGUAGE");
-    if (!locale) return;
+    if (!locale || !strcmp(locale,"off")) return;
     size_t length = SDL_strlen(locale);
     if (length < 2 || length > 15) return;
     for (size_t i = 0; i < length; i++) {
@@ -294,12 +293,12 @@ static void ui_translation_load(void)
     char path[64];
     SDL_snprintf(path, sizeof(path), "modern-ui/language-packs/%s/interface.tsv", locale);
     SDL_PathInfo info;
-    if (!SDL_GetPathInfo(path, &info) || info.type != SDL_PATHTYPE_FILE || info.size > 256 * 1024) return;
+    if (!SDL_GetPathInfo(path, &info) || info.type != SDL_PATHTYPE_FILE || info.size > 1024 * 1024) return;
 
     size_t size;
     ui_translation_data = SDL_LoadFile(path, &size);
     if (!ui_translation_data) return;
-    if (size > 256 * 1024) {
+    if (size > 1024 * 1024) {
         SDL_free(ui_translation_data);
         ui_translation_data = NULL;
         return;
@@ -338,7 +337,6 @@ const char* modern_ui_translate(const char* fr, const char* en)
     const UiTranslation* match = SDL_bsearch(&key, ui_translations, ui_translation_count,
         sizeof(ui_translations[0]), ui_translation_compare);
     if (match) return match->localized;
-    if (modern_uap_spanish()) return spanish_label(en);
     return strcmp(modern_intgame_text(0),"Niveau")==0?fr:en;
 }
 

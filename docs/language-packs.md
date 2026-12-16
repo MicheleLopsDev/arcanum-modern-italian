@@ -1,0 +1,122 @@
+# Publish a language pack for Arcanum Renaissance
+
+A language pack lives in its own public GitHub repository. The launcher reads a curated list of releases from [language-packs.json](../tools/launcher/language-packs.json). Each entry pins the repository, version, compatible installations and SHA-256 of a ZIP. Translators can ship corrections without rebuilding the game.
+
+The [Spanish repository](https://github.com/adraenor/arcanum-renaissance-spanish-pack) shows a combined pack. The [German sample](../tools/language-packs/sample) translates three labels and contains no game data.
+
+## 1. Create your repository
+
+Install Git, GitHub CLI and Python 3.10 or later. Sign in with `gh auth login`. The examples below use Bash, a checkout named `arcanum-modern` and the example locale `de`. Substitute your GitHub login and locale. Set your Git author email to your GitHub noreply address if you want to keep it private.
+
+From the Renaissance checkout, run
+
+```sh
+python3 tools/language-packs/pack.py --export ../english.tsv
+mkdir ../arcanum-renaissance-german-pack
+cp -R tools/language-packs/sample ../arcanum-renaissance-german-pack/pack
+cp tools/language-packs/pack.py ../arcanum-renaissance-german-pack/build.py
+cd ../arcanum-renaissance-german-pack
+git init -b main
+gh repo create YOUR-LOGIN/arcanum-renaissance-german-pack --public --source=. --remote=origin
+printf 'dist/\n__pycache__/\n' > .gitignore
+printf '* text=auto eol=lf\n*.mes -text\n*.dlg -text\npack/notices/* -text\n' > .gitattributes
+```
+
+Add a README describing the translation, compatible editions, credits, permissions and known gaps. Include the applicable licences. Only distribute files you have permission to publish. Keep commercial archives, original game files, personal data and saves out of the repository.
+
+## 2. Describe the pack
+
+Edit [pack/pack.json](../tools/language-packs/sample/pack.json). Keep the source manifest small. The build tool adds a `files` object with the SHA-256 of each payload file to the manifest inside the ZIP.
+
+| Field | Meaning |
+| --- | --- |
+| `format` | Use the integer `1`. |
+| `locale` | Lowercase language code such as `de` or `pt-br`, at most 15 characters. |
+| `name`, `author`, `license` | Display name, translators and terms or paths to the notices. |
+| `version` | Pack version, for example `1.0.0`. Use three numeric components. |
+| `minimum`, `maximum` | Inclusive range of tested Renaissance versions. The launcher must support pack management. |
+| `editions` | Compatible base language codes, `["en"]`, `["fr"]` or both. |
+| `uap`, `hotfix` | Required Renaissance overlay versions, or empty strings for no requirement. |
+| `modules` | `["Arcanum"]` for campaign files. Use `[]` without campaign resources. |
+| `encoding` | Resource encoding, `windows-1252`, `windows-1251` or `utf-8`. Interface text always uses UTF-8. |
+
+## 3. Translate the text
+
+Use any combination of the following files. Remove the sample labels if you only translate game resources.
+
+- **Interface** — `pack/interface.tsv` has one English key, a tab and one translation per line. The launcher and game share these translations. For example, the sample uses the key `Play` for the launcher button. Start with the entries you need from `../english.tsv`. Write UTF-8 without a BOM. Preserve case, spaces, punctuation and the order of placeholders such as `%s`, `%d`, `%%` and `@i43@`. A line beginning with `#` is a comment. Omit untranslated keys so they fall back to the installed language. The limit is 4,096 entries and 1 MiB.
+- **Global resources** — `pack/global/mes/` and `pack/global/dlg/` override matching paths after the UAP and hotfix overlays. The tutorial uses `global/tutorial/pack/48874_guide.dlg` and `global/tutorial/pack/journal.mes`. Housing descriptions use `global/house/pack.mes`.
+- **Campaign resources** — `pack/module/` mirrors campaign paths such as `module/dlg/48301_estate_agent.dlg`. These files take priority over the Arcanum campaign overlays. They are unmounted when leaving Arcanum, including on a failed mount. Missing files fall through to the underlying resources. A replacement MES or DLG file must contain all necessary entries because files are replaced as a whole.
+- **Credits** — place original notices and source checksums in `pack/notices/` as TXT or RTF files.
+
+Keep resource paths lowercase. Preserve dialogue conditions, result scripts, coordinates, numeric IDs and field counts. The engine reads the original stat and spell identifiers from the installed game. Test your resource encoding independently of the UTF-8 catalogue. An explicit `ARCANUM_GAME_ENCODING` overrides the pack's resource encoding.
+
+## 4. Build and test
+
+```sh
+python3 build.py
+python3 -m zipfile -t dist/arcanum-de-1.0.0.zip
+```
+
+The build produces the ZIP and `dist/SHA256SUMS.txt`. Do not add a wrapper directory. To check a candidate with the launcher's own validation code, use Go 1.24 or newer.
+
+```sh
+export RENAISSANCE_PACK_CANDIDATE="$PWD/dist/arcanum-de-1.0.0.zip"
+(cd ../arcanum-modern/tools/launcher && go test -run TestPackCandidate -count=1 -v)
+```
+
+Use a disposable game copy. Place the ZIP directly in `modern-ui/language-packs/`. In **Languages**, use the arrows to find the ZIP, choose **Import**, then select the installed language. For a locale already listed in the catalogue the launcher verifies the published digest. Use the candidate test above for an unpublished update and an isolated checkout with the proposed catalogue entry for playtesting.
+
+Check both fonts at several text sizes, including accents, punctuation, long names, wrapping, scrolling and the footer. Test the tutorial, inventory, dialogue, books, journal, housing and combat. Save and restart offline. Switch to **Disabled**, reload and check the underlying language. Test Arcanum → Vormantown → Arcanum if your pack contains campaign files.
+
+The launcher remembers each installation's choice. For development, `ARCANUM_UI_LANGUAGE=de` explicitly selects the directory `modern-ui/language-packs/de/`. Unset it before testing the launcher's selection. **Automatic** follows the installed edition and recognises the legacy Spanish overlay. **Disabled** suppresses both optional and legacy overlays.
+
+## 5. Publish the exact ZIP you tested
+
+```sh
+git add .gitattributes .gitignore README.md build.py pack
+git diff --cached --name-status
+git commit -m "Publish German language pack 1.0.0"
+git push -u origin main
+git tag -a v1.0.0 -m "German language pack 1.0.0"
+git push origin v1.0.0
+gh release create v1.0.0 --verify-tag --title "German 1.0.0" --generate-notes \
+  dist/arcanum-de-1.0.0.zip dist/SHA256SUMS.txt
+```
+
+Download the public asset and check it against the published SHA-256. Use the actual release ZIP. GitHub's automatic source archives have a different layout.
+
+## 6. Open a pull request in Renaissance
+
+Fork [adraenor/arcanum-modern](https://github.com/adraenor/arcanum-modern/fork). Return to your Renaissance checkout and start a branch from the current upstream revision. The following commands assume a clean working tree.
+
+~~~sh
+cd ../arcanum-modern
+git fetch https://github.com/adraenor/arcanum-modern.git main
+git switch -c add-german-pack FETCH_HEAD
+~~~
+
+In `tools/launcher/language-packs.json`, increment `revision` by one and add a single object to `packs`. Copy the fields from your source manifest and add these three fields.
+
+```json
+{
+  "repo": "YOUR-LOGIN/arcanum-renaissance-german-pack",
+  "asset": "arcanum-de-1.0.0.zip",
+  "sha256": "REPLACE_WITH_THE_64_LOWERCASE_HEX_DIGITS_FROM_SHA256SUMS"
+}
+```
+
+Keep one entry per locale. From the Renaissance checkout run
+
+```sh
+(cd tools/launcher && go test ./...)
+git add tools/launcher/language-packs.json
+git diff --cached
+git commit -m "List German 1.0.0 in the launcher"
+git push https://github.com/YOUR-LOGIN/arcanum-modern.git HEAD:refs/heads/add-german-pack
+gh pr create --repo adraenor/arcanum-modern --base main --draft \
+  --head YOUR-LOGIN:add-german-pack --title "Add the German language pack" \
+  --body "Release URL, SHA-256, credits, compatibility, tests and known gaps"
+```
+
+Replace the example PR body with your results and mark the PR ready when the checks pass. After the catalogue change reaches `main`, players can choose **Refresh** in **Languages**. For updates, publish a new immutable tag and asset, then update the existing catalogue entry and increment the catalogue revision. Keep previous releases available for offline users.

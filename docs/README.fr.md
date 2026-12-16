@@ -14,7 +14,7 @@ Utilisez votre exemplaire français d’**Arcanum 1.0.7.4**. Fermez le jeu et co
 | Linux x64 | Décompressez [l’archive Linux](https://github.com/adraenor/arcanum-modern/releases/latest/download/ArcanumModern-linux-x64.zip) dans le dossier du jeu. Lancez `./"Play Arcanum Renaissance.sh"` depuis ce dossier. |
 | Mac Apple Silicon | Décompressez [l’archive macOS](https://github.com/adraenor/arcanum-modern/releases/latest/download/ArcanumModern-macos-arm64.zip) dans le dossier du jeu. Ouvrez **Arcanum Modern.app**. Le jeu nécessite macOS 11 ou une version ultérieure, la préparation automatique de l’UAP nécessite macOS 13. |
 
-Le lanceur détecte la langue du système. Le bouton **EN/ES/FR** permet de passer en français. Les textes de la campagne proviennent de votre édition française. Changer la langue du lanceur ne traduit pas une édition anglaise en français. L’encodage par défaut convient aux accents français.
+Dans **Langues**, le choix **Automatique** suit la langue du jeu installé. Utilisez les flèches pour parcourir les packs, **Actualiser** pour rechercher les mises à jour et **Désactivé** pour revenir au jeu de base. Les textes de la campagne proviennent de votre édition française. Changer la langue du lanceur ne traduit pas une édition anglaise en français. L’encodage par défaut convient aux accents français.
 
 ## Choisir les correctifs
 

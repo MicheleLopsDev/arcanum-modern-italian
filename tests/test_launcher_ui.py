@@ -15,7 +15,7 @@ with tempfile.TemporaryDirectory(prefix='renaissance-ui-test-') as directory:
         ('fr', 0, 'Téléchargement de v2.0.2 · 64 %', 'Jouer sans mise à jour', 'Lancer le jeu automatiquement'),
         ('en', 0, 'Downloading v2.0.2 · 64%', 'Play without updating', 'Launch the game automatically'),
         ('fr', 20, 'Installation facultative : choisissez une option.', 'Continuer sans installer', 'Installer'),
-        ('es', 24, 'Instalación opcional. Elige una opción.', 'Seguir en inglés', 'Instalar en español'),
+        ('es', 21, 'Instalación opcional. Elige una opción.', 'Continuar sin instalar', 'Instalar'),
         ('en', 23, 'Optional installation: choose an option.', 'Continue without installing', 'Install'),
     ):
         locale = {'en': 0, 'fr': 1, 'es': 2}[language]
@@ -25,6 +25,13 @@ with tempfile.TemporaryDirectory(prefix='renaissance-ui-test-') as directory:
                         str(ROOT/'game/modern-ui/Book.ttf'), '--check-render'], check=True,
                        env=dict(os.environ, SDL_VIDEODRIVER='dummy', SDL_VIDEO_DRIVER='dummy', SDL_RENDER_DRIVER='software'))
         print('PASS:', language, 'launcher rendering')
+    for language, action in enumerate(("Install", "Installer", "Actualizar")):
+        state.write_text(f'100 false true true 0 2 0 0 {language}\nReady\nVersion 2.5.0\n{action}\nPlay\nLaunch automatically\n'
+                         '3 / 3    Español    ·    Activo: es (auto)\nInstalado 1.0.0 · Disponible 1.1.0\n'
+                         'Para importar, coloca el ZIP en modern-ui/language-packs/', encoding='utf-8')
+        subprocess.run([str(args.renderer.resolve()), str(state), str(ROOT/'tools/launcher/assets/background.png'),
+                        str(ROOT/'game/modern-ui/Book.ttf'), '--check-render'], check=True,
+                       env=dict(os.environ, SDL_VIDEO_DRIVER='dummy', SDL_RENDER_DRIVER='software'))
     for french in (0, 1):
         state.write_text(f'100 false true true 0 1 1 0 {french}\nReady\nVersion: 2.2.0\nFeedbacks\nPlay\nLaunch automatically\n'
                          + ('10–2000 caractères. Message et version envoyés au développeur.' if french else '10–2000 characters. Message and version sent to the developer.'), encoding='utf-8')

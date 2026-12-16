@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -14,6 +13,7 @@ import (
 )
 
 type view struct {
+	Pack                  packPage
 	Phase                 string
 	Percent               int
 	Tag, Notes, Installed string
@@ -54,7 +54,18 @@ func (a *application) run(ctx, preparation context.Context) {
 	if !a.snapshot().Fatal && preparation.Err() == nil {
 		a.prepareUAP(preparation)
 	}
+	if !a.snapshot().Fatal && preparation.Err() == nil {
+		a.migrateSpanish(preparation)
+		if store, err := openPacks(a.root, a.snapshot().Installed); err == nil {
+			store.checked = make(map[string]packManifest)
+			lang := store.loadLabels()
+			a.set(func(v *view) { v.Pack.Language = lang })
+		}
+	}
 	a.set(func(v *view) { v.Ready = true })
+	if a.snapshot().Pack.Open {
+		a.packCommand("open")
+	}
 }
 func (a *application) update(ctx context.Context) {
 	if err := recoverInstall(a.root); err != nil {

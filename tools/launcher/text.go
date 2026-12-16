@@ -1,8 +1,51 @@
 package main
 
-import "fmt"
+import (
+	"fmt"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+)
+
+// The UI and the pack worker read labels concurrently. Publish an immutable
+// snapshot when the user changes language, never a partially read catalogue.
+type launcherStrings struct {
+	locale, base string
+	entries      map[string]string
+}
+
+var launcherText atomic.Pointer[launcherStrings]
+
+func (s *packStore) loadLabels() string {
+	lang := s.language()
+	labels := &launcherStrings{locale: lang, base: s.edition}
+	if validLocale(lang) && s.active() == lang {
+		if m, e := s.local(lang); e == nil && s.compatible(m.packMeta) == nil && m.Files["interface.tsv"] != "" {
+			data, e := regularPackFile(filepath.Join(s.dir, lang, "interface.tsv"), 1<<20)
+			if e == nil && validInterface(data) == nil {
+				labels.entries = make(map[string]string)
+				for _, line := range strings.Split(string(data), "\n") {
+					key, value, ok := strings.Cut(strings.TrimSuffix(line, "\r"), "\t")
+					if ok && !strings.HasPrefix(key, "#") {
+						labels.entries[key] = value
+					}
+				}
+			}
+		}
+	}
+	launcherText.Store(labels)
+	return lang
+}
 
 func localized(language, fr, en string) string {
+	if labels := launcherText.Load(); labels != nil && labels.locale == language {
+		if translated, ok := labels.entries[en]; ok {
+			return translated
+		}
+		if language != "es" && labels.base != "" {
+			language = labels.base
+		}
+	}
 	if language == "es" {
 		if s, ok := spanishLabels[en]; ok {
 			return s
@@ -24,8 +67,6 @@ func statusText(v view, language string) string {
 		return localized(language, "Préparation incomplète. Consultez le journal.", "Preparation incomplete. Please check the log.")
 	case "uap-install":
 		labels := map[string][2]string{
-			"clandlan":  {"Téléchargement de Clan DLAN V3", "Downloading Clan DLAN V3"},
-			"spanish":   {"Adaptation espagnole", "Preparing Spanish text"},
 			"check":     {"Vérification du jeu", "Checking game files"},
 			"download":  {"Téléchargement de l'UAP", "Downloading UAP"},
 			"verify":    {"Vérification du téléchargement", "Verifying download"},

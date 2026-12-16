@@ -86,6 +86,18 @@ Download the package for your platform from
 Installation preserves the original executable, saved games and personal settings.
 Back up your saves before changing engines or installing game patches.
 
+### Optional language packs
+
+Open **Languages** in the launcher to browse installed and available packs.
+**Refresh** checks the maintained catalogue. **Install** or **Update** downloads
+the selected release. **Select** activates an installed pack for this game folder.
+To import a ZIP offline, place it in `modern-ui/language-packs/`, use the arrows
+to find the ZIP and choose **Import**, then select its language. Installed packs
+work offline. **Automatic** follows the installed edition, including a previous
+Spanish installation. **Disabled** returns to the underlying game. To uninstall
+a pack, select it and press **Remove** twice. The original game and saves stay
+in place. See the [translator guide](https://github.com/adraenor/arcanum-modern/blob/main/docs/language-packs.md).
+
 ### Russian, Ukrainian and other community translations
 
 Install the translation separately. The launcher and Renaissance-specific menus
@@ -159,16 +171,11 @@ folder. **Play now** remains available.
   for **UAP 2.0.2 Base + Race Mod with hotfixes 1.2.0**, using the original English text. An existing
   UAP installation is detected and kept. Manual installation remains available
   for additional components. See [installation and restoration](docs/uap.md).
-- **Spanish** is available for eligible English game files. On Spanish-speaking
-  systems the launcher offers Clan DLAN V3 with Renaissance, UAP and hotfix
-  text in Spanish. Select **ES** in the launcher to request it manually.
-  Reopen the launcher if you already have the Renaissance UAP. Choose
-  **Instalar en español** for the full download (about 527 MB) or just the V3
-  translation (about 42 MB) if the English Renaissance UAP and hotfixes 1.2.0
-  are active. Voices keep their original language. A previous manual V3
-  installation may require a separate clean English copy. To return to English,
-  close the game and rename `modern-ui/uap-en/active/hotfix/spanish` to
-  `spanish.off`. See [instalación en español](docs/uap-es.md).
+- **Spanish** requires the English Renaissance UAP 2.0.2 with Hotfixes 1.2.0.
+  Open **Languages**, use the arrows to find **Español**, then choose **Install**.
+  The launcher verifies the [Spanish release](https://github.com/adraenor/arcanum-renaissance-spanish-pack/releases)
+  and selects it for the next launch. Voices keep their original language.
+  See [instalación en español](docs/uap-es.md).
 - Recognized existing UAP 2.0.2 installations receive a separate optional offer
   for [Dergash’s UAP hotfixes](https://github.com/Dergash/arcanum-uap-hotfixes),
   with original English text or a French adaptation. Conflicting game data is
@@ -379,8 +386,10 @@ no original game data in its standard packages.
   [source](https://github.com/SCARaw/Arcanum-Item-Description-Project),
   [MIT license](resources/aid/LICENSE.txt).
 - **Spanish translation** by Clan DLAN, with the V3 adaptation by L@Zar0.
-  Renaissance [downloads the original archive](docs/uap-es.md) on request
-  and builds the Spanish text pack locally.
+  Renaissance contributors adapted the translation for UAP and Dergash Hotfixes
+  and translated the new interface and campaign content. The [Spanish pack
+  repository](https://github.com/adraenor/arcanum-renaissance-spanish-pack)
+  includes the original notices and source checksums.
 - **Noto fonts**: [SIL Open Font License](game/modern-ui/FONT-LICENSE.txt).
 - **FFmpeg**: LGPL 2.1 or later. Runtime packages include license notices;
   matching dependency sources and build scripts are distributed as separate
@@ -395,3 +404,7 @@ Thanks to [OliverCooperMirror](https://github.com/OliverCooperMirror),
 [Seldon24](https://www.reddit.com/user/Seldon24),
 [LazarusHimself](https://www.reddit.com/user/LazarusHimself) and [SCARaw](https://www.reddit.com/user/SCARaw/) for helping find bugs
 and suggesting new features.
+
+## Contribute a translation
+
+[Create a language pack repository, publish your ZIP and open a pull request to add it to the launcher](https://github.com/adraenor/arcanum-modern/blob/main/docs/language-packs.md).

@@ -14,6 +14,7 @@ typedef struct MesFileEntry {
 } MesFileEntry;
 
 bool mes_load(const char* path, mes_file_handle_t* mes_file_handle_ptr);
+bool mes_load_repository(const char* repository, const char* path, const char* cache_key, mes_file_handle_t* handle);
 void mes_get_msg(mes_file_handle_t mes_file_handle, MesFileEntry* mes_file_entry);
 bool mes_find_first(mes_file_handle_t mes_file_handle, MesFileEntry* mes_file_entry);
 bool mes_find_next(mes_file_handle_t mes_file_handle, MesFileEntry* mes_file_entry);

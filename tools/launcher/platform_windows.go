@@ -227,9 +227,10 @@ func waitForParent(value string) error {
 func runGame(root string, args []string) error {
 	cmd := exec.Command(filepath.Join(root, gameRelative()), args...)
 	cmd.Dir = root
+	cmd.Env = packEnvironment(root)
 	for _, arg := range args {
 		if arg == "-window" {
-			cmd.Env = append(os.Environ(), "ARCANUM_IGNORE_DISPLAY_SETTINGS=1")
+			cmd.Env = append(cmd.Env, "ARCANUM_IGNORE_DISPLAY_SETTINGS=1")
 			break
 		}
 	}

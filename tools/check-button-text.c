@@ -20,6 +20,7 @@
 #include "game/gsound.h"
 #include "game/highres_config.h"
 #include "game/name.h"
+#include "game/modern_house.h"
 #include "ui/gameuilib.h"
 #include "ui/sleep_ui.h"
 #include "ui/fate_ui.h"
@@ -432,9 +433,17 @@ int main(int argc,char** argv)
     printf("Test process %ld, SDL window %u, isolated directory %s\n",(long)getpid(),SDL_GetWindowID(window),argv[1]);
 
     if(SDL_getenv("ARCANUM_CHECK_SPANISH")){
-        assert(modern_uap_spanish());
+        assert(!modern_uap_spanish());
+        assert(strstr(game_text(stat_name(STAT_STRENGTH)), "Fuerza"));
+        const char* agent = modern_house_description(61005);
+        assert(agent && !strcmp(agent, "Agente inmobiliario"));
+        TigFile* dialogue = tig_file_fopen("dlg/48301_estate_agent.dlg", "rt");
+        char line[512];
+        assert(dialogue && tig_file_fgets(line, sizeof(line), dialogue));
+        assert(strstr(line, "agente inmobiliario"));
+        tig_file_fclose(dialogue);
         assert(!strcmp(tr("Niveau maximum","Level cap"),"Nivel máximo"));
-        assert(!strcmp(modern_tutorial_dialog_path("dlg\\48874_guide.dlg"),"tutorial\\es\\48874_guide.dlg"));
+        assert(!strcmp(modern_tutorial_dialog_path("dlg\\48874_guide.dlg"),"tutorial\\pack\\48874_guide.dlg"));
         assert(strstr(modern_tutorial_quest_text(1980),"Lobos"));
         mes_file_handle_t books;
         assert(mes_load("mes\\gamebook.mes",&books));
@@ -446,7 +455,7 @@ int main(int argc,char** argv)
         } while(mes_find_next(books,&entry));
         assert(long_entries==13);
         assert(mes_unload(books));
-        puts("PASS: Spanish UI, guide, journal and 13 full-length book entries");
+        puts("PASS: Spanish UI, stats, housing, dialogue, guide, journal and 13 full-length book entries");
     }
     capture_dir=argv[2];
     if(argc==4 && !strcmp(argv[3],"--party-fixture"))create_party_fixture();

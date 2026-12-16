@@ -16,15 +16,11 @@ Para instalar la traducción necesitas una copia **en inglés de Arcanum 1.0.7.4
 
 ## Jugar en español
 
-1. El lanzador reconoce todas las variantes regionales del español, tanto de España como de América. También puedes pulsar **EN/ES/FR** hasta que aparezca la interfaz en español. Si ya usas el UAP de Renaissance, vuelve a abrir el lanzador después de cambiar de idioma.
-2. Elige **Instalar en español**. Renaissance descarga la V3 de **Clan DLAN y L@Zar0** desde MediaFire, verifica el archivo y adapta sus textos al **UAP 2.0.2 Base y Race Mod** con las **correcciones 1.2.0 de Dergash**. Si el lanzador ofrece primero las correcciones, instálalas y vuelve a abrirlo.
-3. Espera a que termine la preparación. El paquete completo supone una descarga de unos 527 MB. Reserva 2 GB libres además del espacio para la copia de tus partidas. Si ya tienes la versión inglesa de Renaissance con esos parches, solo se descargarán unos 42 MB.
+1. Instala el UAP 2.0.2 de Renaissance en inglés con las correcciones 1.2.0 de Dergash. El UAP puede cambiar misiones de una partida en curso. El instalador hace una copia de seguridad antes de activarlo.
+2. Pulsa **Languages**, busca **Español** con las flechas y elige **Install**. El lanzador verifica el paquete de traducción y lo activa al iniciar el juego. Se conservan las voces originales.
+3. En **Idiomas**, **Actualizar lista** busca versiones nuevas. **Desactivado** vuelve al inglés sin borrar el paquete.
 
-El paquete incluye la campaña Arcanum, los menús de Renaissance, el tutorial, la vivienda y las descripciones de objetos AID. Las voces se mantienen en su idioma original. La configuración de caracteres predeterminada admite tildes, la ñ y los signos ¿ y ¡.
-
-**Seguir en inglés** guarda tu decisión. Si cambias de opinión, cierra el juego y el lanzador, elimina solo `modern-ui/uap-es/choice` y abre el lanzador en español.
-
-El UAP puede afectar a las misiones de una partida en curso. Renaissance guarda una copia verificada en `save-backups` antes de activar el paquete. Para volver al inglés sin quitar el UAP, cierra el juego y cambia el nombre de `modern-ui/uap-en/active/hotfix/spanish` a `spanish.off`. [Recuperación, registros e instalación desde un archivo local](uap-es.md)
+La traducción original es de Clan DLAN y la adaptación V3 de L@Zar0. Los colaboradores de Renaissance la adaptaron al UAP y a las correcciones de Dergash y tradujeron el contenido nuevo. [Instalación sin conexión y recuperación](uap-es.md).
 
 ## Primeros pasos
 

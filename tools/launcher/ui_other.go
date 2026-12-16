@@ -67,12 +67,20 @@ func showLauncherAttempt(a *application, p preferences, software bool, log io.Wr
 	writeState := func(v view, seconds int) error {
 		tr := func(fr, en string) string { return localized(p.Language, fr, en) }
 		play := v.playLabel(p.Language)
+		if v.Pack.Open {
+			communityTab = false
+		}
 		notes := v.notes(p.Language)
 		status := statusText(v, p.Language)
 		if !communityTab && v.autoStart() && p.AutoPlay {
 			status += fmt.Sprintf(" (%d s)", seconds)
 		}
-		text := fmt.Sprintf("%d %t %t %t %d\n%s\n%s\n%s\n%s\n%s\n%s", v.Percent, p.AutoPlay, !v.busy() && !v.Fatal, !v.busy(), v.Offer, status, tr("Version installée : ", "Installed version: ")+v.Installed, v.heading(p.Language), play, v.secondaryLabel(p.Language), strings.ReplaceAll(notes, "\r", ""))
+		heading := v.heading(p.Language)
+		if v.Pack.Open {
+			notes = v.Pack.Text
+			heading = v.Pack.Action
+		}
+		text := fmt.Sprintf("%d %t %t %t %d\n%s\n%s\n%s\n%s\n%s\n%s", v.Percent, p.AutoPlay, !v.busy() && !v.Fatal, !v.busy(), v.Offer, status, tr("Version installée : ", "Installed version: ")+v.Installed, heading, play, v.secondaryLabel(p.Language), strings.ReplaceAll(notes, "\r", ""))
 		if communityTab {
 			statusText := communityStatus
 			if statusText == "" {
@@ -89,7 +97,7 @@ func showLauncherAttempt(a *application, p preferences, software bool, log io.Wr
 			}
 			return 0
 		}
-		text = strings.Replace(text, "\n", fmt.Sprintf(" %d %d %d %d\n", flag(communityTab), flag(communityURL != "" && !a.preview), flag(communityBusy), flag(p.Language == "fr")+2*flag(p.Language == "es")), 1)
+		text = strings.Replace(text, "\n", fmt.Sprintf(" %d %d %d %d\n", flag(communityTab)+2*flag(v.Pack.Open), flag(communityURL != "" && !a.preview), flag(communityBusy), flag(p.Language == "fr")+2*flag(p.Language == "es")), 1)
 		if e := os.WriteFile(statePath+".privacy", []byte(communityNotice(p.Language)), 0600); e != nil {
 			return e
 		}
@@ -163,6 +171,10 @@ func showLauncherAttempt(a *application, p preferences, software bool, log io.Wr
 				}
 				go func() { _ = exec.Command(opener, address).Run() }()
 			case "news", "feedback":
+				if v.Pack.Working {
+					break
+				}
+				a.packCommand("close")
 				communityTab = action == "feedback"
 				ready = time.Now()
 				play = false
@@ -187,9 +199,15 @@ func showLauncherAttempt(a *application, p preferences, software bool, log io.Wr
 				}
 				p.AutoPlay = !p.AutoPlay
 				ready = time.Now()
+			case "next", "previous", "apply", "remove", "refresh":
+				if v.Pack.Open {
+					a.packCommand(action)
+					play = false
+				}
 			case "language":
-				p.Language = nextLanguage(p.Language)
-				a.selectLanguage(p.Language)
+				play = false
+				communityTab = false
+				a.packCommand("open")
 				ready = time.Now()
 			}
 			if !a.preview {
@@ -199,6 +217,9 @@ func showLauncherAttempt(a *application, p preferences, software bool, log io.Wr
 		case <-tick.C:
 		}
 		v := a.snapshot()
+		if v.Pack.Language != "" {
+			p.Language = v.Pack.Language
+		}
 		if v.Phase == "uap-failed" && lastPhase != "uap-failed" {
 			play = false
 		}

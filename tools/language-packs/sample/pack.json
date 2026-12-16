@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "locale": "de",
+  "name": "Deutsch (sample)",
+  "author": "Renaissance contributors",
+  "license": "CC0-1.0",
+  "version": "1.0.0",
+  "minimum": "2.5.0",
+  "maximum": "2.99.99",
+  "editions": [
+    "en",
+    "fr"
+  ],
+  "uap": "",
+  "hotfix": "",
+  "modules": [],
+  "encoding": "utf-8"
+}

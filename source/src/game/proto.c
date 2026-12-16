@@ -190,7 +190,7 @@ static ObjectID* dword_5E882C;
 // 0x5E8830
 static bool initialized;
 
-// The UAP rule files use English names as identifiers even with Spanish UI.
+// Rule identifiers must come from the installed game, before translated display names.
 static mes_file_handle_t rule_stats = MES_FILE_HANDLE_INVALID;
 static mes_file_handle_t rule_spells = MES_FILE_HANDLE_INVALID;
 
@@ -221,7 +221,14 @@ bool proto_init(GameInitInfo* init_info)
         return true;
     }
 
-    if (modern_uap_spanish() && (!mes_load("rules\\stat.mes", &rule_stats)
+    const char* pack = SDL_getenv("ARCANUM_UI_LANGUAGE");
+    if (pack && *pack && strcmp(pack, "off") != 0) {
+        if (!mes_load_repository("arcanum3.dat", "mes/stat.mes", "base/stat.mes", &rule_stats)
+            || !mes_load_repository("arcanum4.dat", "mes/spell.mes", "base/spell.mes", &rule_spells)) {
+            unload_rule_names();
+            return false;
+        }
+    } else if (modern_uap_spanish() && (!mes_load("rules\\stat.mes", &rule_stats)
         || !mes_load("rules\\spell.mes", &rule_spells))) {
         unload_rule_names();
         return false;

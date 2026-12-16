@@ -10,45 +10,11 @@ func uiLanguage(locale string) string {
 	return "en"
 }
 
-func nextLanguage(lang string) string {
-	switch lang {
-	case "en":
-		return "es"
-	case "es":
-		return "fr"
-	default:
-		return "en"
-	}
-}
-
-// Only switch between the two valid offers for a clean English game.
-// Changing language never confirms an offer or changes an active installation.
-func (a *application) selectLanguage(lang string) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.language = lang
-	a.updateOffer()
-}
-func (a *application) updateOffer() {
-	if a.state.Offer == 21 || a.state.Offer == 24 {
-		if a.language == "es" {
-			a.state.Offer = 24
-			a.state.GameLanguage = "es"
-		} else {
-			a.state.Offer = 21
-			a.state.GameLanguage = "en"
-		}
-	}
-}
-
-func (v view) spanishOffer() string {
-	if v.Offer == 25 {
-		return "¿Jugar en español? Descarga de 42 MB desde MediaFire.\r\nLa traducción V3 de Clan DLAN y L@Zar0 se adaptará a tu UAP 2.0.2 con Hotfixes 1.2.0 y a Renaissance. Se conservan las voces y se verificará una copia de tus partidas.\r\nSi sigues en inglés, se recordará tu decisión."
-	}
-	return "¿Jugar en español? Descarga de 527 MB. Reserva 2 GB más la copia de tus partidas.\r\nSe instalarán la V3 de Clan DLAN y L@Zar0 desde MediaFire, el UAP 2.0.2 (Base y Race Mod) y los Hotfixes 1.2.0. Se conservan los originales y las voces.\r\nEl UAP puede afectar a partidas en curso. Se hará una copia verificada de tus partidas.\r\nSi sigues en inglés, se recordará tu decisión."
-}
-
 var spanishLabels = map[string]string{
+	"Languages": "Idiomas", "Select": "Elegir", "Automatic": "Automático", "Disabled": "Desactivado", "Available": "Disponible", "Active": "Activo", "Installed": "Instalado", "Update": "Actualizar", "Import": "Importar", "Refresh": "Actualizar lista", "Remove": "Quitar", "Done": "Listo", "Failed": "Error",
+	"ZIP import: place the file in modern-ui/language-packs/": "Para importar, coloca el ZIP en modern-ui/language-packs/",
+	"Follow the installed game language.":                     "Usar el idioma del juego instalado.", "Keep the packs on disk.": "Conservar los paquetes en el disco.",
+	"Checking languages…": "Comprobando idiomas…", "Local archive": "Archivo local", "Invalid pack": "Paquete no válido", "Click Remove again to confirm.": "Pulsa Quitar de nuevo para confirmar.", "No installed pack": "No hay ningún paquete instalado", "Imported. Select the language to activate it.": "Importado. Elige el idioma para activarlo.",
 	"English": "inglés", "French": "francés",
 	"Continue without installing": "Continuar sin instalar",
 	"Play without updating":       "Jugar sin actualizar",
@@ -68,8 +34,6 @@ var spanishLabels = map[string]string{
 	"Backing up and verifying saved games":                    "Copiando y verificando las partidas",
 	"Preparation complete":                                    "Preparación completada",
 	"Downloading UAP Hotfixes":                                "Descargando las correcciones del UAP",
-	"Downloading Clan DLAN V3":                                "Descargando la V3 de Clan DLAN",
-	"Preparing Spanish text":                                  "Adaptando los textos al español",
 	"Checking for updates…":                                   "Buscando actualizaciones…",
 	"Downloading %s · %d%%":                                   "Descargando %s · %d%%",
 	"Verifying downloaded files…":                             "Verificando los archivos descargados…",

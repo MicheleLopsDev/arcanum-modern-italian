@@ -23,7 +23,7 @@ def generate():
              ' * See resources/aid/LICENSE.txt. UTF-8; MES references stay dynamic. */',
              'static const ModernAidEntry modern_aid_entries[] = {']
     for e in entries:
-        for lang in ('en', 'fr', 'es'):
+        for lang in ('en', 'fr'):
             value = e[lang]
             if not value or len(value.encode('utf-8')) > 1800:
                 raise ValueError(f'Invalid {lang} description: {e["id"]}')
@@ -32,9 +32,8 @@ def generate():
             for kind, number in TOKEN.findall(value):
                 if int(number) >= LIMITS[kind]:
                     raise ValueError(f'Invalid token: {kind}{number}')
-        lines.append('    {%d, %s, %s, %s},' % (e['id'],
-                     json.dumps(e['fr'], ensure_ascii=False), json.dumps(e['en'], ensure_ascii=False),
-                     json.dumps(e['es'], ensure_ascii=False)))
+        lines.append('    {%d, %s, %s},' % (e['id'],
+                     json.dumps(e['fr'], ensure_ascii=False), json.dumps(e['en'], ensure_ascii=False)))
     lines += ['};', 'static const ModernAidVariant modern_aid_variants[] = {']
     guids = [v['guid'] for v in data['variants']]
     if guids != sorted(set(guids)):
