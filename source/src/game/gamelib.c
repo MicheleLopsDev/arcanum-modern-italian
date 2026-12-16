@@ -1165,6 +1165,12 @@ bool gamelib_last_load_recovered_progression(void)
     return last_load_recovered_progression;
 }
 
+void gamelib_begin_new_campaign(void)
+{
+    progression_recovery_pending = false;
+    last_load_recovered_progression = false;
+}
+
 void gamelib_save_published(void)
 {
     progression_recovery_pending = false;
@@ -1385,13 +1391,16 @@ bool gamelib_load(const char* name)
     bool recovered_progression = false;
     bool success = gamelib_load_internal(name, &recovered_progression);
     last_load_recovered_progression = success && recovered_progression;
+    // A failed load does not commit a new campaign, even if it resets modules.
+    if (success) {
+        progression_recovery_pending = recovered_progression;
+    }
     if (last_load_recovered_progression) {
-        progression_recovery_pending = true;
         gamelib_save_log("load_finalize_recovery", "progression_xpr1");
         UiMessage warning = {
             .type = UI_MSG_TYPE_EXCLAMATION,
             .str = (char*)modern_ui_translate(
-                "Sauvegarde chargee. Niveau sans limite, gains d'XP a 100 %. Reglages : Options > Jeu.",
+                "Sauvegarde chargée. Niveau sans limite, gains d'XP à 100 %. Réglages : Options > Jeu.",
                 "Save loaded. Level cap reset to uncapped and XP gain to 100%. Change them in Options > Game."),
         };
         ui_display_msg(&warning);

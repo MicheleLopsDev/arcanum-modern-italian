@@ -1677,6 +1677,8 @@ void sub_5412E0(bool a1)
                     exit(EXIT_FAILURE);
                 }
 
+                gamelib_begin_new_campaign();
+
                 fade_data.flags = 0;
                 fade_data.color = 0;
                 fade_data.steps = 64;
@@ -4690,6 +4692,7 @@ void mainmenu_ui_shop_refresh(TigRect* rect)
         return;
     }
     if (map_by_type(MAP_TYPE_SHOPPING_MAP) == 0) {
+        gamelib_begin_new_campaign();
         sub_5412D0();
         return;
     }

@@ -285,6 +285,7 @@ static const struct { const char *english, *spanish; } spanish_labels[] = {
     {"Right stick", "Palanca derecha"},
     {"Round", "Ronda"},
     {"Save directory", "Carpeta de partidas"},
+    {"Save loaded. Level cap reset to uncapped and XP gain to 100%. Change them in Options > Game.", "Partida cargada. Se ha eliminado el límite de nivel y la ganancia de XP se ha restablecido al 100 %. Puedes cambiar estos ajustes en Opciones > Juego."},
     {"Saves with the same names already exist in this directory. None were replaced. Choose another directory or change directories without moving saves.", "Ya hay partidas con esos nombres en esta carpeta. Todas se han conservado. Elige otra carpeta o cambia sin mover las partidas."},
     {"Search items…", "Buscar objetos…"},
     {"Search this section...", "Buscar en esta sección..."},

@@ -134,9 +134,10 @@ progression prefix and awards loaded and the complete 16-byte XPR1 block
 had the right tag but invalid cap, XP rate or fractional XP. The load
 keeps the awards and encounter grace and resets all three values together
 to uncapped, 100%, and zero fractional XP. The player is warned after
-successful load and can adjust their campaign in Options > Game. A failed
-save or an autosave stage alone does not clear the recovery state; a
-successfully published manual, quick or automatic save does.
+successful load and can adjust their campaign in Options > Game. The recovery
+state belongs to that campaign: a successfully published manual, quick or
+automatic save clears it, as does loading a healthy campaign or starting a new
+game. A failed load, failed save or autosave stage alone does not clear it.
 
 This is not archive repair. A partial/extra/mistagged tail, rejected award
 or I/O error remains a failed load with the progression diagnostic.

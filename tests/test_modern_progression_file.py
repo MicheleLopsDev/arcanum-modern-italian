@@ -23,6 +23,10 @@ menu_load = menu[menu.index("bool sub_5432B0(const char* name)\n"):menu.index("/
 quickload = menu[menu.index("bool sub_543220(void)\n"):menu.index("// 0x5432B0")]
 f8 = main_source[main_source.index("case SDL_SCANCODE_F8:"):main_source.index("case SDL_SCANCODE_F11:")]
 save_log = (src / "game/modern_save_log.inc").read_text()
+begin = menu.index("            if (mainmenu_ui_start_new_game) {", menu.index("void sub_5412E0(bool a1)\n"))
+new_campaign = menu[begin:menu.index("                fade_data.flags = 0;", begin)] + "            }\n"
+begin = menu.index("    if (map_by_type(MAP_TYPE_SHOPPING_MAP) == 0) {", menu.index("void mainmenu_ui_shop_refresh(TigRect* rect)\n"))
+new_campaign_without_shop = menu[begin:menu.index("\n\n    loc_rect.x1", begin)]
 
 harness = r'''
 #include <assert.h>
@@ -32,6 +36,7 @@ harness = r'''
 #include <sys/stat.h>
 #include <time.h>
 #include <stdlib.h>
+#include <stdint.h>
 #include <string.h>
 
 #include "game/modern_progression.h"
@@ -224,8 +229,18 @@ static void test_progression(void)
 
     expected_awards = 1;
     size_t p = prefix(bytes, 1, expected_grace, expected_awards);
+    size_t n = tail(bytes, p, "XPR1", 50, 75, 25);
+    assert(progression_file_save(path, expected_grace, expected_awards, id, sizeof(id),
+        write_award, (ProgressionRules){50, 75}, 25));
+    if (read_back(output) != n || memcmp(output, bytes, n) != 0) {
+        fputs("FAIL: writer did not preserve non-default XPR1 rules\n", stderr);
+        exit(1);
+    }
+    assert(load() == PROGRESSION_FILE_OK && awards == expected_awards && grace == expected_grace);
+    assert(rules.cap == 50 && rules.rate == 75 && remainder == 25);
+
     memset(bytes + p, 0, 32);
-    size_t n = tail(bytes, p, "XPR1", 50, 75, 50);
+    n = tail(bytes, p, "XPR1", 50, 75, 50);
     for (size_t i = 1; i < 16; ++i) check_bytes(bytes, p + i, PROGRESSION_FILE_INVALID);
     check_bytes(bytes, p + 17, PROGRESSION_FILE_INVALID);
     check_bytes(bytes, p + 32, PROGRESSION_FILE_INVALID);
@@ -398,6 +413,33 @@ static void mainmenu_ui_feedback_loading_completed(void) { ++completed_feedback;
 
 ''' + quickload + r'''
 
+enum { MAP_TYPE_START_MAP = 1, MAP_TYPE_SHOPPING_MAP = 2 };
+static int map_by_type(int type)
+{
+    assert(type == MAP_TYPE_START_MAP || type == MAP_TYPE_SHOPPING_MAP);
+    return type == MAP_TYPE_START_MAP ? 2 : 0;
+}
+static bool map_get_starting_location(int map, int64_t* x, int64_t* y)
+{
+    assert(map == 2);
+    *x = *y = 10;
+    return true;
+}
+
+// Compile the production new-game branch through its validated start location,
+// before fade/teleport. Cancellation and ordinary menu exits skip the branch.
+static void dispatch_new_campaign(void)
+{
+    int map;
+    int64_t x, y;
+''' + new_campaign + r'''
+}
+
+static void dispatch_new_campaign_without_shop(void)
+{
+''' + new_campaign_without_shop + r'''
+}
+
 static void dispatch_quickload(void)
 {
     enum { SDL_SCANCODE_F8 = 65 };
@@ -506,24 +548,49 @@ static void test_quickload(void)
     dispatch_quickload();
     assert(warnings == before + 1 && feedback == normal_feedback && loading_feedback == 1);
     assert(completed_feedback == 0 && saveinfo_cleanup == 1 && gamelib_last_load_recovered_progression());
+    assert(gamelib_progression_recovery_pending());
 
     // This attempt stops before gamelib_load(), leaving the previous getter true.
     quickinfo_available = false;
     dispatch_quickload();
     assert(gamelib_last_load_recovered_progression() && warnings == before + 1);
-    assert(loading_feedback == 2 && completed_feedback == 1 && saveinfo_cleanup == 1);
+    assert(loading_feedback == 2 && completed_feedback == 0 && saveinfo_cleanup == 1);
+    assert(gamelib_progression_recovery_pending());
     quickinfo_available = true;
 
     fixture(bytes, p + 1);
     dispatch_quickload();
     assert(!gamelib_last_load_recovered_progression() && warnings == before + 1 && failed_feedback == 1);
-    assert(loading_feedback == 3 && completed_feedback == 2 && saveinfo_cleanup == 2);
+    assert(loading_feedback == 3 && completed_feedback == 0 && saveinfo_cleanup == 2);
+    assert(gamelib_progression_recovery_pending());
 
     fixture(bytes, tail(bytes, p, "XPR1", 50, 75, 50));
     dispatch_quickload();
     assert(!gamelib_last_load_recovered_progression() && warnings == before + 1 && feedback == normal_feedback + 1);
-    assert(loading_feedback == 4 && completed_feedback == 3 && saveinfo_cleanup == 3);
-    assert(gamelib_progression_recovery_pending()); /* Only a successful published save clears it. */
+    assert(loading_feedback == 4 && completed_feedback == 1 && saveinfo_cleanup == 3);
+    assert(!gamelib_progression_recovery_pending());
+}
+
+static void test_new_campaign(void)
+{
+    unsigned char bytes[FILE_MAX];
+    size_t p = prefix(bytes, 1, expected_grace, 1);
+    fixture(bytes, tail(bytes, p, "XPR1", 1, 75, 50));
+    assert(gamelib_load("Previous") && gamelib_progression_recovery_pending());
+    assert(gamelib_last_load_recovered_progression());
+
+    mainmenu_ui_start_new_game = false;
+    dispatch_new_campaign();
+    assert(gamelib_progression_recovery_pending() && gamelib_last_load_recovered_progression());
+
+    mainmenu_ui_start_new_game = true;
+    dispatch_new_campaign();
+    assert(!mainmenu_ui_start_new_game);
+    assert(!gamelib_progression_recovery_pending() && !gamelib_last_load_recovered_progression());
+
+    assert(gamelib_load("Previous") && gamelib_progression_recovery_pending());
+    dispatch_new_campaign_without_shop();
+    assert(!gamelib_progression_recovery_pending() && !gamelib_last_load_recovered_progression());
 }
 
 int main(void)
@@ -531,7 +598,8 @@ int main(void)
     test_progression();
     test_final_load();
     test_quickload();
-    puts("PASS: strict XPR1 boundary; 42 recovered / 144 valid combinations; read-only loads, warning/quickload lifecycle, real publication seam");
+    test_new_campaign();
+    puts("PASS: strict XPR1 boundary; 42 recovered / 144 valid combinations; exact non-default round trip; campaign, F8 and publication lifecycle");
     return 0;
 }
 '''
@@ -564,3 +632,15 @@ with tempfile.TemporaryDirectory(prefix="progression-file-") as folder:
     if result.returncode != 1 or "writer did not emit the exact XPR1 rules block" not in result.stderr:
         raise SystemExit(f"writer omission canary did not fail as expected: {result}")
     print("PASS: omitting the rules block fails the writer check")
+
+    # A writer that silently serializes defaults still produces a correctly sized XPR1 tail.
+    forced_default = mutation.replace(
+        "    if (ok) {",
+        "    rules = (ProgressionRules){0, 100}; remainder = 0;\n    if (ok) {",
+        1,
+    )
+    (Path(folder) / "synthetic-progression.dat").unlink()
+    result = build_and_run(harness.replace(mutation, forced_default, 1))
+    if result.returncode != 1 or "writer did not preserve non-default XPR1 rules" not in result.stderr:
+        raise SystemExit(f"forced-default canary did not fail as expected: {result}")
+    print("PASS: forcing default rules fails the non-default writer round trip")
