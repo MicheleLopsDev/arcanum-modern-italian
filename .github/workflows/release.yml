@@ -130,20 +130,29 @@ jobs:
           python3 tests/test_ffmpeg_download.py
           python3 tests/test_dependency_source_packages.py
       - name: Build Windows ZIP
-        run: |
-          docker run --rm \
-            --mount "type=bind,source=$PWD,target=/work" --workdir /work \
-            -e LLVM_MINGW=/opt/llvm-mingw \
-            mstorsjo/llvm-mingw:latest bash ./build-windows.sh
-          docker run --rm \
-            --mount "type=bind,source=$PWD,target=/work" --workdir /work \
-            -e LLVM_MINGW=/opt/llvm-mingw \
-            mstorsjo/llvm-mingw:latest cmake --build build/windows-x64 --target check-utf8-files check-name-input check-gamepad check-save-directory worlded-native-inventory
-      - name: Build setup and verify ZIP
+        env:
+          CMAKE_POLICY_VERSION_MINIMUM: '3.5'
         run: |
           sudo apt-get update
-          sudo apt-get install -y nsis
-          sudo chown -R "$(id -u):$(id -g)" dist
+          sudo apt-get install -y ninja-build nsis
+          export LLVM_MINGW="$RUNNER_TEMP/llvm-mingw"
+          python3 - <<'PY'
+          import os, runpy, subprocess
+          from pathlib import Path
+          version = '20261215'
+          name = f'llvm-mingw-{version}-ucrt-ubuntu-22.04-x86_64.tar.xz'
+          url = f'https://github.com/mstorsjo/llvm-mingw/releases/download/{version}/{name}'
+          digest = '7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be'
+          download = runpy.run_path('tools/build-uap.py')['download']
+          archive = download(Path(os.environ['RUNNER_TEMP']), name, url, digest)
+          root = Path(os.environ['LLVM_MINGW'])
+          root.mkdir()
+          subprocess.run(['tar', '-xJf', archive, '--strip-components=1', '-C', root], check=True)
+          PY
+          bash ./build-windows.sh
+          cmake --build build/windows-x64 --target check-utf8-files check-name-input check-gamepad check-save-directory worlded-native-inventory
+      - name: Build setup and verify ZIP
+        run: |
           python3 tests/test_windows_package.py
           python3 tests/test_dependency_source_packages.py dist/ArcanumModern-windows-x64.zip dist/ArcanumModern-dependency-sources-windows-x64.zip
           python3 tools/package-windows-setup.py
