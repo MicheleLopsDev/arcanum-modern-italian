@@ -7,11 +7,10 @@ func targetPackage(goos, goarch string) (target, archive string) {
 	case "windows":
 		return "windows-x86_64", "ArcanumModern-windows-x64.zip"
 	case "darwin":
-		suffix := "arm64"
 		if goarch == "amd64" {
-			suffix = "x86_64"
+			return "macos-x86_64", "ArcanumModern-macos-x86_64-experimental.zip"
 		}
-		return "macos-" + suffix, "ArcanumModern-macos-" + suffix + ".zip"
+		return "macos-arm64", "ArcanumModern-macos-arm64.zip"
 	default:
 		return "linux-x86_64", "ArcanumModern-linux-x64.zip"
 	}

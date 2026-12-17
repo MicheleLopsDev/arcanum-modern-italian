@@ -19,6 +19,11 @@ ROOT = Path(__file__).resolve().parents[1]
 MACH_ARCH = {'arm64': (0x100000c, 0), 'x86_64': (0x1000007, 3)}
 
 
+def default_archive(arch):
+    suffix = '-experimental' if arch == 'x86_64' else ''
+    return ROOT/'dist'/f'ArcanumModern-macos-{arch}{suffix}.zip'
+
+
 def validate_macho(data, dylib=False, *, arch='arm64'):
     # Thin Mach-O only; generic x86_64, not x86_64h (Haswell).
     if len(data) < 32 or struct.unpack_from('<III', data) != (0xfeedfacf, *MACH_ARCH[arch]):
@@ -221,7 +226,7 @@ if __name__ == '__main__':
     parser.add_argument('--output', type=Path)
     args = parser.parse_args()
     try:
-        output = args.output or ROOT/f'dist/ArcanumModern-macos-{args.arch}.zip'
+        output = args.output or default_archive(args.arch)
         package(args.app, args.build_dir, output, arch=args.arch)
     except (ValueError, OSError, KeyError, struct.error, subprocess.CalledProcessError) as error:
         parser.exit(1, f'Packaging failed: {error}\n')

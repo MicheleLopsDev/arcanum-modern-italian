@@ -14,6 +14,10 @@ spec.loader.exec_module(package)
 
 
 class MacPackageTests(unittest.TestCase):
+    def test_release_archive_names(self):
+        self.assertEqual(package.default_archive('arm64').name, 'ArcanumModern-macos-arm64.zip')
+        self.assertEqual(package.default_archive('x86_64').name, 'ArcanumModern-macos-x86_64-experimental.zip')
+
     def test_install_notice_matches_packaged_architecture(self):
         arm_reference = package.ROOT/'tools/macos/INSTALL.txt'
         intel_reference = package.ROOT/'tools/macos/INSTALL-INTEL.txt'
@@ -25,6 +29,8 @@ class MacPackageTests(unittest.TestCase):
             self.assertEqual(output.read_bytes(), intel_reference.read_bytes())
             text = output.read_text(encoding='utf-8')
             self.assertIn('experimental macOS Intel (x86_64)', text)
+            self.assertIn(package.default_archive('x86_64').name, text)
+            self.assertIn('SHA256SUMS.txt', text)
             self.assertIn('stop and report the exact', text)
             self.assertIn('Do not disable or work around macOS protections', text)
             self.assertNotIn('Open Anyway', text)

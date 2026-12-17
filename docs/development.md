@@ -94,6 +94,7 @@ and mod-only packages use the interface resources already in the repository.
 | Linux | Linux with a C17 compiler and SDL development dependencies | `./build.sh` | `game/arcanum-modern` |
 | Linux x64 ZIP | Linux x64 with Python 3 and binutils, after building | See below | `dist/ArcanumModern-linux-x64.zip` |
 | macOS arm64 | macOS with Xcode Command Line Tools | `bash ./build-macos.sh` | `dist/ArcanumModern-macos-arm64.zip` |
+| [macOS Intel (experimental)](macos-intel-proof.md) | Intel Mac with Xcode Command Line Tools | `ARCANUM_MACOS_ARCH=x86_64 bash ./build-macos.sh` | `dist/ArcanumModern-macos-x86_64-experimental.zip` |
 | Windows x64 | Windows with Visual Studio 2022 and Git Bash | `PYTHON=python ./build-windows.sh` | `dist/ArcanumModern-windows-x64.zip` |
 | Windows x64 | Linux with LLVM-MinGW, or Docker on Linux/macOS | See below | `dist/ArcanumModern-windows-x64.zip` |
 
@@ -461,7 +462,8 @@ storage details.
 ### GitHub releases
 
 The [Release packages workflow](../.github/workflows/release.yml) builds the Linux
-x64 ZIP, Windows x64 ZIP, Windows setup and macOS Apple Silicon ZIP from a clean checkout. It
+x64 ZIP, Windows x64 ZIP, Windows setup, macOS Apple Silicon ZIP and experimental
+macOS Intel ZIP from a clean checkout. It
 never uses `--include-game`, and none of these artifacts contain commercial
 game files, saves, personal settings or generated maps.
 
