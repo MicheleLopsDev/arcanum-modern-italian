@@ -472,6 +472,16 @@ bool dialog_load(const char* path, int* dlg_ptr)
 // 0x412F40
 void dialog_unload(int dlg)
 {
+    if (dialog_files == NULL || dlg < 0 || dlg >= dialog_files_capacity) {
+        tig_debug_printf("Dialog: refusing to unload invalid file slot %d\n", dlg);
+        return;
+    }
+
+    if (dialog_files[dlg].refcount <= 0) {
+        tig_debug_printf("Dialog: refusing to unload unreferenced file slot %d\n", dlg);
+        return;
+    }
+
     dialog_files[dlg].refcount--;
 }
 
