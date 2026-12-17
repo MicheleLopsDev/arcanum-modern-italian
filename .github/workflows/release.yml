@@ -332,7 +332,8 @@ jobs:
           $env:RENAISSANCE_LAUNCHER_BINARY = "$env:RUNNER_TEMP/movie-runtime/renaissance-launcher.exe"
           $env:RENAISSANCE_ENGINE_BINARY = "$env:RUNNER_TEMP/movie-runtime/arcanum-modern.exe"
           $env:RENAISSANCE_LAUNCHER_PACKAGE = (Resolve-Path ./dist/ArcanumModern-windows-x64.zip).Path
-          ./checks/launcher/launcher-tests.exe
+          # Native tests start and stop arcanum-modern.exe while pack tests check running processes.
+          ./checks/launcher/launcher-tests.exe --test-threads=1
           if ($LASTEXITCODE -ne 0) { throw "Launcher regression tests failed: $LASTEXITCODE" }
 
   macos:

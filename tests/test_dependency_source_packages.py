@@ -50,6 +50,25 @@ def verify_pair(runtime, sources):
 
 
 class DependencySourceTests(unittest.TestCase):
+    def test_rust_notices_without_toolchain_docs(self):
+        spec = importlib.util.spec_from_file_location('rust', ROOT/'tools/build-rust.py')
+        rust = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(rust)
+        crate = Path(self.temp.name)
+        metadata = {'packages': [{'name': 'demo', 'id': 'demo', 'version': '1',
+                                 'source': 'registry', 'license': 'MIT',
+                                 'manifest_path': str(crate/'Cargo.toml')}]}
+        output = crate/'Rust.txt'
+        with patch.object(rust.subprocess, 'check_output', return_value=json.dumps(metadata)):
+            with self.assertRaisesRegex(RuntimeError, 'Missing license for demo'):
+                rust.rust_notices(output, 'macos', 'arm64')
+            (crate/'LICENSE').write_text('Demo notice')
+            rust.rust_notices(output, 'macos', 'arm64')
+        notices = output.read_text(encoding='utf-8')
+        self.assertIn('Demo notice', notices)
+        self.assertIn('Copyright (c) The Rust Project Contributors', notices)
+        self.assertIn('END OF TERMS AND CONDITIONS', notices)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
