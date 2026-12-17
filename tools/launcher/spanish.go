@@ -15,6 +15,7 @@ var spanishLabels = map[string]string{
 	"ZIP import: place the file in modern-ui/language-packs/": "Para importar, coloca el ZIP en modern-ui/language-packs/",
 	"Follow the installed game language.":                     "Usar el idioma del juego instalado.", "Keep the packs on disk.": "Conservar los paquetes en el disco.",
 	"Checking languages…": "Comprobando idiomas…", "Local archive": "Archivo local", "Invalid pack": "Paquete no válido", "Click Remove again to confirm.": "Pulsa Quitar de nuevo para confirmar.", "No installed pack": "No hay ningún paquete instalado", "Imported. Select the language to activate it.": "Importado. Elige el idioma para activarlo.",
+	"Unavailable": "No disponible", "Changes unavailable": "Cambios no disponibles", "List changed. Please select again.": "La lista ha cambiado. Vuelve a elegir.",
 	"English": "inglés", "French": "francés",
 	"Continue without installing": "Continuar sin instalar",
 	"Play without updating":       "Jugar sin actualizar",

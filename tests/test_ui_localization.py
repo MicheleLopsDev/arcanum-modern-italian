@@ -102,6 +102,11 @@ level="Level";
 assert(!strcmp(modern_ui_translate("Charger","Load game"),"Load game"));
 assert(ui_translation_count==0);
 reset_catalogue();
+file_read_fails=false;
+fixture="W\tЗ\n";
+assert(!strcmp(modern_ui_translate("O","W"),"З"));
+assert(!strcmp(modern_ui_translate("S","S"),"S"));
+reset_catalogue();
 '''
 code+=f'puts("PASS: {len(pairs)} built-in UI strings, external catalogue, format validation and fallback");\n}}\n'
 with tempfile.TemporaryDirectory(prefix='arcanum-localization-') as directory:

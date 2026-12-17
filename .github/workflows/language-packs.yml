@@ -7,11 +7,13 @@ on:
       - '.github/workflows/language-packs.yml'
       - 'tools/launcher/**'
       - 'tools/language-packs/**'
+      - 'tests/test_language_pack_export.py'
   pull_request:
     paths:
       - '.github/workflows/language-packs.yml'
       - 'tools/launcher/**'
       - 'tools/language-packs/**'
+      - 'tests/test_language_pack_export.py'
 
 permissions:
   contents: read
@@ -32,6 +34,7 @@ jobs:
         shell: bash
         run: |
           python3 tools/language-packs/pack.py --export english.tsv
+          python3 tests/test_language_pack_export.py
           python3 tools/language-packs/pack.py tools/language-packs/sample
       - name: Prepare the verified Go toolchain on macOS
         if: runner.os == 'macOS'
