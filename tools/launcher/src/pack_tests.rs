@@ -1,0 +1,694 @@
+use super::*;
+use crate::TEST_LABELS;
+use std::cell::Cell;
+use std::io::Cursor;
+use tempfile::{tempdir, TempDir};
+use zip::{write::SimpleFileOptions, ZipWriter};
+
+fn put(root: &Path, name: &str, data: impl AsRef<[u8]>) {
+    let path = root.join(name);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, data).unwrap();
+}
+
+fn fixture(lang: &str, legacy: bool) -> (TempDir, Store) {
+    let root = tempdir().unwrap();
+    let base = root.path().join(format!("modern-ui/uap-{lang}/active"));
+    put(&base, "ready", format!("2.0.2-{lang}-1\n"));
+    put(&base, "hotfix/ready", format!("1.2.0-{lang}-1\n"));
+    for file in ["Arcanum8.dat", "Arcanum.PATCH8"] {
+        put(&base.join("hotfix"), file, "test");
+    }
+    if legacy {
+        for file in ["ready", "global.dat", "module.dat"] {
+            put(&root.path().join(LEGACY), file, "v3-1.2.0-es-1\n");
+        }
+    }
+    let store = Store::open(root.path(), "2.5.0").unwrap();
+    (root, store)
+}
+
+fn archive(meta: &Meta, files: &[(&str, &str)]) -> Vec<u8> {
+    let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+    let mut hashes = HashMap::new();
+    for &(name, data) in files {
+        hashes.insert(name.into(), digest(data.as_bytes()));
+        zip.start_file(name, SimpleFileOptions::default()).unwrap();
+        zip.write_all(data.as_bytes()).unwrap();
+    }
+    zip.start_file("pack.json", SimpleFileOptions::default())
+        .unwrap();
+    serde_json::to_writer(
+        &mut zip,
+        &Pack {
+            meta: meta.clone(),
+            files: hashes,
+        },
+    )
+    .unwrap();
+    zip.finish().unwrap().into_inner()
+}
+
+fn spanish(s: &mut Store, full: bool) -> Vec<u8> {
+    let mut p = s.release("es").unwrap().clone();
+    let mut files = vec![("interface.tsv", "Level\tNivel")];
+    if full {
+        files.extend([
+            ("global/mes/stat.mes", "{0}{Nivel}"),
+            ("module/dlg/test.dlg", "{0}{Hola}"),
+        ]);
+    }
+    let data = archive(&p.meta, &files);
+    p.sha256 = digest(&data);
+    s.catalogue.packs = vec![p];
+    data
+}
+
+fn custom(s: &Store) -> Meta {
+    let mut m = s.release("es").unwrap().meta.clone();
+    m.locale = "zz".into();
+    m.name = "Test".into();
+    m.editions = vec![s.edition.clone()];
+    m
+}
+
+#[test]
+fn validation() -> Result<()> {
+    let (_root, mut s) = fixture("fr", true);
+    assert_eq!(s.active(), "");
+    assert!(!s.legacy);
+    assert!(s.compatible(&s.release("es").unwrap().meta).is_err());
+    let m = custom(&s);
+    for text in [
+        "a\tb\na\tc",
+        "a\tb\tc",
+        "%d\t%s",
+        "%s\t%n",
+        "%n\t%n",
+        "abc\t%04d",
+        "@i3@\t@i4@",
+        "a\tb\0",
+        "#only",
+        "\u{feff}A\tB",
+    ] {
+        assert!(interface(text.as_bytes()).is_err(), "{text:?}");
+    }
+    assert!(interface(b"a\t\xff").is_err());
+    assert_eq!(
+        interface("# Comment\r\nPlay %d%%\tJouer %d%%\r\n".as_bytes())?["Play %d%%"],
+        "Jouer %d%%"
+    );
+    for name in [
+        "../save/Slot0001.gsi",
+        "global/mes/con.mes",
+        "module/dlg/../hidden.dlg",
+        "global/mes/evil.exe",
+        "global/mes/A.mes",
+        "global/mes/a.mes:bad",
+        "a\\b.mes",
+        "/global/file.mes",
+        "module/maps/bad.sec",
+    ] {
+        assert!(
+            s.install(&archive(&m, &[(name, "x")]), None).is_err(),
+            "{name}"
+        );
+    }
+    let bundled = std::str::from_utf8(BUNDLED)?;
+    let legacy = bundled
+        .replace("\"format\"", "\"Format\"")
+        .replace("\"uap\"", "\"UAP\"")
+        .replace("\"sha256\"", "\"SHA256\"");
+    assert_eq!(catalogue(legacy.as_bytes())?, s.catalogue);
+    for invalid in [
+        bundled.replace("\"locale\"", "\"LOCALE\":\"es\", \"locale\""),
+        bundled.replace("\"uap\"", "\"unknown\":\"x\", \"uap\""),
+        format!("{bundled}[]"),
+    ] {
+        assert!(catalogue(invalid.as_bytes()).is_err(), "{invalid}");
+    }
+    for files in [
+        vec![("interface.tsv", "A\tB")],
+        vec![("global/mes/demo.mes", "{1}{Hola}")],
+        vec![
+            ("module/dlg/demo.dlg", "{1}{Hallo}"),
+            ("interface.tsv", "A\tB"),
+        ],
+    ] {
+        s.install(&archive(&m, &files), None)?;
+        s.select("zz")?;
+        assert_eq!(s.active(), "zz");
+    }
+    s.select("off")?;
+    assert_eq!(s.active(), "");
+    s.remove("zz")?;
+    assert!(s.remove("..").is_err());
+    s.language_override = Some("ru".into());
+    assert_eq!(s.active(), "ru");
+    Ok(())
+}
+
+#[test]
+fn damage() -> Result<()> {
+    let (_root, s) = fixture("en", true);
+    let meta = custom(&s);
+    let mut invalid = meta.clone();
+    invalid.hotfix = "8.0.0".into();
+    let files = [("interface.tsv", "A\tB")];
+    assert!(s.install(&archive(&invalid, &files), None).is_err());
+    let data = archive(&meta, &files);
+    s.install(&data, None)?;
+    s.select("zz")?;
+    put(&s.dir, "zz/interface.tsv", "A\tchanged");
+    assert_eq!(s.active(), "legacy");
+    assert!(s.install(&data, None).is_err() && s.remove("zz").is_err());
+    fs::remove_file(s.dir.join("zz/interface.tsv"))?;
+    assert!(s.select("zz").is_err());
+    assert_eq!(s.active(), "legacy");
+    Ok(())
+}
+
+#[test]
+fn legacy_manifest_and_engine_environment() -> Result<()> {
+    let (root, s) = fixture("en", false);
+    put(
+        root.path(),
+        "ArcanumModern/manifest.json",
+        r#"{"version":"v2.5.0"}"#,
+    );
+    let meta = custom(&s);
+    s.install(&archive(&meta, &[("interface.tsv", "Play\tStart")]), None)?;
+    s.select("zz")?;
+    let env = environment(root.path());
+    assert_eq!(env[LANGUAGE], "zz");
+    assert!(!env.contains_key(ENCODING));
+    let files = [
+        ("global/mes/demo.mes", "{1}{Hallo}"),
+        ("notices/License.txt", "Example"),
+    ];
+    s.install(&archive(&meta, &files), None)?;
+    let path = s.dir.join("zz/pack.json");
+    let legacy = fs::read_to_string(&path)?
+        .replace("\"locale\"", "\"Locale\"")
+        .replace("\"uap\"", "\"UAP\"")
+        .replace("\"files\"", "\"Files\"");
+    fs::write(&path, &legacy)?;
+    assert_eq!(environment(root.path())[ENCODING], "windows-1252");
+    let duplicate = legacy.replace("\"Files\":{", "\"Files\":{\"notices/LICENSE.TXT\":\"\",");
+    fs::write(&path, duplicate)?;
+    assert!(s.local("zz").is_err());
+    assert_eq!(environment(root.path())[LANGUAGE], "off");
+    assert_eq!(s.choice(), "zz");
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn private_pack_files() -> Result<()> {
+    let (_root, s) = fixture("en", false);
+    s.install(
+        &archive(&custom(&s), &[("global/mes/demo.mes", "{1}{Hallo}")]),
+        None,
+    )?;
+    s.select("zz")?;
+    for path in [
+        "",
+        "zz",
+        "zz/global/mes",
+        "zz/global/mes/demo.mes",
+        "zz/pack.json",
+        "selected",
+    ] {
+        assert_eq!(
+            s.dir.join(path).metadata()?.permissions().mode() & 0o077,
+            0,
+            "{path}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn catalogue_updates_and_recovery() -> Result<()> {
+    let (root, mut s) = fixture("en", true);
+    let save = "modules/Arcanum/Save/Slot0000.tfai";
+    put(root.path(), save, "untouched");
+    assert_eq!(s.active(), "legacy");
+    s.fetch = Box::new(|_, _, _, _| Ok(Vec::new()));
+    assert!(s.download("es", &|| false).is_err());
+    assert_eq!(s.active(), "legacy");
+    for v in ["1.0.1", "1.0.2"] {
+        let mut p = s.release("es").unwrap().clone();
+        p.meta.version = v.into();
+        p.asset = format!("arcanum-es-{v}.zip");
+        let archive = archive(
+            &p.meta,
+            &[
+                ("interface.tsv", "Level\tNivel"),
+                ("module/mes/check.mes", &format!("{{0}}{{{v}}}")),
+            ],
+        );
+        p.sha256 = digest(&archive);
+        let remote = Catalogue {
+            format: 1,
+            revision: s.catalogue.revision + 1,
+            packs: vec![p],
+        };
+        let payload = archive.clone();
+        s.fetch = Box::new(move |url, _, _, _| {
+            if url == catalogue_url() {
+                return Ok(serde_json::to_vec(&remote)?);
+            }
+            assert!(url.starts_with(
+                "https://github.com/adraenor/arcanum-renaissance-spanish-pack/releases/download/"
+            ));
+            Ok(payload.clone())
+        });
+        s.refresh(10, &|| false)?;
+        if v == "1.0.2" {
+            s.select("off")?;
+            let options = s.options();
+            assert_eq!(options.len(), 4);
+            assert_eq!(options[2].command, "select");
+            assert_eq!(options[3].command, "download");
+            s.select("es")?;
+        }
+        s.download("es", &|| false)?;
+        assert_eq!(s.active(), "es");
+        s.select("es")?;
+        for bytes in [
+            archive[..archive.len() / 2].to_vec(),
+            [&archive[..], b"corrupt"].concat(),
+        ] {
+            s.fetch = Box::new(move |_, _, _, _| Ok(bytes.clone()));
+            assert!(s.download("es", &|| false).is_err());
+        }
+        for bytes in [b"broken".to_vec(), BUNDLED.to_vec()] {
+            s.fetch = Box::new(move |_, _, _, _| Ok(bytes.clone()));
+            assert!(s.refresh(10, &|| false).is_err());
+        }
+        let restart = Store::open(root.path(), &s.engine)?;
+        assert_eq!(restart.active(), "es");
+        assert_eq!(restart.release("es").unwrap().meta.version, v);
+        assert_eq!(restart.local("es")?.meta.version, v);
+    }
+    fs::rename(s.dir.join("es"), s.dir.join("es.previous"))?;
+    assert_eq!(s.active(), "es");
+    assert!(s.dir.join("es").is_dir());
+    s.remove("es")?;
+    assert_eq!(s.active(), "");
+    assert_eq!(fs::read(root.path().join(save))?, b"untouched");
+    assert!(root.path().join(LEGACY).join("ready").exists());
+    Ok(())
+}
+
+fn migrated(s: &Store) -> Result<()> {
+    let fresh = Store::open(&s.root, &s.engine)?;
+    assert_eq!(fresh.choice(), "es");
+    assert_eq!(fresh.active(), "es");
+    assert!(!fresh.legacy);
+    assert_eq!(fresh.hotfix, "1.2.0");
+    assert!(!fresh.root.join(LEGACY).exists());
+    Ok(())
+}
+
+#[test]
+fn spanish_migration() -> Result<()> {
+    for mode in [
+        "download",
+        "installed",
+        "previous",
+        "personal",
+        "bad-download",
+        "damaged",
+        "interface-only",
+        "selection-failed",
+        "off",
+        "override",
+        "cancelled",
+        "de",
+        "linked",
+    ] {
+        let (root, mut s) = fixture("en", true);
+        if mode == "previous" {
+            let mut older = s.release("es").unwrap().clone();
+            older.meta.version = "0.9.9".into();
+            s.catalogue.packs = vec![older];
+        }
+        let mut data = spanish(&mut s, mode != "interface-only");
+        if !matches!(mode, "download" | "bad-download") {
+            s.install(&data, None)?;
+        }
+        let mut old = root.path().join(LEGACY);
+        match mode {
+            "bad-download" => data.truncate(data.len() / 2),
+            "damaged" => {
+                s.cache();
+                assert_eq!(s.active(), "es");
+                put(&s.dir, "es/interface.tsv", "Level\tChanged");
+            }
+            "selection-failed" => fs::create_dir(s.dir.join("selected"))?,
+            "off" | "de" => put(&s.dir, "selected", format!("{mode}\n")),
+            "override" => s.language_override = Some("es".into()),
+            "personal" => put(&old, "my-files/notes.txt", "keep"),
+            "linked" => {
+                let external = old.with_file_name("spanish-external");
+                fs::rename(&old, &external)?;
+                #[cfg(unix)]
+                std::os::unix::fs::symlink(&external, &old)?;
+                #[cfg(windows)]
+                assert!(Command::new("powershell.exe").current_dir(old.parent().unwrap())
+                    .args(["-NoProfile","-NonInteractive","-Command","New-Item -ItemType Junction -Path spanish -Target (Resolve-Path spanish-external).Path -ErrorAction Stop | Out-Null"]).status()?.success());
+                old = external;
+            }
+            _ => (),
+        }
+        s.fetch = Box::new(move |_, _, _, _| {
+            assert!(matches!(mode, "download" | "bad-download"));
+            Ok(data.clone())
+        });
+        let choice = s.choice();
+        let result = s.migrate_spanish(&|| mode == "cancelled");
+        match mode {
+            "download" | "installed" | "previous" => {
+                result?;
+                migrated(&s)?;
+                continue;
+            }
+            "personal" => {
+                result?;
+                assert_eq!(fs::read(old.join("my-files/notes.txt"))?, b"keep");
+                assert_eq!(names(&old), ["my-files"]);
+                continue;
+            }
+            "bad-download" | "damaged" | "interface-only" | "selection-failed" | "linked" => {
+                assert!(result.is_err(), "{mode}")
+            }
+            _ => {
+                result?;
+                assert_eq!(s.choice(), choice, "{mode}");
+            }
+        }
+        for name in ["ready", "global.dat", "module.dat"] {
+            assert!(old.join(name).exists(), "{mode} {name}");
+        }
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+#[test]
+fn spanish_locked_archive() -> Result<()> {
+    use std::os::windows::fs::OpenOptionsExt;
+    let (root, mut s) = fixture("en", true);
+    let data = spanish(&mut s, true);
+    s.install(&data, None)?;
+    let old = root.path().join(LEGACY);
+    let lock = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1)
+        .open(old.join("module.dat"))?;
+    assert!(s.migrate_spanish(&|| false).is_err());
+    drop(lock);
+    assert_eq!(s.choice(), "es");
+    assert!(old.join("ready").exists());
+    assert!(!old.join("global.dat").exists());
+    Store::open(root.path(), &s.engine)?.migrate_spanish(&|| false)?;
+    migrated(&s)
+}
+
+#[test]
+fn menu() -> Result<()> {
+    let _labels = TEST_LABELS.lock().unwrap();
+    for lang in ["fr", "en"] {
+        let (root, s) = fixture(lang, false);
+        let app = App::new(root.path().to_owned(), Vec::new(), false);
+        app.set_phase(Phase::Awaiting(crate::Offer::French));
+        app.pack_command("open");
+        assert!(!app.snapshot().pack.open);
+        app.set_phase(Phase::Checking);
+        app.pack_command("open");
+        assert!(app.snapshot().pack.open && !app.snapshot().pack.working);
+        app.set(|v| {
+            v.ready = true;
+            v.installed = format!("v{}", s.engine);
+        });
+        app.prepare_packs();
+        assert!(!s.dir.exists());
+        assert_eq!(s.language(), lang);
+        put(
+            &s.dir,
+            "local.zip",
+            archive(&custom(&s), &[("interface.tsv", "Play\tStart")]),
+        );
+        let run = |cmd: &str| {
+            app.pack_command(cmd);
+            let start = Instant::now();
+            while app.snapshot().pack.working {
+                assert!(start.elapsed() < Duration::from_secs(10), "timeout: {cmd}");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            app.snapshot().pack
+        };
+        assert!(run("open").open);
+        assert!(!app.snapshot().auto_start());
+        assert_eq!(run("previous").command, "import");
+        fs::rename(s.dir.join("local.zip"), s.dir.join("renamed.ZIP"))?;
+        assert_eq!(run("apply").id, "renamed.ZIP");
+        assert!(!s.dir.join("zz").exists());
+        run("apply");
+        let page = run("previous");
+        assert_eq!(page.id, "zz");
+        assert_eq!(page.command, "select");
+        assert_eq!(run("apply").language, "zz");
+        assert_eq!(s.active(), "zz");
+        assert_eq!(app.snapshot().play_label("zz"), "Start");
+        assert!(run("remove").confirm);
+        assert_eq!(s.active(), "zz");
+        assert_eq!(run("remove").language, lang);
+        assert_eq!(s.choice(), "off");
+        assert!(!s.dir.join("zz").exists());
+        assert!(!run("close").open);
+        assert!(app.snapshot().auto_start());
+    }
+    Ok(())
+}
+
+#[test]
+fn startup_update() -> Result<()> {
+    let _labels = TEST_LABELS.lock().unwrap();
+    for mode in [
+        "current",
+        "updated",
+        "cached",
+        "expired",
+        "same",
+        "older",
+        "incompatible",
+        "disabled",
+        "override",
+        "unlisted",
+        "missing",
+        "offline",
+        "skip",
+        "cancel",
+        "corrupt",
+        "unavailable",
+    ] {
+        let (root, mut s) = fixture("en", false);
+        let mut old = s.release("es").unwrap().clone();
+        old.meta.version = "1.0.0".into();
+        old.asset = "arcanum-es-1.0.0.zip".into();
+        if mode == "expired" {
+            old.meta.maximum = s.engine.clone();
+        }
+        let original = archive(&old.meta, &[("interface.tsv", "Play\tAnterior")]);
+        old.sha256 = digest(&original);
+        s.catalogue = Catalogue {
+            format: 1,
+            revision: 1,
+            packs: vec![old.clone()],
+        };
+        s.install(&original, Some(&old))?;
+        s.select("es")?;
+        let app = App::new(root.path().to_owned(), vec![], false);
+        let phase = match mode {
+            "updated" => Phase::Updated,
+            "offline" => Phase::Offline,
+            _ => Phase::Current,
+        };
+        app.set_phase(phase);
+        let mut next = old.clone();
+        next.meta.version = "1.1.0".into();
+        match mode {
+            "expired" => {
+                s.engine = "2.6.0".into();
+                next.meta.maximum = "2.99.99".into();
+            }
+            "same" => next.meta.version = old.meta.version.clone(),
+            "older" => next.meta.version = "0.9.9".into(),
+            "incompatible" => {
+                next.meta.minimum = "3.0.0".into();
+                next.meta.maximum = "3.99.99".into();
+            }
+            "disabled" => s.select("off")?,
+            "override" => s.language_override = Some("es".into()),
+            "unlisted" => s.catalogue.packs.clear(),
+            "missing" => fs::rename(s.dir.join("es"), s.dir.join("aside"))?,
+            "skip" => app.cancel(),
+            _ => (),
+        }
+        next.asset = format!("arcanum-es-{}.zip", next.meta.version);
+        let data = archive(&next.meta, &[("interface.tsv", "Play\tNuevo")]);
+        next.sha256 = digest(&data);
+        let catalogue = Catalogue {
+            format: 1,
+            revision: 2,
+            packs: vec![next.clone()],
+        };
+        if mode == "cached" {
+            s.catalogue = catalogue.clone();
+        }
+        let counts = Rc::new(Cell::new((0, 0)));
+        let calls = counts.clone();
+        let worker = app.clone();
+        let asset = format!(
+            "https://github.com/{}/releases/download/v{}/{}",
+            next.repo, next.meta.version, next.asset
+        );
+        s.fetch = Box::new(move |url, limit, timeout, _| {
+            let (checks, downloads) = calls.get();
+            if url == catalogue_url() {
+                assert_eq!((timeout.as_secs(), limit), (5, 1 << 20));
+                calls.set((checks + 1, downloads));
+                ensure!(mode != "cached", "catalogue offline");
+                return Ok(serde_json::to_vec(&catalogue)?);
+            }
+            assert_eq!(url, asset);
+            assert_eq!((timeout.as_secs(), limit), (60, PACK_LIMIT));
+            calls.set((checks, downloads + 1));
+            match mode {
+                "cancel" => worker.cancel(),
+                "corrupt" => return Ok(original.clone()),
+                "unavailable" => anyhow::bail!("download offline"),
+                _ => (),
+            }
+            Ok(data.clone())
+        });
+        let choice = s.choice();
+        s.cache();
+        app.update_selected_pack(&mut s, &|| app.cancelled());
+        let expected = match mode {
+            "disabled" | "override" | "unlisted" | "missing" | "offline" | "skip" => (0, 0),
+            "same" | "older" | "incompatible" => (1, 0),
+            _ => (1, 1),
+        };
+        assert_eq!(counts.get(), expected, "{mode}");
+        assert_eq!(app.snapshot().phase, phase, "{mode}");
+        assert_eq!(s.choice(), choice, "{mode}");
+        if mode == "missing" {
+            assert!(s.local("es").is_err());
+            continue;
+        }
+        let mut version = old.meta.version;
+        if expected.1 == 1 {
+            let message = if matches!(mode, "cancel" | "corrupt" | "unavailable") {
+                "language update failed"
+            } else {
+                version = next.meta.version;
+                assert_eq!(s.load_labels(), "es");
+                assert_eq!(localized("es", "Jouer", "Play"), "Nuevo");
+                "language updated"
+            };
+            let log = fs::read_to_string(root.path().join("ArcanumModern/launcher.log"))?;
+            assert!(
+                log.contains(&format!("{message} locale=es")) && log.contains("elapsed_ms="),
+                "{mode} {log}"
+            );
+        }
+        assert_eq!(s.local("es")?.meta.version, version, "{mode}");
+    }
+    set_labels("", "", HashMap::new());
+    Ok(())
+}
+
+#[test]
+fn pack_candidate() -> Result<()> {
+    let Some(src) = std::env::var_os("RENAISSANCE_PACK_CANDIDATE") else {
+        return Ok(());
+    };
+    let data = regular(Path::new(&src), PACK_LIMIT)?;
+    let stage = tempdir()?;
+    extract(&data, stage.path())?;
+    let pack = validate(stage.path())?;
+    println!(
+        "{} ({}) {}, {} files, SHA-256 {}",
+        pack.meta.name,
+        pack.meta.locale,
+        pack.meta.version,
+        pack.files.len(),
+        digest(&data)
+    );
+    Ok(())
+}
+
+fn environment(root: &Path) -> HashMap<String, String> {
+    let mut command = Command::new("fixture-game");
+    pack_environment(root, &mut command);
+    command
+        .get_envs()
+        .filter_map(|(key, value)| Some((key.to_str()?.into(), value?.to_str()?.into())))
+        .collect()
+}
+
+#[test]
+fn published_pack() -> Result<()> {
+    let Some(src) = std::env::var_os("RENAISSANCE_PACK_TEST") else {
+        return Ok(());
+    };
+    let (root, s) = fixture("en", false);
+    if src == "github" {
+        s.download("es", &|| false)?;
+    } else {
+        s.install(&regular(Path::new(&src), PACK_LIMIT)?, None)?;
+    }
+    assert_eq!(s.active(), "");
+    s.select("es")?;
+    put(
+        root.path(),
+        "ArcanumModern/manifest.json",
+        format!(r#"{{"version":"v{}"}}"#, s.engine),
+    );
+    let env = environment(root.path());
+    assert_eq!(env[LANGUAGE], "es");
+    assert_eq!(env[ENCODING], "windows-1252");
+    assert_eq!(s.language(), "es");
+    let pack = s.local("es")?;
+    assert!(pack.files.len() >= 800);
+    for name in [
+        "global/mes/stat.mes",
+        "global/mes/spell.mes",
+        "global/house/pack.mes",
+        "module/dlg/48301_estate_agent.dlg",
+        "global/tutorial/pack/journal.mes",
+        "interface.tsv",
+    ] {
+        assert!(pack.files.contains_key(name), "{name}");
+    }
+    let (_old, legacy) = fixture("en", true);
+    if src != "github" {
+        legacy.install(&regular(Path::new(&src), PACK_LIMIT)?, None)?;
+    }
+    legacy.migrate_spanish(&|| false)?;
+    migrated(&legacy)?;
+    println!(
+        "verified {} {} {} files",
+        pack.meta.name,
+        pack.meta.version,
+        pack.files.len()
+    );
+    s.remove("es")?;
+    assert_eq!(environment(root.path())[LANGUAGE], "off");
+    assert!(root.path().join("modern-ui/uap-en/active/ready").is_file());
+    Ok(())
+}

@@ -1,0 +1,12 @@
+[package]
+name = "renaissance-desktop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+path = "desktop.rs"
+
+[dependencies]
+anyhow.workspace = true

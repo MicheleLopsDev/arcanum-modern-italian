@@ -3,7 +3,7 @@
   <component name="ExternalDependencies">
     <plugin id="org.jetbrains.plugins.clion.radler" />
     <plugin id="Pythonid" />
-    <plugin id="org.jetbrains.plugins.go" />
+    <plugin id="org.rust.lang" />
     <plugin id="JavaScript" />
     <plugin id="NodeJS" />
     <plugin id="com.jetbrains.sh" />

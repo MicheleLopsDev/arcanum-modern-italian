@@ -41,8 +41,9 @@ def export_catalogue(ui, output):
             for _, en in pair.findall(path.read_text(encoding='utf-8')):
                 keys.add(json.loads(en))
     launcher = ui.parents[2] / 'tools/launcher'
-    labels = (launcher / 'spanish.go').read_text(encoding='utf-8')
-    for key in re.findall(r'('+literal+r')\s*:', labels.split('var spanishLabels =', 1)[1]):
+    labels = (launcher / 'src/text.rs').read_text(encoding='utf-8')
+    spanish = labels.split('fn spanish(', 1)[1].split('fn status_text(', 1)[0]
+    for key in re.findall(r'('+literal+r')\s*=>', spanish):
         name = json.loads(key)
         if not any(c in name for c in '\r\n\t'):
             keys.add(name)

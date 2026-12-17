@@ -23,7 +23,7 @@ as well. A relay with a single verified recipient can operate in the sandbox;
 SES account quotas still apply. A dedicated verified domain is preferable for
 mail delivery when one is available.
 
-Set the public `communityURL` in `tools/launcher/community.go` to the stack's
+Set the public `COMMUNITY_URL` in `tools/launcher/src/update.rs` to the stack's
 `Endpoint` output. This URL is intentionally public. Never put an AWS key,
 recipient address or shared secret in the launcher. Compile and validate each
 platform using the normal launcher build process.
@@ -58,7 +58,7 @@ and recipient. It has no access to game data or other AWS resources.
 
 Run `python3 tools/community-service/test_handler.py` for offline validation,
 destination-injection rejection, daily-limit behavior and private error handling.
-Run the Go launcher tests for message validation, HTTPS enforcement, payload
+Run `cargo test --locked -p renaissance-launcher` for message validation, HTTPS enforcement, payload
 minimization and redirect rejection. Use one clearly labelled technical message
 to verify a deployed relay; HTTP 202 means SES accepted it, not that it arrived
 in the inbox. Check the inbox and spam folder separately.

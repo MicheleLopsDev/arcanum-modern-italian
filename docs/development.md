@@ -6,20 +6,19 @@
 
 Open the repository root as a project. The shared `.idea/` configuration separates
 the engine and platform code, WorldED and Script Editor, Python automation and
-tests, the two Go modules, the browser save editor, game content and documentation.
+tests, the Rust workspace, the browser save editor, game content and documentation.
 Generated builds, packages, game archives, saves and caches are excluded from
 project indexing; `game/modern-ui/` remains available as a separate content root.
 Local IDE state and SDK paths remain ignored by Git.
 
 Install or enable the plugins requested by the project: **CLion C and C++**,
-**Python**, **Go**, **JavaScript**, **Node.js**, **Shell Script** and **EditorConfig**.
+**Python**, **Rust**, **JavaScript**, **Node.js**, **Shell Script** and **EditorConfig**.
 Use plugin versions compatible with your IntelliJ version. The official
 [CLion C and C++ plugin](https://plugins.jetbrains.com/plugin/28804-clion-c-and-c-)
 provides native language support inside IntelliJ; `.idea/` alone cannot provide
 C/C++ completion without it.
 
-Select a Python 3.10+ interpreter for the `automation` module, a Go 1.24+ SDK
-under **Settings | Go | GOROOT**, and a Node.js interpreter under
+Select a Python 3.10+ interpreter for the `automation` module, a Rust toolchain, and a Node.js interpreter under
 **Settings | Languages & Frameworks | JavaScript Runtime** (called **Node.js**
 in older versions). SDK installation paths are deliberately not shared.
 The inherited Android project links only `source/android`, uses the existing
@@ -27,7 +26,7 @@ JDK name `21`, and requires the Android SDK/NDK and Android support if you choos
 to sync it. Android resources do not imply Renaissance runtime support.
 
 The Run menu contains the repository build scripts, local game launcher,
-WorldED configure/build/CTest commands, Go tests for each module, the save editor's
+WorldED configure/build/CTest commands, Cargo tests, the save editor's
 Node tests and HTML packager, keyboard capture regression, and a Python current-file
 configuration. Working directories are set explicitly. Shell configurations use
 Bash and tools from `PATH`; Windows requires Git Bash and selecting its `bash.exe` as the interpreter
@@ -84,6 +83,12 @@ already integrated. Building requires no Arcanum CE download or separate
 checkout. CMake downloads external dependencies when they are not cached; an
 uncached build still needs internet access. See [engine provenance](../source/README.md)
 for authorship, the original revision and licensing.
+
+Install Rust 1.85 or newer with Cargo and the standard library for your target.
+The launcher, UAP helper and HD map encoder share a workspace. Run
+`cargo test --workspace --locked` from the repository root. Cargo verifies crate
+checksums against `Cargo.lock`. CMake can also build the map encoder directly
+with `rustc` without fetching the launcher dependencies.
 
 Use separate build directories for each target platform. Game data is needed to
 play, generate detailed maps or create a complete ZIP; standard engine builds
@@ -264,7 +269,7 @@ the game. The package keeps the original `Arcanum.exe`.
 Install:
 
 - Visual Studio 2022 with **Desktop development with C++**, including its Windows SDK.
-- CMake and Git for Windows.
+- CMake, Git for Windows and 7-Zip.
 - Python 3.10 or later, available as `python` in Git Bash.
 - GNU Make and a POSIX shell (for example from MSYS2) available on `PATH` for FFmpeg.
 
@@ -281,7 +286,8 @@ LLVM-MinGW route below is also available.
 
 ### Windows: cross-build from Linux
 
-Install Git, CMake, Ninja and Python 3.10 or later. Download and extract an
+Install Git, CMake, Ninja, Python 3.10 or later and `gcc-mingw-w64-x86-64`.
+Run `rustup target add x86_64-pc-windows-gnu` for the desktop tools and map encoder. Download and extract an
 appropriate Linux-hosted **UCRT** toolchain from the
 [LLVM-MinGW releases](https://github.com/mstorsjo/llvm-mingw/releases), then run:
 
@@ -295,8 +301,9 @@ and includes the interface assets, license notices and a file-hash manifest.
 
 ### Windows: build with Docker on macOS or Linux
 
-Install and start Docker. The LLVM-MinGW image contains the cross-compiler and
-build tools, so the host does not need a Windows SDK.
+Use a Linux x64 build image with the cross-build prerequisites above, including
+the Rust Windows target, and LLVM-MinGW in `/opt/llvm-mingw`. Set `BUILD_IMAGE`
+to its name.
 
 From the repository root:
 
@@ -305,7 +312,7 @@ docker run --rm \
   --mount "type=bind,source=$PWD,target=/work" \
   --workdir /work \
   -e LLVM_MINGW=/opt/llvm-mingw \
-  mstorsjo/llvm-mingw:latest \
+  "$BUILD_IMAGE" \
   bash ./build-windows.sh
 ```
 
@@ -364,7 +371,7 @@ docker run --rm \
   --mount "type=bind,source=$PWD,target=/work" \
   --workdir /work \
   -e LLVM_MINGW=/opt/llvm-mingw \
-  mstorsjo/llvm-mingw:latest \
+  "$BUILD_IMAGE" \
   bash ./build-windows.sh --include-game ./game
 ```
 
@@ -586,10 +593,10 @@ limit without requiring game data or a system encoding converter.
 
 ### French UAP preparation
 
-Release packaging builds a standalone Go helper and bundles 7-Zip for Windows,
-macOS and Linux. `tools/build-uap.py` downloads pinned, checksum-verified compiler
-and extractor archives into `build/uap-tools`; players need no development tools.
-The [Go helper requires macOS 13+](https://go.dev/doc/go1.27#darwin), while the engine retains its macOS 11 target.
+Release packaging builds a standalone Rust helper and bundles 7-Zip for Windows,
+macOS and Linux. `tools/build-uap.py` downloads pinned, checksum-verified
+extractor archives into `build/uap-tools`; players need no development tools.
+Automatic preparation requires macOS 13 or later for the bundled extraction tools.
 
 The localization plan in `tools/uap/data/plan.json.gz` contains resource identifiers,
 checksums, references to installed French text and authored translations. It
@@ -608,8 +615,8 @@ text and must remain outside Git. Dialogue scripts and conditions must remain
 byte-identical to the selected UAP resources. `mes/gamearea.mes` retains UAP map
 coordinates while translating its names and descriptions.
 
-Run `go test ./...` inside `tools/uap`, and use `tools/check-uap-fr.py --game GAME
+Run `cargo test --locked -p uap-helper` from the repository root, and use `tools/check-uap-fr.py --game GAME
 --uap EXTRACTED` on a prepared isolated copy to check data integrity and dialogue
 logic. Setting `UAP_TEST_DOWNLOAD` to a temporary directory enables the optional
-real-download Go test. Build and run `check-uap` with 11 races on that copy, and
+real-download test. Build and run `check-uap` with 11 races on that copy, and
 repeat the vanilla checks without the overlay.

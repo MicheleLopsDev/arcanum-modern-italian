@@ -29,7 +29,7 @@ REQUIRED_FILES = {'arcanum-modern.exe', 'renaissance-launcher.exe', 'Play Arcanu
                   'ArcanumModern/'+name for name in (
                   'uap/uap-helper.exe', 'uap/7z.exe', 'uap/7z.dll',
                   'docs/uap.md', 'docs/uap-fr.md', 'docs/uap-es.md',
-                  'docs/README.fr.md', 'docs/README.es.md', 'docs/README.ru.md', 'docs/README.uk.md', 'licenses/Go.txt',
+                  'docs/README.fr.md', 'docs/README.es.md', 'docs/README.ru.md', 'docs/README.uk.md', 'licenses/Rust.txt',
                   'licenses/7zip/LICENSE.txt', 'licenses/7zip/README.txt')} | set(package.house_files()) | set(package.tutorial_files()) | set(package.cinematic_files())
 
 

@@ -1,5 +1,7 @@
 *.sh text eol=lf
 *.py text eol=lf
+*.rs text eol=lf
+Cargo.lock text eol=lf
 *.bat text eol=crlf
 # Housing templates verify these authoring files by their exact SHA-256 bytes.
 resources/house/scene/*.mes text eol=lf

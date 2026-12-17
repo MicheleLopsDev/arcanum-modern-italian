@@ -5,12 +5,32 @@ on:
   push:
     paths:
       - '.github/workflows/language-packs.yml'
+      - 'Cargo.*'
+      - 'source/Cargo.toml'
+      - 'shared/*.rs'
+      - 'shared/Cargo.toml'
+      - 'tools/uap/**'
       - 'tools/launcher/**'
+      - 'tools/build-rust.py'
+      - 'tools/build-launcher.py'
+      - 'tools/build-uap.py'
+      - 'source/src/ui/modern_version.h'
+      - 'source/src/ui/map_tiles.rs'
       - 'tools/language-packs/**'
   pull_request:
     paths:
       - '.github/workflows/language-packs.yml'
+      - 'Cargo.*'
+      - 'source/Cargo.toml'
+      - 'shared/*.rs'
+      - 'shared/Cargo.toml'
+      - 'tools/uap/**'
       - 'tools/launcher/**'
+      - 'tools/build-rust.py'
+      - 'tools/build-launcher.py'
+      - 'tools/build-uap.py'
+      - 'source/src/ui/modern_version.h'
+      - 'source/src/ui/map_tiles.rs'
       - 'tools/language-packs/**'
 
 permissions:
@@ -24,8 +44,6 @@ jobs:
         os: [ubuntu-24.04, windows-2022, macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
-    env:
-      GOTOOLCHAIN: local
     steps:
       - uses: actions/checkout@v7.0.1
       - name: Build sample and export catalogue
@@ -33,22 +51,12 @@ jobs:
         run: |
           python3 tools/language-packs/pack.py --export english.tsv
           python3 tools/language-packs/pack.py tools/language-packs/sample
-      - name: Prepare the verified Go toolchain on macOS
-        if: runner.os == 'macOS'
-        run: |
-          python3 tools/build-launcher.py --target macos
-          for bin in "$PWD"/build/uap-tools/go-*-darwin-*/go/bin; do
-            test -x "$bin/go"
-            echo "$bin" >> "$GITHUB_PATH"
-          done
-      - name: Check launcher behaviour on disposable installations
-        working-directory: tools/launcher
+      - name: Test launcher, UAP and HD map encoder
         env:
           RENAISSANCE_PACK_CANDIDATE: ../../dist/arcanum-de-1.0.0.zip
-        run: go test -count=1 -v -run TestPack
+        run: cargo test --locked --workspace --release
       - name: Install published Spanish release and migrate legacy Spanish
         if: github.event_name != 'pull_request'
-        working-directory: tools/launcher
         env:
           RENAISSANCE_PACK_TEST: github
-        run: go test -count=1 -v -run TestPublishedPack
+        run: cargo test --locked --release -p renaissance-launcher published_pack -- --nocapture
