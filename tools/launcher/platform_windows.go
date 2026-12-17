@@ -200,11 +200,18 @@ func main() {
 		p.AutoPlay = false
 	}
 	a := newApplication(root, args, preview)
-	if err = showLauncher(a, p); err != nil {
+	if err = a.runLauncher(p); err != nil {
 		message(err.Error())
-		a.stop()
-		<-a.done
 	}
+}
+
+func restartLauncher(root string, args []string) error {
+	// The installed bootstrap must wait for this worker to release both the
+	// instance mutex and the cached executable it will replace.
+	args = append([]string{"--launcher-redirect-parent", strconv.Itoa(os.Getpid()), "--"}, args...)
+	cmd := exec.Command(filepath.Join(root, launcherRelative()), args...)
+	cmd.Dir = root
+	return cmd.Start()
 }
 
 func waitForParent(value string) error {

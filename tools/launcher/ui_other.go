@@ -20,7 +20,6 @@ import (
 func showLauncher(a *application, p preferences) error {
 	log := newProcessLog(a.root, "launcher-ui.log")
 	defer log.Close()
-	defer func() { a.stop(); <-a.done }()
 	start := time.Now()
 	log.event("start", fmt.Sprintf("ui=true video=%q renderer=%q", os.Getenv("SDL_VIDEO_DRIVER"), os.Getenv("SDL_RENDER_DRIVER")))
 	software := os.Getenv("RENAISSANCE_LAUNCHER_SOFTWARE") == "1"
@@ -248,7 +247,7 @@ func showLauncherAttempt(a *application, p preferences, software bool, log io.Wr
 			}
 			last = fingerprint
 		}
-		if closing && (v.Ready || a.preview) {
+		if (v.Restart && !communityBusy) || (closing && (v.Ready || a.preview)) {
 			stop()
 			return nil
 		}

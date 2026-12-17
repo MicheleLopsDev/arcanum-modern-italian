@@ -54,7 +54,11 @@ func zipFixture(t *testing.T, dir string, extra map[string]string, mutate func(*
 	}
 	z := zip.NewWriter(f)
 	for n := range m.Hashes {
-		w, e := z.Create(n)
+		header := &zip.FileHeader{Name: n, Method: zip.Deflate}
+		if n == launcherRelative() || n == gameRelative() {
+			header.SetMode(0755)
+		}
+		w, e := z.CreateHeader(header)
 		if e != nil {
 			t.Fatal(e)
 		}

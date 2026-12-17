@@ -43,6 +43,10 @@ Extraction rejects traversal, duplicate paths, links, oversized payloads and
 paths outside the distributed mod resources. Downloads use HTTPS and a restricted
 set of GitHub asset hosts.
 
+After a successful update, the launcher restarts automatically and resumes
+game preparation without checking for updates again. Turning off automatic
+game startup keeps the new launcher open until you choose **Play**.
+
 Game archives, saves, preferences, generated maps, UAP installation state and
 custom portraits/backgrounds are outside the update paths. Existing files that
 were never owned by the installed manifest are not overwritten. An obsolete
@@ -58,7 +62,8 @@ A recovery failure stops game startup instead of opening an inconsistent install
 The launcher stores its language and automatic-start preference in
 `modern-ui/launcher.json`, cached release text in
 `ArcanumModern/launcher-release.json` and `ArcanumModern/launcher-history.json`, and diagnostics in
-`ArcanumModern/launcher.log`. These are not distributed update payloads.
+`ArcanumModern/launcher.log`. This log records update restarts and retains
+one previous segment of up to 1 MiB. These files are local to the installation.
 On Linux and macOS, renderer startup, stderr and exit timing are recorded in
 `ArcanumModern/launcher-ui.log`, with one rotated `.previous.log` segment
 (up to 1 MiB each). On Linux, a renderer crash triggers one software/X11 retry
@@ -93,9 +98,10 @@ Run Go tests in `tools/launcher`. They exercise verified downloads, corrupt
 archives, personal-file preservation, rollback, interrupted recovery and Unix
 permissions. Windows tests also exercise real file locks, self-replacement and
 game arguments. Set `RENAISSANCE_LAUNCHER_PACKAGE` to a ZIP to verify the complete
-distributed payload. Set `RENAISSANCE_LAUNCHER_BINARY` and
-`RENAISSANCE_ENGINE_BINARY` for the Windows bootstrap and real-engine redirect
-tests. These tests use disposable fixtures.
+distributed payload. Set `RENAISSANCE_LAUNCHER_BINARY` to test a complete
+update and restart with the compiled launcher. On Windows this also tests
+the bootstrap. Set `RENAISSANCE_ENGINE_BINARY` for the Windows engine redirect
+test. These tests use disposable fixtures.
 
 `tests/test_launcher_ui.py PATH_TO_RENDERER` exercises the SDL interface in both
 languages without a desktop. Release jobs run the launcher tests on their native

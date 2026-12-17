@@ -17,7 +17,7 @@ type view struct {
 	Phase                 string
 	Percent               int
 	Tag, Notes, Installed string
-	Ready, Fatal          bool
+	Ready, Fatal, Restart bool
 	Offer                 int
 	GameLanguage, Stage   string
 }
@@ -38,12 +38,11 @@ type application struct {
 func (a *application) snapshot() view    { a.mu.Lock(); defer a.mu.Unlock(); return a.state }
 func (a *application) set(f func(*view)) { a.mu.Lock(); defer a.mu.Unlock(); f(&a.state) }
 func (a *application) phase(p string)    { a.set(func(v *view) { v.Phase = p }) }
-func (a *application) record(err error) {
-	name := filepath.Join(a.root, "ArcanumModern", "launcher.log")
-	if f, e := os.OpenFile(name, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600); e == nil {
-		fmt.Fprintf(f, "%s %v\n", time.Now().Format(time.RFC3339), err)
-		f.Close()
-	}
+func (a *application) record(err error)  { a.logf("%v", err) }
+func (a *application) logf(format string, args ...any) {
+	log := newProcessLog(a.root, "launcher.log")
+	defer log.Close()
+	fmt.Fprintf(log, "%s %s\n", time.Now().Format(time.RFC3339Nano), fmt.Sprintf(format, args...))
 }
 func (a *application) finish(phase string, fatal bool) {
 	a.set(func(v *view) { v.Phase = phase; v.Fatal = fatal })
@@ -51,6 +50,9 @@ func (a *application) finish(phase string, fatal bool) {
 func (a *application) run(ctx, preparation context.Context) {
 	defer close(a.done)
 	a.update(ctx)
+	if a.snapshot().Restart {
+		return // Only the new launcher may prepare or start the game.
+	}
 	if !a.snapshot().Fatal && preparation.Err() == nil {
 		a.prepareUAP(preparation)
 	}
@@ -73,9 +75,18 @@ func (a *application) update(ctx context.Context) {
 		a.finish("recovery", true)
 		return
 	}
+	resume := ""
+	if len(a.args) >= 3 && a.args[0] == "--launcher-updated" && a.args[2] == "--" {
+		resume, a.args = a.args[1], a.args[3:]
+	}
 	if m, e := readManifest(a.root); e == nil {
 		if _, valid := version(m.Version); valid {
 			a.set(func(v *view) { v.Installed = m.Version })
+			if resume == m.Version {
+				a.logf("restart resumed version=%s build=%s", resume, buildVersion)
+				a.set(func(v *view) { v.Phase = "updated"; v.Percent = 100 })
+				return
+			}
 		}
 	}
 	client := updateClient()
@@ -132,10 +143,13 @@ func (a *application) update(ctx context.Context) {
 			}
 			// UI cancels only before this phase; from here it waits for commit/rollback.
 			a.phase("install")
+			start := time.Now()
 			err = install(a.root, payload, m, nil)
 			if err == nil {
-				a.set(func(v *view) { v.Installed = m.Version; v.Percent = 100 })
-				a.finish("updated", false)
+				a.logf("restart pending version=%s install_ms=%d", m.Version, time.Since(start).Milliseconds())
+				a.set(func(v *view) {
+					v.Installed, v.Percent, v.Phase, v.Restart = m.Version, 100, "updated", true
+				})
 				return
 			}
 		}
@@ -152,6 +166,27 @@ func (a *application) update(ctx context.Context) {
 	}
 	a.finish("failed", false)
 }
+
+// Close the old UI and finish staging cleanup before handing off to the
+// installed launcher. Every verified package includes its own launcher.
+func (a *application) runLauncher(p preferences) error {
+	err := showLauncher(a, p)
+	a.stop()
+	<-a.done
+	v := a.snapshot()
+	if !v.Restart {
+		return err
+	}
+	if err != nil {
+		a.record(err)
+	}
+	args := append([]string{"--launcher-updated", v.Installed, "--"}, a.args...)
+	if err = restartLauncher(a.root, args); err != nil {
+		a.logf("restart failed version=%s: %v", v.Installed, err)
+	}
+	return err
+}
+
 func newApplication(root string, args []string, preview bool) *application {
 	a := &application{root: root, language: loadPreferences(root).Language, args: args, done: make(chan struct{}), answer: make(chan bool, 1), preview: preview, state: view{Phase: "check", Installed: buildVersion}}
 	if m, e := readManifest(root); e == nil {

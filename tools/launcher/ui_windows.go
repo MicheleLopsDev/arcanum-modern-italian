@@ -228,6 +228,10 @@ func (w *launcherWindow) refresh() {
 		user.NewProc("SetWindowTextW").Call(w.feedbackStatus, ptr(status))
 	default:
 	}
+	if w.view.Restart && !w.communityBusy {
+		user.NewProc("DestroyWindow").Call(w.hwnd)
+		return
+	}
 	if w.view.Phase == "uap-failed" && previous.Phase != "uap-failed" {
 		w.wantPlay = false
 	}

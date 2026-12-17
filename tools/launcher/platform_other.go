@@ -173,9 +173,13 @@ func main() {
 		p.AutoPlay = false
 	}
 	a := newApplication(root, args, preview)
-	if e = showLauncher(a, p); e != nil {
+	if e = a.runLauncher(p); e != nil {
 		fmt.Fprintln(os.Stderr, e)
-		a.stop()
-		<-a.done
 	}
+}
+
+func restartLauncher(root string, args []string) error {
+	// exec closes the instance lock and replaces the running image in place.
+	exe := filepath.Join(root, launcherRelative())
+	return syscall.Exec(exe, append([]string{exe}, args...), os.Environ())
 }
