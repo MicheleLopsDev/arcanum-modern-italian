@@ -23,6 +23,9 @@ jobs:
           sparse-checkout: |
             source/src
             tests
+            tools/language-packs
+            tools/launcher/src
+            resources/aid
       - name: Check dialog shutdown
         run: python3 tests/test_dialog_shutdown.py
       - name: Check movie audio synchronization
@@ -31,6 +34,9 @@ jobs:
       - name: Check interface translations and language pack fallback
         if: ${{ !cancelled() }}
         run: python3 tests/test_ui_localization.py
+      - name: Check optional replacement media and exported labels
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_replacement_media.py
       - name: Check persistent quick slots and inventory references
         if: ${{ !cancelled() }}
         run: |

@@ -4,6 +4,7 @@
 
 #include "game/gsound.h"
 #include "game/mes.h"
+#include "ui/modern_media.h"
 
 /**
  * "movies.mes"
@@ -80,7 +81,7 @@ void gmovie_play_path(const char* path, GameMovieFlags flags, int sound_track)
     // Presentation-only replacements live outside the campaign data and map cache.
     char replacement[TIG_MAX_PATH] = {0};
     SDL_PathInfo info;
-    if (SDL_strncasecmp(path, "movies\\", 7) == 0) {
+    if (modern_media_enabled() && SDL_strncasecmp(path, "movies\\", 7) == 0) {
         const char* filename = path + 7;
         size_t length = SDL_strlen(filename);
         if (length > 4 && SDL_strcasecmp(filename + length - 4, ".bik") == 0
