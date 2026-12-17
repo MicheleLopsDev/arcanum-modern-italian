@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -138,6 +139,30 @@ func TestNativeEngineRedirect(t *testing.T) {
 		t.Fatal("launcher loop")
 	}
 }
+func TestPackSpanishLockedArchive(t *testing.T) {
+	root, s := packFixture(t, "en", true)
+	if err := s.install(spanishFixture(t, s, true), nil); err != nil {
+		t.Fatal(err)
+	}
+	path, err := syscall.UTF16PtrFromString(filepath.Join(s.legacyDir, "module.dat"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := syscall.CreateFile(path, syscall.GENERIC_READ, syscall.FILE_SHARE_READ, nil, syscall.OPEN_EXISTING, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = s.migrateSpanish(context.Background(), root)
+	syscall.CloseHandle(h)
+	if err == nil || s.choice() != "es" || !exists(filepath.Join(s.legacyDir, "ready")) || exists(filepath.Join(s.legacyDir, "global.dat")) {
+		t.Fatal("expected interrupted cleanup after activation", err)
+	}
+	a := &application{root: root}
+	a.state.Installed = s.engine
+	a.migrateSpanish(context.Background())
+	checkSpanishMigration(t, root, s.engine)
+}
+
 func TestNativeLockedFileRollback(t *testing.T) {
 	root := t.TempDir()
 	old := fixture(t, root, "2.0.1")

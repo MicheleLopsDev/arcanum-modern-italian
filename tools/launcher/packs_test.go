@@ -10,7 +10,9 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -207,6 +209,130 @@ func TestPackUpdates(t *testing.T) {
 	}
 }
 
+func checkSpanishMigration(t *testing.T, root, engine string) {
+	t.Helper()
+	s, err := openPacks(root, engine)
+	if err != nil || s.choice() != "es" || s.active() != "es" || s.legacy || s.hotfix != "1.2.0" {
+		t.Fatal("Spanish selection or UAP lost on restart", err)
+	}
+	if _, err := os.Lstat(filepath.Join(root, "modern-ui/uap-en/active/hotfix/spanish")); !os.IsNotExist(err) {
+		t.Fatal("legacy directory left behind", err)
+	}
+}
+
+func spanishFixture(t *testing.T, s *packStore, full bool) []byte {
+	t.Helper()
+	p := s.release("es")
+	files := map[string]string{"interface.tsv": "Level\tNivel"}
+	if full {
+		files["global/mes/stat.mes"] = "{0}{Nivel}"
+		files["module/dlg/test.dlg"] = "{0}{Hola}"
+	}
+	data := fixtureZip(t, p.packMeta, files)
+	p.SHA256 = fmt.Sprintf("%x", sha256.Sum256(data))
+	s.catalogue.Packs = []packRelease{*p}
+	return data
+}
+
+func TestPackSpanishMigration(t *testing.T) {
+	for _, mode := range []string{
+		"download", "installed", "previous", "personal", "bad-download", "damaged", "interface-only",
+		"selection-failed", "off", "override", "cancelled", "de", "linked",
+	} {
+		t.Run(mode, func(t *testing.T) {
+			root, s := packFixture(t, "en", true)
+			ctx := context.Background()
+			if mode == "previous" {
+				p := s.release("es")
+				p.Version = "0.9.9"
+				s.catalogue.Packs = []packRelease{*p}
+			}
+			data := spanishFixture(t, s, mode != "interface-only")
+			s.client.Transport = packTransport(func(r *http.Request) (*http.Response, error) {
+				if mode != "download" && mode != "bad-download" {
+					t.Fatal("unexpected download")
+				}
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(data)), Request: r}, nil
+			})
+			if mode != "download" && mode != "bad-download" {
+				if err := s.install(data, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			old := s.legacyDir
+			switch mode {
+			case "bad-download":
+				data = data[:len(data)/2]
+			case "damaged":
+				s.checked = make(map[string]packManifest)
+				if s.active() != "es" {
+					t.Fatal("expected a valid pack before corruption")
+				}
+				put(t, s.dir, "es/interface.tsv", []byte("Level\tChanged"))
+			case "selection-failed":
+				if err := os.Mkdir(filepath.Join(s.dir, "selected"), 0700); err != nil {
+					t.Fatal(err)
+				}
+			case "off", "de":
+				put(t, s.dir, "selected", []byte(mode+"\n"))
+			case "override":
+				t.Setenv("ARCANUM_UI_LANGUAGE", "es")
+			case "cancelled":
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithCancel(ctx)
+				cancel()
+			case "personal":
+				put(t, old, "my-files/notes.txt", []byte("keep"))
+			case "linked":
+				target := old + "-external"
+				if err := os.Rename(old, target); err != nil {
+					t.Fatal(err)
+				}
+				if runtime.GOOS == "windows" {
+					// Junctions work without the Windows symbolic link privilege.
+					cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+						"New-Item -ItemType Junction -Path spanish -Target (Resolve-Path spanish-external).Path -ErrorAction Stop")
+					cmd.Dir = filepath.Dir(old)
+					if out, err := cmd.CombinedOutput(); err != nil {
+						t.Fatalf("create junction: %v: %s", err, out)
+					}
+				} else if err := os.Symlink(target, old); err != nil {
+					t.Skipf("symlinks unavailable: %v", err)
+				}
+				old = target
+			}
+			choice := s.choice()
+			err := s.migrateSpanish(ctx, root)
+			switch mode {
+			case "download", "installed", "previous":
+				if err != nil {
+					t.Fatal(err)
+				}
+				checkSpanishMigration(t, root, s.engine)
+				return
+			case "personal":
+				if err != nil || !exists(filepath.Join(old, "my-files/notes.txt")) || len(directoryNames(old)) != 1 {
+					t.Fatal("unexpected cleanup of mixed directory", err)
+				}
+				return
+			case "bad-download", "damaged", "interface-only", "selection-failed", "linked":
+				if err == nil {
+					t.Fatal("expected migration failure")
+				}
+			default:
+				if err != nil || s.choice() != choice {
+					t.Fatal("unexpected migration", err)
+				}
+			}
+			for _, name := range []string{"ready", "global.dat", "module.dat"} {
+				if !exists(filepath.Join(old, name)) {
+					t.Fatal("lost legacy file", name)
+				}
+			}
+		})
+	}
+}
+
 // Optional end-to-end gate for the actual GitHub release or a candidate ZIP.
 // Only writes beneath a disposable test directory.
 func TestPublishedPack(t *testing.T) {
@@ -254,16 +380,20 @@ func TestPublishedPack(t *testing.T) {
 			t.Fatal(n)
 		}
 	}
-	if src == "github" {
-		old, _ := packFixture(t, "en", true)
-		a := &application{root: old}
-		a.state.Installed = s.engine
-		a.migrateSpanish(context.Background())
-		migrated, err := openPacks(old, s.engine)
-		if err != nil || migrated.active() != "es" || !migrated.legacy {
-			t.Fatal("legacy upgrade", err)
+	old, legacy := packFixture(t, "en", true)
+	if src != "github" {
+		data, err := os.ReadFile(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = legacy.install(data, nil); err != nil {
+			t.Fatal(err)
 		}
 	}
+	a := &application{root: old}
+	a.state.Installed = s.engine
+	a.migrateSpanish(context.Background())
+	checkSpanishMigration(t, old, s.engine)
 	t.Log("verified", m.Name, m.Version, len(m.Files), "files")
 	if e = s.remove("es"); e != nil {
 		t.Fatal(e)

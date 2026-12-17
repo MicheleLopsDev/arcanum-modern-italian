@@ -23,15 +23,16 @@ var defaultCatalogue []byte
 
 type packStore struct {
 	dir, edition, uap, hotfix, engine string
+	legacyDir                         string
 	legacy                            bool
 	catalogue                         packCatalogue
 	client                            *http.Client
 	checked                           map[string]packManifest
 }
 
-func packDir(root string) (string, error) {
+func packDir(root string, parts ...string) (string, error) {
 	dir := root
-	for _, part := range []string{"modern-ui", "language-packs"} {
+	for _, part := range parts {
 		dir = filepath.Join(dir, part)
 		info, e := os.Lstat(dir)
 		if os.IsNotExist(e) {
@@ -45,7 +46,7 @@ func packDir(root string) (string, error) {
 }
 
 func openPacks(root, engine string) (*packStore, error) {
-	dir, e := packDir(root)
+	dir, e := packDir(root, "modern-ui", "language-packs")
 	if e != nil {
 		return nil, e
 	}
@@ -72,7 +73,10 @@ func openPacks(root, engine string) (*packStore, error) {
 		s.uap = "2.0.2"
 		if match("hotfix/ready", "1.2.0-"+lang+"-1") && exists(filepath.Join(base, "hotfix/Arcanum8.dat")) && exists(filepath.Join(base, "hotfix/Arcanum.PATCH8")) {
 			s.hotfix = "1.2.0"
-			s.legacy = lang == "en" && match("hotfix/spanish/ready", "v3-1.2.0-es-1") && exists(filepath.Join(base, "hotfix/spanish/global.dat")) && exists(filepath.Join(base, "hotfix/spanish/module.dat"))
+			if lang == "en" && match("hotfix/spanish/ready", "v3-1.2.0-es-1") {
+				s.legacyDir = filepath.Join(base, "hotfix", "spanish")
+				s.legacy = exists(filepath.Join(s.legacyDir, "global.dat")) && exists(filepath.Join(s.legacyDir, "module.dat"))
+			}
 		}
 		break
 	}
@@ -80,6 +84,7 @@ func openPacks(root, engine string) (*packStore, error) {
 		if strings.EqualFold(file, "arcanum5.dat") {
 			s.uap = ""
 			s.hotfix = ""
+			s.legacyDir = ""
 			s.legacy = false
 		}
 		if s.edition == "" && strings.EqualFold(file, "arcanum3.dat") {
@@ -304,6 +309,104 @@ func (s *packStore) remove(locale string) error {
 		}
 	}
 	return os.RemoveAll(filepath.Join(s.dir, locale))
+}
+
+func (s *packStore) migrateSpanish(ctx context.Context, root string) error {
+	if _, override := os.LookupEnv("ARCANUM_UI_LANGUAGE"); override || s.legacyDir == "" || ctx.Err() != nil {
+		return nil
+	}
+	choice := s.choice()
+	automatic := choice == "auto" && s.legacy
+	if (!automatic && choice != "es") || gameRunning(root) {
+		return nil
+	}
+	// Earlier launchers could already have installed the pack in automatic mode.
+	path := filepath.Join(s.dir, "es")
+	if automatic && !exists(path) && !exists(path+".previous") {
+		if err := s.download(ctx, "es"); err != nil {
+			return err
+		}
+	}
+
+	// Reopen from disk without cached checks, as on the next launch.
+	fresh, err := openPacks(root, s.engine)
+	if err != nil {
+		return err
+	}
+	if fresh.legacyDir == "" || (automatic && !fresh.legacy) || ctx.Err() != nil {
+		return nil
+	}
+	fresh.checked = make(map[string]packManifest)
+	m, err := fresh.local("es")
+	if err != nil {
+		return err
+	}
+	if err = fresh.compatible(m.packMeta); err != nil {
+		return err
+	}
+	if !m.replacesLegacySpanish(fresh.release("es")) {
+		return fmt.Errorf("unrecognised Spanish replacement pack")
+	}
+	if ctx.Err() != nil || gameRunning(root) || fresh.choice() != choice {
+		return nil
+	}
+	// Automatic mode derives Spanish from the very files we are about to retire.
+	if automatic {
+		if err := fresh.selectPack("es"); err != nil {
+			return err
+		}
+	}
+	if fresh.choice() != "es" || fresh.active() != "es" {
+		return fmt.Errorf("Spanish selection was not saved")
+	}
+	return removeLegacySpanish(root)
+}
+
+func (m packManifest) replacesLegacySpanish(release *packRelease) bool {
+	// A compatible installed version remains usable offline after a catalogue update.
+	if release == nil || m.Files["interface.tsv"] == "" {
+		return false
+	}
+	expected := release.packMeta
+	expected.Version = m.Version
+	if !reflect.DeepEqual(m.packMeta, expected) {
+		return false
+	}
+	// Interface-only packs cannot replace the two legacy game archives.
+	var global, module bool
+	for name := range m.Files {
+		global = global || strings.HasPrefix(name, "global/")
+		module = module || strings.HasPrefix(name, "module/")
+	}
+	return global && module
+}
+
+func removeLegacySpanish(root string) error {
+	dir, err := packDir(root, "modern-ui", "uap-en", "active", "hotfix", "spanish")
+	if err != nil {
+		return err
+	}
+	files := []string{"global.dat", "module.dat", "ready"}
+	for _, name := range files {
+		info, err := os.Lstat(filepath.Join(dir, name))
+		if os.IsNotExist(err) && name != "ready" {
+			continue
+		}
+		if err != nil || !info.Mode().IsRegular() {
+			return fmt.Errorf("unsafe legacy Spanish file: %s", name)
+		}
+	}
+	// Remove the marker last so a locked archive can be retried on the next launch.
+	for _, name := range files {
+		if err := os.Remove(filepath.Join(dir, name)); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 0 {
+		return err
+	}
+	return os.Remove(dir)
 }
 
 // A missing or damaged selection falls back to the existing game. An empty

@@ -10,6 +10,8 @@ Descarga el ZIP de [Releases](https://github.com/adraenor/arcanum-renaissance-sp
 
 ## Actualización y recuperación
 
-En **Idiomas**, **Actualizar lista** consulta el catálogo. Usa **Actualizar** para descargar la nueva versión. Si la descarga falla, puedes seguir usando la instalada. El modo **Automático** reconoce la traducción antigua en `modern-ui/uap-en/active/hotfix/spanish/` y la conserva si no consigue migrarla. **Desactivado** vuelve al inglés sin borrar archivos. Pulsa **Quitar** dos veces para retirar un paquete instalado.
+Si usas la traducción antigua en modo **Automático**, el lanzador instala el nuevo paquete y guarda **Español** como idioma. Solo elimina los archivos de la traducción antigua después de verificar el paquete y confirmar que está activo. Si la migración falla, conserva la traducción anterior.
+
+En **Idiomas**, **Actualizar lista** consulta el catálogo. Usa **Actualizar** para descargar la nueva versión. Si la descarga falla, puedes seguir usando la instalada. **Desactivado** vuelve al inglés sin borrar archivos. Pulsa **Quitar** dos veces para retirar un paquete instalado.
 
 El registro del lanzador está en `ArcanumModern/launcher.log`. [Volver a la guía](README.es.md).

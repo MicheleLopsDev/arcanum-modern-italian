@@ -197,6 +197,11 @@ func (a *application) packCommand(command string) {
 					default:
 						status = tr("Indisponible", "Unavailable")
 					}
+					if e == nil && o.id == "es" && s.legacyDir != "" {
+						if err := s.migrateSpanish(context.Background(), a.root); err != nil {
+							a.record(fmt.Errorf("Spanish cleanup: %w", err))
+						}
+					}
 				}
 				if e != nil {
 					a.record(fmt.Errorf("language pack: %w", e))
@@ -241,14 +246,11 @@ func (s *packStore) activeLabel() string {
 }
 
 func (a *application) migrateSpanish(ctx context.Context) {
-	if _, override := os.LookupEnv("ARCANUM_UI_LANGUAGE"); override {
-		return
-	}
 	s, e := openPacks(a.root, a.snapshot().Installed)
-	if e != nil || !s.legacy || s.choice() != "auto" || s.active() != "legacy" || gameRunning(a.root) {
+	if e != nil {
 		return
 	}
-	if e = s.download(ctx, "es"); e != nil {
+	if e = s.migrateSpanish(ctx, a.root); e != nil {
 		a.record(fmt.Errorf("Spanish migration: %w", e))
 	}
 }
