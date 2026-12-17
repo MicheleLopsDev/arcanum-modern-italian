@@ -12,6 +12,7 @@
 #include "game/obj_private.h"
 #include "game/object.h"
 #include "game/player.h"
+#include "game/proto.h"
 #include "game/sfx.h"
 #include "game/spell.h"
 #include "ui/intgame.h"
@@ -22,7 +23,6 @@
 
 static bool intgame_save_hotkey(Hotkey* hotkey, TigFile* stream);
 static bool intgame_load_hotkey(Hotkey* hotkey, TigFile* stream);
-static int modern_hotkey_slot = -1;
 static int sub_57E460(void);
 static void intgame_hotkey_mouse_load(tig_art_id_t art_id, bool a2);
 static void sub_57ED60(Hotkey* hotkey, int a2);
@@ -630,7 +630,6 @@ void intgame_hotkey_refresh(int index)
 // 0x57E460
 int sub_57E460(void)
 {
-    if(modern_hotkey_slot>=0)return modern_hotkey_slot;
     TigMouseState mouse_state;
     TigRect rect;
     int index;
@@ -849,8 +848,7 @@ bool sub_57E8D0(TigMessageMouseEvent mouse_event)
 
     if (stru_683950.item_obj.obj != OBJ_HANDLE_NULL) {
         if (item_parent(stru_683950.item_obj.obj, &parent_obj)
-            && !player_is_local_pc_obj(parent_obj)
-            && !(modern_hotkey_slot>=0 && parent_obj==combat_input_actor())) {
+            && !player_is_local_pc_obj(parent_obj)) {
             hotkey_ui_dragging = false;
             sub_575770();
             intgame_refresh_cursor();
@@ -1322,7 +1320,7 @@ void intgame_hotkeys_recover(void)
     }
 }
 
-/* The hero uses native bank slots; companion bindings reference their inventory. */
+/* New bindings never move inventory objects into the native 2000..2009 slots. */
 bool modern_hotkey_assign(int index, int type, int data, int64_t item_obj)
 {
     int64_t actor = combat_input_actor(), owner;
@@ -1338,35 +1336,39 @@ bool modern_hotkey_assign(int index, int type, int data, int64_t item_obj)
             || owner!=actor)return false;
         int obj_type=obj_field_int32_get(item_obj,OBJ_F_TYPE);
         if(obj_type==OBJ_TYPE_GOLD || obj_type==OBJ_TYPE_AMMO)return false;
-        if(!player_is_local_pc_obj(actor) || index>=10)return companion_hotkey_assign(actor,index,type,data,item_obj);
-        if(stru_6835E0[index].type==HOTKEY_ITEM && stru_6835E0[index].item_obj.obj==item_obj) {
-            sub_575770();return true;
-        }
-        if(item_check_remove(item_obj)!=ITEM_CANNOT_OK)return false;
     } else return false;
 
     if(!player_is_local_pc_obj(actor) || index>=10)return companion_hotkey_assign(actor,index,type,data,item_obj);
 
-    /* Do not drop an existing bank item on the ground if its backpack is full. */
-    int64_t previous=stru_6835E0[index].type==HOTKEY_ITEM
-        ?stru_6835E0[index].item_obj.obj:OBJ_HANDLE_NULL;
-    if(previous && obj_handle_is_valid(previous) && item_parent(previous,&owner)
-        && item_find_free_inv_loc_for_insertion(previous,owner)<0) {
-        item_error_msg(owner,ITEM_CANNOT_NO_ROOM);return false;
-    }
-    /* Item-spell bindings reference inventory; replacing one must not move its item. */
-    if(stru_6835E0[index].type==HOTKEY_ITEM_SPELL)sub_4440E0(OBJ_HANDLE_NULL,&stru_6835E0[index].item_obj);
     sub_575770();
-    if(type==HOTKEY_ITEM)sub_573630(item_obj);
-    stru_683950.slot=-1;
-    stru_683950.type=type;
-    stru_683950.data=data;
-    sub_4440E0((type==HOTKEY_ITEM || type==HOTKEY_ITEM_SPELL)?item_obj:OBJ_HANDLE_NULL,&stru_683950.item_obj);
-    hotkey_ui_dragging_index=-1;
-    hotkey_ui_dragging=true;
-    modern_hotkey_slot=index;
-    bool result=sub_57E8D0(TIG_MESSAGE_MOUSE_RIGHT_BUTTON_UP);
-    modern_hotkey_slot=-1;
-    if(result && type!=HOTKEY_ITEM && type!=HOTKEY_ITEM_SPELL)sub_4440E0(OBJ_HANDLE_NULL,&stru_6835E0[index].item_obj);
-    return result;
+    bool reference = type == HOTKEY_ITEM || type == HOTKEY_ITEM_SPELL;
+    CompanionHotkeys* bank = companion_hotkey_bank(actor, reference);
+    if (reference && !bank) return false;
+    Hotkey* native = sub_57F240(index);
+    int64_t previous = native->item_obj.obj;
+    if (native->type == HOTKEY_ITEM && previous && obj_handle_is_valid(previous)
+        && item_parent(previous, &owner) && owner == actor
+        && item_inventory_location_get(previous) == 2000 + index) {
+        if (type == HOTKEY_ITEM && previous == item_obj) return true;
+        int location = item_find_free_inv_loc_for_insertion(previous, actor);
+        if (location < 0) {
+            item_error_msg(actor, ITEM_CANNOT_NO_ROOM);
+            return false;
+        }
+        item_location_set(previous, location);
+        inven_ui_update(actor);
+    }
+    sub_57E5A0(native);
+    if (reference) return companion_hotkey_assign(actor, index, type, data, item_obj);
+    if (bank) {
+        sub_57E5A0(&bank->slots[index]);
+        bank->stock[index] = (QuickStock){0};
+    }
+    native->type = type;
+    native->data = data;
+    native->count = -1;
+    native->info.art_num = type == HOTKEY_SPELL ? spell_icon(data) : sub_579F70(data);
+    tig_art_interface_id_create(native->info.art_num, 0, 0, 0, &native->art_id);
+    intgame_hotkey_refresh(index);
+    return true;
 }

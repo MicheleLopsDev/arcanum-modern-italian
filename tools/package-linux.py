@@ -16,7 +16,7 @@ spec = importlib.util.spec_from_file_location('windows_package', ROOT/'tools/pac
 resources = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(resources)
 SYSTEM_LIBRARIES = {'libc.so.6', 'libm.so.6', 'libdl.so.2', 'libpthread.so.0',
-                    'librt.so.1', 'libgcc_s.so.1'}
+                    'librt.so.1', 'libgcc_s.so.1', 'ld-linux-x86-64.so.2'}
 
 
 def validate_elf(data):
@@ -45,7 +45,6 @@ def package(exe, build_dir, output):
     glibc = re.findall(r'GLIBC_(\d+(?:\.\d+)+)', versions)
     if not glibc:
         raise ValueError('Expected a glibc-linked Linux executable')
-    minimum_glibc = max(glibc, key=lambda v: tuple(map(int, v.split('.'))))
     files = {'arcanum-modern': binary,
              'Play Arcanum Renaissance.sh': (ROOT/'tools/linux/Play Arcanum Renaissance.sh').read_bytes(),
              'ArcanumModern/INSTALL.txt': (ROOT/'tools/linux/INSTALL.txt').read_bytes(),
@@ -62,10 +61,19 @@ def package(exe, build_dir, output):
             validate_dependencies(subprocess.check_output(['readelf', '-d', str(library)], text=True), '$ORIGIN')
             versions = subprocess.check_output(['readelf', '--version-info', str(library)], text=True)
             glibc += re.findall(r'GLIBC_(\d+(?:\.\d+)+)', versions)
-    minimum_glibc = max(glibc, key=lambda v: tuple(map(int, v.split('.'))))
     files.update(movies)
     files.update(resources.uap_files('linux'))
     files.update(resources.launcher_files('linux', build_dir))
+    with tempfile.TemporaryDirectory(prefix='arcanum-helpers-') as temporary:
+        for name in ('renaissance-launcher', 'ArcanumModern/uap/uap-helper',
+                     'ArcanumModern/launcher/renaissance-launcher-ui'):
+            validate_elf(files[name])
+            helper = Path(temporary)/Path(name).name
+            helper.write_bytes(files[name])
+            validate_dependencies(subprocess.check_output(['readelf', '-d', str(helper)], text=True))
+            versions = subprocess.check_output(['readelf', '--version-info', str(helper)], text=True)
+            glibc += re.findall(r'GLIBC_(\d+(?:\.\d+)+)', versions)
+    minimum_glibc = max(glibc, key=lambda v: tuple(map(int, v.split('.'))))
     files.update(resources.house_files())
     files.update(resources.tutorial_files())
     files.update(resources.cinematic_files())

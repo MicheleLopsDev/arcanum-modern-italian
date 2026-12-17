@@ -25,7 +25,7 @@ static void companion_journal_entry(int index,char* out,size_t size)
     }
     char position[128];int west,south;
     if(modern_companions_coordinates(e->map,e->location,&west,&south))
-        snprintf(position,sizeof(position),"%d %s, %d S",west,tr("O","W"),south);
+        snprintf(position,sizeof(position),"%d %s, %d %s",west,tr("O","W"),south,tr("S","S"));
     else snprintf(position,sizeof(position),"%s",tr("inconnues","unknown"));
     snprintf(out,size,"%s\n%s\n%s : %s\n%s : %s\n%s\n\n",name,status,
         tr("Dernier lieu connu","Last known location"),place,

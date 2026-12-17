@@ -99,12 +99,12 @@ jobs:
           python3 tools/package-linux.py --exe build/linux-x64/arcanum-ce --build-dir build/linux-x64
           python3 tests/test_linux_package.py dist/ArcanumModern-linux-x64.zip
           python3 tests/test_dependency_source_packages.py dist/ArcanumModern-linux-x64.zip dist/ArcanumModern-dependency-sources-linux-x64.zip
-          RENAISSANCE_LAUNCHER_PACKAGE="$PWD/dist/ArcanumModern-linux-x64.zip" build/launcher/launcher-tests-linux
-          python3 tests/test_launcher_ui.py build/linux-x64/renaissance-launcher-ui
       - name: Check extracted runtime
         run: |
           mkdir "$RUNNER_TEMP/linux-package"
           unzip -q dist/ArcanumModern-linux-x64.zip -d "$RUNNER_TEMP/linux-package"
+          RENAISSANCE_LAUNCHER_BINARY="$RUNNER_TEMP/linux-package/renaissance-launcher" RENAISSANCE_LAUNCHER_PACKAGE="$PWD/dist/ArcanumModern-linux-x64.zip" build/launcher/launcher-tests-linux
+          python3 tests/test_launcher_ui.py "$RUNNER_TEMP/linux-package/ArcanumModern/launcher/renaissance-launcher-ui"
           cd "$RUNNER_TEMP/linux-package"
           test -x arcanum-modern
           test -x "Play Arcanum Renaissance.sh"
@@ -138,7 +138,7 @@ jobs:
           CMAKE_POLICY_VERSION_MINIMUM: '3.5'
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build nsis
+          sudo apt-get install -y ninja-build nsis gcc-mingw-w64-x86-64
           export LLVM_MINGW="$RUNNER_TEMP/llvm-mingw"
           python3 - <<'PY'
           import os, runpy, subprocess
@@ -152,10 +152,12 @@ jobs:
           root = Path(os.environ['LLVM_MINGW'])
           root.mkdir()
           subprocess.run(['tar', '-xJf', archive, '--strip-components=1', '-C', root], check=True)
-          # The Linux runner needs Rust's Windows standard library for LLVM-MinGW.
+          # Share the compiler between the map encoder and Cargo's host and Windows builds.
           rust = root.parent / 'rust-windows'
           rust.mkdir()
           for component, digest in (
+              ('cargo-1.85.1-x86_64-unknown-linux-gnu', '7373132c13e394755d15f01bda4374af59b4daef01b12a83cb3df3f3be38e289'),
+              ('rust-std-1.85.1-x86_64-unknown-linux-gnu', '0aaeffba85359503f874315cd08e0ae8490275d14b41470d36d4fa57fd085916'),
               ('rustc-1.85.1-x86_64-unknown-linux-gnu', '92a5c532b9e87912190128704e0d65825912e3b08a6ee9203c4068d6d1df62c4'),
               ('rust-std-1.85.1-x86_64-pc-windows-gnu', 'ed4b5a41a7c992bb7c8e997f7669c1d0997f25d9ca41eb113d6d9dfb11ddecae'),
           ):
@@ -330,7 +332,7 @@ jobs:
           $env:RENAISSANCE_LAUNCHER_BINARY = "$env:RUNNER_TEMP/movie-runtime/renaissance-launcher.exe"
           $env:RENAISSANCE_ENGINE_BINARY = "$env:RUNNER_TEMP/movie-runtime/arcanum-modern.exe"
           $env:RENAISSANCE_LAUNCHER_PACKAGE = (Resolve-Path ./dist/ArcanumModern-windows-x64.zip).Path
-          ./checks/launcher/launcher-tests.exe '-test.v=true'
+          ./checks/launcher/launcher-tests.exe
           if ($LASTEXITCODE -ne 0) { throw "Launcher regression tests failed: $LASTEXITCODE" }
 
   macos:
@@ -377,8 +379,8 @@ jobs:
         run: python3 tests/test_dependency_source_packages.py "$MAC_ZIP" "$MAC_SOURCES"
       - name: Check macOS launcher and packaged update payload
         run: |
-          RENAISSANCE_LAUNCHER_PACKAGE="$PWD/$MAC_ZIP" "build/launcher/${{ matrix.launcher_tests }}"
           ditto -x -k "$MAC_ZIP" "$RUNNER_TEMP/movie-runtime"
+          RENAISSANCE_LAUNCHER_BINARY="$RUNNER_TEMP/movie-runtime/renaissance-launcher" RENAISSANCE_LAUNCHER_PACKAGE="$PWD/$MAC_ZIP" "build/launcher/${{ matrix.launcher_tests }}"
           python3 tests/test_launcher_ui.py "$RUNNER_TEMP/movie-runtime/ArcanumModern/launcher/renaissance-launcher-ui"
       - name: Check packaged macOS application and native helpers
         run: |

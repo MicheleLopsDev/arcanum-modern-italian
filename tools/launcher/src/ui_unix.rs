@@ -1,0 +1,348 @@
+use super::*;
+use crate::{platform::software, process_log::ProcessLog};
+use anyhow::ensure;
+use std::{
+    env, fs,
+    io::{self, BufRead, BufReader, Read, Write},
+    os::unix::{fs::OpenOptionsExt, process::ExitStatusExt},
+    path::Path,
+    process::{Child, Command, ExitStatus, Stdio},
+    time::Duration,
+};
+
+const RENDERER: &str = "ArcanumModern/launcher/renaissance-launcher-ui";
+
+pub fn show_launcher(app: &Arc<App>, prefs: Preferences) -> Result<()> {
+    let driver = env::var("SDL_RENDER_DRIVER").unwrap_or_default();
+    let forced = env::var("RENAISSANCE_LAUNCHER_SOFTWARE").as_deref() == Ok("1");
+    show(app, prefs, &driver, forced)
+}
+
+fn show(app: &Arc<App>, prefs: Preferences, driver: &str, forced: bool) -> Result<()> {
+    let mut log = ProcessLog::new(&app.root, "launcher-ui.log");
+    let start = Instant::now();
+    let video = env::var("SDL_VIDEO_DRIVER").unwrap_or_default();
+    log.event(
+        "start",
+        &format!("ui=true video={video:?} renderer={driver:?}"),
+    );
+    let mut result = attempt(app, prefs.clone(), driver, forced, &log);
+    if cfg!(target_os = "linux") && !forced && driver.is_empty() {
+        if let Ok(Some(status)) = &result {
+            if matches!(status.signal(), Some(libc::SIGSEGV | libc::SIGABRT)) {
+                log.event(
+                    "fallback",
+                    &format!(
+                        "elapsed_ms={} error={status} renderer=software video=x11",
+                        start.elapsed().as_millis()
+                    ),
+                );
+                result = attempt(app, prefs, driver, true, &log);
+            }
+        }
+    }
+    let outcome = result.and_then(|status| {
+        if let Some(status) = status {
+            ensure!(status.success(), "{status}");
+        }
+        Ok(())
+    });
+    let error = outcome
+        .as_ref()
+        .err()
+        .map_or_else(|| "<nil>".into(), ToString::to_string);
+    log.event(
+        "exit",
+        &format!("elapsed_ms={} error={error}", start.elapsed().as_millis()),
+    );
+    outcome
+}
+
+impl Controls {
+    // Wire format consumed by tools/launcher-ui/main.c. The last field may
+    // span several lines and is intentionally not terminated with a newline.
+    fn renderer_state(&self) -> String {
+        let v = &self.view;
+        let lang = &self.prefs.language;
+        let mut status = status_text(v, lang);
+        if self.auto_start() {
+            status.push_str(&format!(" ({} s)", self.seconds_left()));
+        }
+        let (tab, heading, notes) = if v.pack.open {
+            (2, v.pack.action.clone(), v.pack.text.clone())
+        } else if self.feedback {
+            (1, self.tr("Feedbacks", "Feedbacks"), self.feedback_label())
+        } else {
+            (0, v.heading(lang), v.notes(lang))
+        };
+        let language = match lang.as_str() {
+            "fr" => 1,
+            "es" => 2,
+            _ => 0,
+        };
+        format!(
+            "{} {} {} {} {} {tab} {} {} {language}\n{status}\n{}{}\n{heading}\n{}\n{}\n{}",
+            v.percent,
+            self.prefs.auto_play,
+            !v.busy() && !v.phase.fatal(),
+            !v.busy(),
+            v.phase.offer().map_or(0, |offer| offer.code()),
+            u8::from(!COMMUNITY_URL.is_empty() && !self.app.preview),
+            u8::from(self.sending.is_some()),
+            self.tr("Version installée : ", "Installed version: "),
+            v.installed,
+            v.play_label(lang),
+            v.secondary_label(lang),
+            notes.replace('\r', "")
+        )
+    }
+
+    fn renderer_action(&mut self, action: &str) {
+        if let Some(hex) = action.strip_prefix("feedback:") {
+            if let Some(body) = hex::decode(hex)
+                .ok()
+                .and_then(|b| String::from_utf8(b).ok())
+            {
+                self.send(body);
+            }
+        }
+        if matches!(action, "github" | "releases") {
+            let url = if action == "github" {
+                REPOSITORY_URL
+            } else {
+                RELEASES_URL
+            };
+            let opener = if cfg!(target_os = "macos") {
+                "open"
+            } else {
+                "xdg-open"
+            };
+            thread::spawn(move || {
+                let _ = Command::new(opener).arg(url).status();
+            });
+        }
+        self.action(action);
+    }
+}
+
+fn write_state(dir: &Path, text: &str, language: &str) -> io::Result<()> {
+    let write = |name: &str, data: &str| {
+        fs::OpenOptions::new()
+            .create(true)
+            .truncate(true)
+            .write(true)
+            .mode(0o600)
+            .open(dir.join(name))?
+            .write_all(data.as_bytes())
+    };
+    write("state.txt.privacy", &community_notice(language))?;
+    write("state.txt.new", text)?;
+    fs::rename(dir.join("state.txt.new"), dir.join("state.txt"))
+}
+
+fn stop(child: &mut Child) {
+    unsafe {
+        libc::kill(child.id() as i32, libc::SIGINT);
+    }
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(2) {
+        if let Ok(Some(_)) = child.try_wait() {
+            return;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+// Some(status) means the renderer exited by itself. A failure returned by
+// app.launch() must never trigger the renderer's own software fallback.
+fn attempt(
+    app: &Arc<App>,
+    prefs: Preferences,
+    driver: &str,
+    force: bool,
+    log: &ProcessLog,
+) -> Result<Option<ExitStatus>> {
+    let work = tempfile::Builder::new()
+        .prefix("renaissance-ui-")
+        .tempdir()?;
+    let dir = work.path();
+    let mut ui = Controls::new(app, prefs);
+    let mut last = ui.renderer_state();
+    write_state(dir, &last, &ui.prefs.language)?;
+    let mut command = Command::new(app.root.join(RENDERER));
+    command
+        .current_dir(&app.root)
+        .arg(dir.join("state.txt"))
+        .arg(app.root.join("ArcanumModern/launcher/background.png"))
+        .arg(app.root.join("modern-ui/Book.ttf"))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if force {
+        software(&mut command);
+    } else if !driver.is_empty() {
+        command.env("SDL_RENDER_DRIVER", driver);
+    } else {
+        command.env_remove("SDL_RENDER_DRIVER");
+    }
+    let mut child = command.spawn()?;
+    let output = child.stdout.take().unwrap();
+    let mut err = child.stderr.take().unwrap();
+    let (tx, rx) = mpsc::sync_channel(16);
+    thread::spawn(move || {
+        for event in BufReader::new(output).lines().map_while(Result::ok) {
+            if tx.send(event).is_err() {
+                break;
+            }
+        }
+    });
+    let mut log = log.clone();
+    let diagnostics = thread::spawn(move || {
+        let mut buf = [0; 8192];
+        while let Ok(n) = err.read(&mut buf) {
+            if n == 0 {
+                break;
+            }
+            let _ = io::stderr().write_all(&buf[..n]);
+            let _ = log.write_all(&buf[..n]);
+        }
+    });
+    let next = loop {
+        match rx.recv_timeout(Duration::from_millis(TICK_MS.into())) {
+            Ok(action) => ui.renderer_action(&action),
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                let status = child.wait()?;
+                let _ = diagnostics.join();
+                return Ok(Some(status));
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+        }
+        let next = ui.tick();
+        let state = ui.renderer_state();
+        if last != state {
+            if let Err(e) = write_state(dir, &state, &ui.prefs.language) {
+                break Err(e);
+            }
+            last = state;
+        }
+        if next != Next::Wait {
+            break Ok(next);
+        }
+    };
+    stop(&mut child);
+    let _ = diagnostics.join();
+    if next? == Next::Launch {
+        app.launch()?;
+    }
+    Ok(None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_renderer_protocol() -> Result<()> {
+        let _labels = crate::TEST_LABELS.lock().unwrap();
+        let tmp = tempfile::tempdir()?;
+        let app = App::new(tmp.path().to_owned(), vec![], true);
+        // The SDL reader expects nine fields, then one line per control.
+        // These values come from the original launcher preview.
+        for (locale, language, status, title, feedback) in [
+            (
+                0,
+                "en",
+                "Downloading v2.2.1 · 64%",
+                "RELEASE NOTES",
+                "Feedbacks",
+            ),
+            (
+                1,
+                "fr",
+                "Téléchargement de v2.2.1 · 64 %",
+                "NOTES DE VERSION",
+                "Feedbacks",
+            ),
+            (
+                2,
+                "es",
+                "Descargando v2.2.1 · 64%",
+                "NOTAS DE LA VERSIÓN",
+                "Opiniones",
+            ),
+        ] {
+            let mut ui = Controls::new(
+                &app,
+                Preferences {
+                    language: language.into(),
+                    auto_play: false,
+                },
+            );
+            for (action, tab, heading) in [
+                ("news", 0, format!("{title} · v2.2.1")),
+                ("feedback", 1, feedback.to_owned()),
+            ] {
+                ui.renderer_action(action);
+                assert!(ui.tick() == Next::Wait);
+                let state = ui.renderer_state();
+                let lines: Vec<_> = state.splitn(7, '\n').collect();
+                assert_eq!(lines[0], format!("64 false true true 0 {tab} 0 0 {locale}"));
+                assert_eq!(lines[1], status);
+                assert!(lines[2].ends_with(crate::BUILD_VERSION));
+                assert_eq!(lines[3], heading);
+                assert_eq!(lines[4], ui.view.play_label(language));
+                assert_eq!(lines[5], ui.view.secondary_label(language));
+                assert!(!lines[6].is_empty() && !state.contains('\r'));
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn launcher_renderer_crash_fallback() -> Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+        for mode in ["crash", "error", "explicit", "both"] {
+            let tmp = tempfile::tempdir()?;
+            let root = tmp.path();
+            let renderer = root.join(RENDERER);
+            fs::create_dir_all(renderer.parent().unwrap())?;
+            fs::write(
+                &renderer,
+                format!(
+                    r#"#!/bin/sh
+ulimit -c 0
+printf '%s\n' "$SDL_RENDER_DRIVER" >> attempts
+echo 'renderer diagnostic' >&2
+if [ "$SDL_RENDER_DRIVER" = software ] && [ "{mode}" != both ]; then exit 0; fi
+if [ "{mode}" = error ]; then exit 1; fi
+kill -SEGV $$
+"#
+                ),
+            )?;
+            fs::set_permissions(renderer, fs::Permissions::from_mode(0o755))?;
+            let a = App::new(root.to_owned(), vec![], true);
+            let driver = if mode == "explicit" { "vulkan" } else { "" };
+            let result = show(&a, crate::load_preferences(root), driver, false);
+            assert_eq!(result.is_ok(), mode == "crash", "{mode}: {result:?}");
+            let attempts = fs::read_to_string(root.join("attempts"))?;
+            let want = if matches!(mode, "crash" | "both") {
+                2
+            } else {
+                1
+            };
+            assert_eq!(attempts.lines().count(), want);
+            let log = fs::read_to_string(root.join("ArcanumModern/launcher-ui.log"))?;
+            for entry in [
+                "process_start",
+                "renderer diagnostic",
+                "process_exit",
+                "elapsed_ms=",
+            ] {
+                assert!(log.contains(entry), "missing {entry} in {log}");
+            }
+        }
+        Ok(())
+    }
+}

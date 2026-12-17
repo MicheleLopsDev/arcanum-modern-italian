@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check English/French UI selection and translated format arguments."""
 from pathlib import Path
-import json, os, re, subprocess, tempfile
+import json, os, re, shlex, subprocess, tempfile
 
 root=Path(__file__).resolve().parents[1]
 ui=root/'source/src/ui'
@@ -102,9 +102,19 @@ level="Level";
 assert(!strcmp(modern_ui_translate("Charger","Load game"),"Load game"));
 assert(ui_translation_count==0);
 reset_catalogue();
+file_read_fails=false;
+fixture="W\tЗ\n";
+assert(!strcmp(modern_ui_translate("O","W"),"З"));
+assert(!strcmp(modern_ui_translate("S","S"),"S"));
+reset_catalogue();
+fixture="S\tЮ\nFollow the plotted route\tСледовать маршруту\n";
+assert(!strcmp(modern_ui_translate("S","S"),"Ю"));
+assert(!strcmp(modern_ui_translate("route","Follow the plotted route"),"Следовать маршруту"));
+reset_catalogue();
 '''
 code+=f'puts("PASS: {len(pairs)} built-in UI strings, external catalogue, format validation and fallback");\n}}\n'
 with tempfile.TemporaryDirectory(prefix='arcanum-localization-') as directory:
     p=Path(directory);(p/'test.c').write_text(code)
-    subprocess.run([os.environ.get('CC','cc'),'-std=c17','-Wall','-Wextra','-Werror','-I'+str(ui),str(p/'test.c'),'-o',str(p/'test')],check=True)
+    compiler=shlex.split(os.environ.get('CC','cc'))
+    subprocess.run([*compiler,'-std=c17','-Wall','-Wextra','-Werror','-I'+str(ui),str(p/'test.c'),'-o',str(p/'test')],check=True)
     subprocess.run([str(p/'test')],check=True)

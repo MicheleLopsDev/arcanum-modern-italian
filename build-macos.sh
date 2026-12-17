@@ -8,7 +8,7 @@ case "$arcanum_arch" in
     arm64) arcanum_deployment=11.0 ;;
     x86_64)
         [[ $(uname -m) == x86_64 && $(sysctl -in sysctl.proc_translated 2>/dev/null || true) != 1 ]] || { echo 'Intel builds require native Intel macOS.' >&2; exit 1; }
-        arcanum_deployment=13.0  # Pinned Go toolchain floor, not a tested OS.
+        arcanum_deployment=13.0
         ;;
     *) echo "Unsupported macOS architecture: $arcanum_arch" >&2; exit 1 ;;
 esac

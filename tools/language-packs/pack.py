@@ -34,15 +34,18 @@ def check_catalogue(raw):
 
 def export_catalogue(ui, output):
     literal = r'"(?:[^"\\]|\\.)*"'
-    pair = re.compile(r'\b(?:tr|modern_ui_translate)\(\s*('+literal+r')\s*,\s*('+literal+r')\s*\)', re.S)
+    # The French argument may also be a call, e.g. tr(game_text(modern_map_text(512)), "...").
+    call = r'[A-Za-z_]\w*\((?:[^()"]|\([^()"]*\))*\)'
+    pair = re.compile(r'\b(?:tr|modern_ui_translate)\(\s*('+literal+'|'+call+r')\s*,\s*('+literal+r')\s*\)', re.S)
     keys = set()
     for path in ui.glob('modern*'):
         if path.suffix in ('.inc', '.c'):
             for _, en in pair.findall(path.read_text(encoding='utf-8')):
                 keys.add(json.loads(en))
     launcher = ui.parents[2] / 'tools/launcher'
-    labels = (launcher / 'spanish.go').read_text(encoding='utf-8')
-    for key in re.findall(r'('+literal+r')\s*:', labels.split('var spanishLabels =', 1)[1]):
+    labels = (launcher / 'src/text.rs').read_text(encoding='utf-8')
+    spanish = labels.split('fn spanish(', 1)[1].split('fn status_text(', 1)[0]
+    for key in re.findall(r'('+literal+r')\s*=>', spanish):
         name = json.loads(key)
         if not any(c in name for c in '\r\n\t'):
             keys.add(name)

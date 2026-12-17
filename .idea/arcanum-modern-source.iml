@@ -9,6 +9,7 @@
       <excludeFolder url="file://$MODULE_DIR$/../.aws" />
       <excludeFolder url="file://$MODULE_DIR$/../.codex" />
       <excludeFolder url="file://$MODULE_DIR$/../build" />
+      <excludeFolder url="file://$MODULE_DIR$/../target" />
       <excludeFolder url="file://$MODULE_DIR$/../dist" />
       <excludeFolder url="file://$MODULE_DIR$/../review" />
       <excludeFolder url="file://$MODULE_DIR$/../out" />

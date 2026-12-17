@@ -3741,9 +3741,11 @@ void intgame_hotkey_activate(Hotkey* hotkey)
         sub_444130(&(hotkey->item_obj));
         if (obj_field_handle_get(hotkey->item_obj.obj, OBJ_F_ITEM_PARENT) == pc_obj) {
             v2 = hotkey->item_obj.obj;
-            if (obj_field_int32_get(v2, OBJ_F_TYPE) != OBJ_TYPE_WRITTEN
+            /* Modern slots already chose the exact equipment or matching consumable. */
+            if (!(hotkey->flags & HOTKEY_RESOLVED)
+                && (obj_field_int32_get(v2, OBJ_F_TYPE) != OBJ_TYPE_WRITTEN
                 || (sub_462C30(pc_obj, v2)
-                    && (obj_field_int32_get(v2, OBJ_F_ITEM_FLAGS) & OIF_USE_IS_THROW) == 0)) {
+                    && (obj_field_int32_get(v2, OBJ_F_ITEM_FLAGS) & OIF_USE_IS_THROW) == 0))) {
                 v1 = item_find_first_matching_prototype(pc_obj, v2);
                 if (v1 != OBJ_HANDLE_NULL) {
                     v2 = v1;

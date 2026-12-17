@@ -11,6 +11,7 @@
 #include "game/proto.h"
 #include "ui/gameuilib.h"
 #include "ui/iso.h"
+#include "ui/item_ui.h"
 #include "../source/src/ui/modern_ui.c"
 void sub_549A70(void);
 void sub_5412D0(void);
@@ -75,8 +76,12 @@ int main(int argc,char** argv)
         SDL_Surface* surface=SDL_RenderReadPixels(renderer,NULL);assert(surface&&SDL_SavePNG(surface,path));SDL_DestroySurface(surface);
     }
     selector=0;int64_t weapon=item_wield_get(pc,ITEM_INV_LOC_WEAPON);
-    modern_hotkey_activate(8);assert(modern_spell_selected()==42);spell_ui_cancel();
-    modern_hotkey_activate(19);assert(modern_spell_selected()==42);spell_ui_cancel();
+    for (int index=8;index<=19;index+=11) {
+        modern_hotkey_activate(index);
+        assert(intgame_mode_get()==INTGAME_MODE_ITEM);
+        item_ui_deactivate();
+        assert(modern_hotkey_get(index)->item_obj.obj==scroll);
+    }
     assert(item_wield_get(pc,ITEM_INV_LOC_WEAPON)==weapon);
     assert(gamelib_save("SlotScrollHotkeys","Scroll shortcuts"));
     assert(gamelib_load("SlotScrollHotkeys"));sub_5412D0();intgame_mode_set(INTGAME_MODE_MAIN);
@@ -87,7 +92,11 @@ int main(int argc,char** argv)
     object_destroy(scroll);
     assert(gamelib_save("SlotScrollUsed","Used scroll shortcuts"));
     assert(gamelib_load("SlotScrollUsed"));sub_5412D0();intgame_mode_set(INTGAME_MODE_MAIN);
-    assert(modern_hotkey_get(8)->type==HOTKEY_NONE&&modern_hotkey_get(19)->type==HOTKEY_NONE);
+    for (int index=8;index<=19;index+=11) {
+        Hotkey* shortcut=modern_hotkey_get(index);
+        assert(shortcut && shortcut->type==HOTKEY_ITEM_SPELL && shortcut->data==42);
+        assert(!shortcut->item_obj.obj && shortcut->count==0);
+    }
     puts("PASS: scroll-list number and held drag assignment, both banks, item-based activation, save/load, replacement and removed scroll");
     return 0;
 }

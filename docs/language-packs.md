@@ -58,11 +58,11 @@ python3 build.py
 python3 -m zipfile -t dist/arcanum-de-1.0.0.zip
 ```
 
-The build produces the ZIP and `dist/SHA256SUMS.txt`. Do not add a wrapper directory. To check a candidate with the launcher's own validation code, use Go 1.24 or newer.
+The build produces the ZIP and `dist/SHA256SUMS.txt`. Do not add a wrapper directory. To check a candidate with the launcher's own validation code, use Rust 1.85 or newer.
 
 ```sh
 export RENAISSANCE_PACK_CANDIDATE="$PWD/dist/arcanum-de-1.0.0.zip"
-(cd ../arcanum-modern/tools/launcher && go test -run TestPackCandidate -count=1 -v)
+(cd ../arcanum-modern/tools/launcher && cargo test --locked pack_candidate -- --nocapture)
 ```
 
 Use a disposable game copy. Place the ZIP directly in `modern-ui/language-packs/`. In **Languages**, use the arrows to find the ZIP, choose **Import**, then select the installed language. For a locale already listed in the catalogue the launcher verifies the published digest. Use the candidate test above for an unpublished update and an isolated checkout with the proposed catalogue entry for playtesting.
@@ -109,7 +109,7 @@ In `tools/launcher/language-packs.json`, increment `revision` by one and add a s
 Keep one entry per locale. From the Renaissance checkout run
 
 ```sh
-(cd tools/launcher && go test ./...)
+(cd tools/launcher && cargo test --locked)
 git add tools/launcher/language-packs.json
 git diff --cached
 git commit -m "List German 1.0.0 in the launcher"
@@ -119,4 +119,8 @@ gh pr create --repo adraenor/arcanum-modern --base main --draft \
   --body "Release URL, SHA-256, credits, compatibility, tests and known gaps"
 ```
 
-Replace the example PR body with your results and mark the PR ready when the checks pass. After the catalogue change reaches `main`, players can choose **Refresh** in **Languages**. For updates, publish a new immutable tag and asset, then update the existing catalogue entry and increment the catalogue revision. Keep previous releases available for offline users.
+Replace the example PR body with your results and mark the PR ready when the checks pass. After the catalogue change reaches `main`, players can choose **Refresh** in **Languages**.
+
+For updates, publish a new immutable tag and asset, then update the existing catalogue entry and increment the catalogue revision. Keep previous releases available for offline users. The launcher checks for updates to the selected pack before starting the game.
+
+When a game release introduces new interface text, export the English keys from the candidate revision and test the translations against that build. Publish the compatible pack and merge its catalogue entry before packaging the game so the launcher also has the new version and checksum in its bundled catalogue.

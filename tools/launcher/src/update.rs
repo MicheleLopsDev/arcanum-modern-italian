@@ -1,0 +1,671 @@
+use crate::*;
+use anyhow::{bail, Context};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use std::io::Read;
+use std::sync::{mpsc, LazyLock};
+use url::Url;
+
+pub const REPOSITORY: &str = "adraenor/arcanum-modern";
+pub const REPOSITORY_URL: &str = "https://github.com/adraenor/arcanum-modern";
+pub const RELEASES_URL: &str = "https://github.com/adraenor/arcanum-modern/releases";
+pub static COMMUNITY_URL: &str = "https://3r6pol811l.execute-api.eu-west-3.amazonaws.com";
+const CHECK: Duration = Duration::from_secs(6);
+const DOWNLOAD: Duration = Duration::from_secs(15 * 60);
+const SUMS: &str = "SHA256SUMS.txt";
+
+fn archive_name(target: &str) -> &'static str {
+    match target {
+        "windows-x86_64" => "ArcanumModern-windows-x64.zip",
+        "macos-arm64" => "ArcanumModern-macos-arm64.zip",
+        "macos-x86_64" => "ArcanumModern-macos-x86_64-experimental.zip",
+        "linux-x86_64" => "ArcanumModern-linux-x64.zip",
+        _ => unreachable!(),
+    }
+}
+
+pub fn version(tag: &str) -> Option<[u64; 3]> {
+    if tag.len() > 64 {
+        return None;
+    }
+    let mut parts = tag.strip_prefix('v').unwrap_or(tag).split('.');
+    let mut numbers = [0; 3];
+    for n in &mut numbers {
+        let p = parts.next()?;
+        if (p.len() > 1 && p.starts_with('0')) || !p.bytes().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        *n = p.parse().ok()?;
+    }
+    parts.next().is_none().then_some(numbers)
+}
+pub fn newer(current: &str, tag: &str) -> bool {
+    version(current)
+        .zip(version(tag))
+        .is_some_and(|(a, b)| b > a)
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Asset {
+    name: String,
+    browser_download_url: String,
+    size: u64,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Release {
+    pub tag_name: String,
+    #[serde(deserialize_with = "nullable_text")]
+    pub body: String,
+    #[serde(deserialize_with = "nullable_text")]
+    published_at: String,
+    draft: bool,
+    prerelease: bool,
+    assets: Option<Vec<Asset>>,
+}
+
+// GitHub can return null for an empty body or an unpublished date.
+fn nullable_text<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<String, D::Error> {
+    Ok(Option::<String>::deserialize(d)?.unwrap_or_default())
+}
+
+impl Release {
+    pub fn preview(tag: &str, body: String) -> Self {
+        Self {
+            tag_name: tag.into(),
+            body,
+            ..Default::default()
+        }
+    }
+    fn stable(&self) -> bool {
+        !self.draft
+            && !self.prerelease
+            && !self.published_at.is_empty()
+            && version(&self.tag_name).is_some()
+    }
+    fn asset(&self, name: &str) -> Result<&Asset> {
+        let mut assets = self.assets.iter().flatten().filter(|a| a.name == name);
+        let a = assets.next().context("missing release asset")?;
+        ensure!(
+            assets.next().is_none()
+                && (1..=2 << 30).contains(&a.size)
+                && a.browser_download_url
+                    == format!("{RELEASES_URL}/download/{}/{name}", self.tag_name),
+            "invalid release asset: {name}"
+        );
+        Ok(a)
+    }
+}
+
+fn recent(items: impl IntoIterator<Item = Release>) -> Vec<Release> {
+    let mut by_version = BTreeMap::new();
+    for mut item in items.into_iter().filter(Release::stable) {
+        item.assets = None;
+        by_version
+            .entry(version(&item.tag_name).unwrap())
+            .or_insert(item);
+    }
+    by_version.into_values().rev().take(5).collect()
+}
+
+pub fn release_text(raw: &str) -> String {
+    static LINKS: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"\[([^\]]+)\]\(([^)]+)\)").unwrap());
+    LINKS
+        .replace_all(&raw.replace('\r', ""), "$1 ($2)")
+        .split('\n')
+        .map(|s| {
+            let line = s
+                .trim_start_matches('#')
+                .trim()
+                .replace("**", "")
+                .replace('`', "");
+            if let Some(item) = line.strip_prefix("- ") {
+                format!("• {item}")
+            } else {
+                line
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\r\n")
+}
+pub fn history_text(items: &[Release]) -> String {
+    items
+        .iter()
+        .map(|r| {
+            format!(
+                "{}\r\n{}\r\n{}",
+                r.tag_name,
+                "—".repeat(24),
+                release_text(&r.body)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\r\n\r\n")
+}
+
+pub fn installed_version(root: &Path) -> Option<String> {
+    read_manifest(root)
+        .ok()
+        .map(|m| m.version)
+        .filter(|s| version(s).is_some())
+}
+pub fn cached_release(root: &Path) -> Option<Release> {
+    serde_json::from_slice(&fs::read(root.join("ArcanumModern/launcher-release.json")).ok()?).ok()
+}
+pub fn load_history(root: &Path) -> Vec<Release> {
+    let data = fs::read(root.join("ArcanumModern/launcher-history.json")).unwrap_or_default();
+    recent(serde_json::from_slice::<Vec<Release>>(&data).unwrap_or_default())
+}
+
+fn redirect(base: &Url, location: &str) -> Result<Url> {
+    let u = base.join(location)?;
+    ensure!(
+        u.scheme() == "https"
+            && u.username().is_empty()
+            && u.password().is_none()
+            && u.port().is_none()
+            && matches!(
+                u.host_str(),
+                Some(
+                    "github.com"
+                        | "release-assets.githubusercontent.com"
+                        | "objects.githubusercontent.com"
+                )
+            ),
+        "unsafe redirect"
+    );
+    Ok(u)
+}
+
+fn get(url: &str, deadline: Instant) -> Result<ureq::Response> {
+    let mut url = Url::parse(url)?;
+    ensure!(url.scheme() == "https", "HTTPS required");
+    let client = ureq::AgentBuilder::new().redirects(0).build();
+    for _ in 0..=5 {
+        let left = deadline
+            .checked_duration_since(Instant::now())
+            .context("request timed out")?;
+        let response = client
+            .get(url.as_str())
+            .timeout(left)
+            .set(
+                "User-Agent",
+                &format!("Arcanum-Renaissance-Launcher/{BUILD_VERSION}"),
+            )
+            .set("Accept", "application/vnd.github+json")
+            .call()?;
+        match response.status() {
+            200 => return Ok(response),
+            301 | 302 | 303 | 307 | 308 => {
+                url = redirect(
+                    &url,
+                    response.header("Location").context("missing redirect")?,
+                )?
+            }
+            status => bail!("HTTP {status}"),
+        }
+    }
+    bail!("too many redirects")
+}
+
+// Keep Play responsive during a blocked DNS lookup or read. Only the caller
+// touches staging files. Dropping the receiver stops the producer on its next send.
+fn stream(
+    url: &str,
+    limit: u64,
+    timeout: Duration,
+    cancelled: impl Fn() -> bool,
+    mut consume: impl FnMut(&[u8]) -> Result<()>,
+) -> Result<()> {
+    ensure!(!cancelled(), "cancelled");
+    let deadline = Instant::now() + timeout;
+    let url = url.to_owned();
+    let (tx, rx) = mpsc::sync_channel(2);
+    thread::spawn(move || {
+        let produce = || -> Result<()> {
+            let mut reader = get(&url, deadline)?.into_reader().take(limit + 1);
+            let mut buf = [0; 65536];
+            loop {
+                let n = reader.read(&mut buf)?;
+                if n == 0 || tx.send(Ok(buf[..n].to_vec())).is_err() {
+                    break;
+                }
+            }
+            Ok(())
+        };
+        let _ = tx.send(produce().map(|_| Vec::new()));
+    });
+    let mut total = 0;
+    loop {
+        ensure!(!cancelled(), "cancelled");
+        let left = deadline
+            .checked_duration_since(Instant::now())
+            .context("request timed out")?;
+        let chunk = match rx.recv_timeout(left.min(Duration::from_millis(50))) {
+            Ok(result) => result?,
+            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(_) => bail!("request failed"),
+        };
+        if chunk.is_empty() {
+            return Ok(());
+        }
+        total += chunk.len() as u64;
+        ensure!(total <= limit, "response too large");
+        consume(&chunk)?;
+    }
+}
+
+pub fn read_remote(
+    url: &str,
+    limit: u64,
+    timeout: Duration,
+    cancelled: impl Fn() -> bool,
+) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    stream(url, limit, timeout, cancelled, |chunk| {
+        bytes.extend_from_slice(chunk);
+        Ok(())
+    })?;
+    Ok(bytes)
+}
+
+fn archive_checksum(data: &[u8], name: &str) -> Result<String> {
+    let mut digest = None;
+    for line in String::from_utf8_lossy(data).lines() {
+        let mut fields = line.split_whitespace();
+        if let (Some(hash), Some(file), None) = (fields.next(), fields.next(), fields.next()) {
+            if file.strip_prefix('*').unwrap_or(file) == name {
+                ensure!(
+                    digest.is_none() && hash.len() == 64 && hex::decode(hash).is_ok(),
+                    "invalid archive checksum"
+                );
+                digest = Some(hash.to_ascii_lowercase());
+            }
+        }
+    }
+    digest.context("archive checksum missing")
+}
+
+impl App {
+    fn request(
+        &self,
+        url: &str,
+        limit: u64,
+        timeout: Duration,
+        consume: impl FnMut(&[u8]) -> Result<()>,
+    ) -> Result<()> {
+        #[cfg(test)]
+        if !self.responses.is_empty() {
+            let bytes = self.responses.get(url).context("unexpected test request")?;
+            ensure!(bytes.len() as u64 <= limit, "response too large");
+            let mut consume = consume;
+            for chunk in bytes.chunks(65536) {
+                consume(chunk)?;
+            }
+            return Ok(());
+        }
+        stream(url, limit, timeout, || self.cancelled(), consume)
+    }
+
+    fn fetch(&self, url: &str, limit: u64, timeout: Duration) -> Result<Vec<u8>> {
+        let mut bytes = Vec::new();
+        self.request(url, limit, timeout, |chunk| {
+            bytes.extend_from_slice(chunk);
+            Ok(())
+        })?;
+        Ok(bytes)
+    }
+
+    pub fn download(&self, r: &Release, path: &Path) -> Result<()> {
+        let name = archive_name(TARGET);
+        let archive = r.asset(name)?;
+        let sums = self.fetch(&r.asset(SUMS)?.browser_download_url, 64 << 10, DOWNLOAD)?;
+        let expected = archive_checksum(&sums, name)?;
+        let mut output = private_file(path, true)?;
+        let mut hash = Sha256::new();
+        let mut done = 0;
+        let write = |chunk: &[u8]| -> Result<()> {
+            output.write_all(chunk)?;
+            hash.update(chunk);
+            done += chunk.len() as u64;
+            self.set(|v| v.percent = (done * 100 / archive.size) as i32);
+            Ok(())
+        };
+        self.request(&archive.browser_download_url, archive.size, DOWNLOAD, write)?;
+        output.sync_all()?;
+        ensure!(
+            done == archive.size && hex::encode(hash.finalize()) == expected,
+            "download checksum mismatch"
+        );
+        Ok(())
+    }
+
+    fn history(&self, api: &str) -> Result<Vec<Release>> {
+        let deadline = Instant::now() + CHECK;
+        let mut result = Vec::new();
+        for page in 1.. {
+            let left = deadline
+                .checked_duration_since(Instant::now())
+                .context("history timeout")?;
+            let batch: Vec<Release> = serde_json::from_slice(&self.fetch(
+                &format!("{api}?per_page=30&page={page}"),
+                4 << 20,
+                left,
+            )?)?;
+            let last = batch.len() < 30;
+            result = recent(result.into_iter().chain(batch));
+            if last || result.len() == 5 {
+                break;
+            }
+        }
+        Ok(result)
+    }
+
+    fn latest(&self) -> Result<Release> {
+        let api = format!("https://api.github.com/repos/{REPOSITORY}/releases");
+        let release: Release =
+            serde_json::from_slice(&self.fetch(&format!("{api}/latest"), 4 << 20, CHECK)?)?;
+        ensure!(release.stable(), "not a published stable release");
+        let history = self.history(&api).unwrap_or_else(|e| {
+            self.record(format!("release history: {e}"));
+            let old = load_history(&self.root);
+            if old.is_empty() {
+                cached_release(&self.root).into_iter().collect()
+            } else {
+                old
+            }
+        });
+        let items = recent(std::iter::once(release.clone()).chain(history));
+        self.set(|v| {
+            v.tag = release.tag_name.clone();
+            v.notes = history_text(&items).into();
+        });
+        let dir = self.root.join("ArcanumModern");
+        let _ = write_private(
+            &dir.join("launcher-history.json"),
+            serde_json::to_vec(&items)?,
+        );
+        let _ = write_private(
+            &dir.join("launcher-release.json"),
+            serde_json::to_vec(&release)?,
+        );
+        Ok(release)
+    }
+
+    pub fn update(&self) {
+        if let Err(e) = recover_install(&self.root) {
+            self.record(e);
+            self.set_phase(Phase::RecoveryFailed);
+            return;
+        }
+        if let Some(installed) = installed_version(&self.root) {
+            self.set(|v| v.installed = installed.clone());
+            if self.resume.as_ref() == Some(&installed) {
+                self.log(format!(
+                    "restart resumed version={installed} build={BUILD_VERSION}"
+                ));
+                self.set(|v| {
+                    v.phase = Phase::Updated;
+                    v.percent = 100;
+                });
+                return;
+            }
+        }
+        let release = match self.latest() {
+            Ok(r) => r,
+            Err(e) => {
+                self.record(e);
+                self.set_phase(if self.cancelled() {
+                    Phase::Skipped
+                } else {
+                    Phase::Offline
+                });
+                return;
+            }
+        };
+        if !newer(&self.snapshot().installed, &release.tag_name) {
+            self.set_phase(Phase::Current);
+            return;
+        }
+        if let Err(e) = self.install_release(&release) {
+            if self.cancelled() {
+                self.set_phase(Phase::Skipped);
+                return;
+            }
+            self.record(e);
+            if let Err(e) = recover_install(&self.root) {
+                self.record(e);
+                self.set_phase(Phase::RecoveryFailed);
+            } else {
+                self.set_phase(Phase::UpdateFailed);
+            }
+        }
+    }
+}
+
+fn feedback_payload(message: &str) -> Result<serde_json::Value> {
+    let message = message.trim();
+    ensure!(
+        (10..=2000).contains(&message.chars().count()),
+        "feedback must contain 10 to 2000 characters"
+    );
+    Ok(serde_json::json!({"message":message,"version":BUILD_VERSION}))
+}
+pub fn send_feedback(message: &str) -> Result<()> {
+    let payload = feedback_payload(message)?;
+    post_feedback(COMMUNITY_URL, payload, |request, body| {
+        request.send_json(body)
+    })
+}
+
+fn post_feedback(
+    base: &str,
+    payload: serde_json::Value,
+    send: impl FnOnce(
+        ureq::Request,
+        serde_json::Value,
+    ) -> std::result::Result<ureq::Response, ureq::Error>,
+) -> Result<()> {
+    let url = Url::parse(base)?;
+    ensure!(
+        url.scheme() == "https"
+            && url.has_host()
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.query().is_none()
+            && url.fragment().is_none(),
+        "community service unavailable"
+    );
+    let client = ureq::AgentBuilder::new()
+        .https_only(true)
+        .redirects(0)
+        .timeout(Duration::from_secs(5))
+        .build();
+    let request = client
+        .post(&format!("{}/feedback", base.trim_end_matches('/')))
+        .set("User-Agent", "ArcanumRenaissance");
+    let response =
+        send(request, payload).map_err(|_| anyhow::anyhow!("community service unreachable"))?;
+    ensure!(
+        (200..300).contains(&response.status()),
+        "community request rejected"
+    );
+    Ok(())
+}
+pub fn community_notice(language: &str) -> String {
+    if language == "es" {
+        return "Al pulsar Enviar, tu mensaje y la versión del lanzador se enviarán por correo al desarrollador de Arcanum Renaissance a través de Amazon Web Services. No se adjuntan registros, partidas ni identificadores del equipo. No incluyas datos personales.\r\n\r\nLa conexión requiere tu dirección IP. El servicio no la guarda en sus registros de aplicación. El mensaje se conserva únicamente en el buzón del desarrollador para atender tu consulta.".into();
+    }
+    localized(language,"En cliquant sur Envoyer, vous transmettez votre message et la version du launcher au développeur d’Arcanum Renaissance par e-mail, via Amazon Web Services. Aucun journal, sauvegarde ou identifiant de votre ordinateur n’est joint. N’incluez pas de données personnelles dans votre message.\r\n\r\nL’adresse IP est nécessaire au transport réseau ; le service de feedback ne l’enregistre pas dans ses journaux applicatifs. Le texte est conservé uniquement dans la boîte mail du développeur pour traiter votre retour.","Clicking Send emails your message and launcher version to the Arcanum Renaissance developer through Amazon Web Services. No logs, saves or computer identifiers are attached. Do not include personal information in your message.\r\n\r\nIP addresses are required for network transport; the feedback service does not record them in its application logs. The text is kept only in the developer’s mailbox to handle your feedback.")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn stable_versions_only() {
+        for bad in [
+            "",
+            "v1.2",
+            "v01.2.3",
+            "v1.2.3-beta",
+            "../../bad",
+            "1.2.-1",
+            "1.2.18446744073709551616",
+            "1.+2.0",
+        ] {
+            assert!(version(bad).is_none());
+        }
+        for tag in ["2.0.2", "v2.1.0", "3.0.0"] {
+            assert!(newer("v2.0.1", tag));
+        }
+        for tag in ["v2.0.1", "v1.9.9", "2.0.0"] {
+            assert!(!newer("2.0.1", tag));
+        }
+        let draft: Release =
+            serde_json::from_str(r#"{"tag_name":"v3.0.0","published_at":null,"body":null}"#)
+                .unwrap();
+        assert!(!draft.stable() && draft.body.is_empty());
+        let mut r = Release::preview("v2.1.0", "Notes".into());
+        assert!(!r.stable());
+        r.published_at = "today".into();
+        assert!(r.stable());
+        r.draft = true;
+        assert!(!r.stable());
+        r.draft = false;
+        r.prerelease = true;
+        assert!(!r.stable());
+    }
+
+    #[test]
+    fn platform_checksums_and_repository() -> Result<()> {
+        for (target, name) in [
+            ("linux-x86_64", "ArcanumModern-linux-x64.zip"),
+            ("windows-x86_64", "ArcanumModern-windows-x64.zip"),
+            (
+                "macos-x86_64",
+                "ArcanumModern-macos-x86_64-experimental.zip",
+            ),
+            ("macos-arm64", "ArcanumModern-macos-arm64.zip"),
+        ] {
+            assert_eq!(archive_name(target), name);
+            let line = format!("{} *{name}\n", "A".repeat(64));
+            assert_eq!(archive_checksum(line.as_bytes(), name)?, "a".repeat(64));
+            for bad in [
+                "".into(),
+                line.repeat(2),
+                line.replace(name, "other.zip"),
+                line.replace('A', "z"),
+            ] {
+                assert!(archive_checksum(bad.as_bytes(), name).is_err());
+            }
+        }
+        let name = archive_name(TARGET);
+        let mut r = Release::preview("v2.0.1", String::new());
+        let mut asset = Asset {
+            name: name.into(),
+            browser_download_url: format!("{RELEASES_URL}/download/v2.0.1/{name}"),
+            size: 1,
+        };
+        r.assets = Some(vec![asset.clone(), asset.clone()]);
+        assert!(r.asset(name).is_err());
+        asset.browser_download_url = asset.browser_download_url.replace("adraenor", "other");
+        r.assets = Some(vec![asset]);
+        assert!(r.asset(name).is_err());
+        let base = Url::parse(RELEASES_URL)?;
+        for bad in [
+            "http://github.com/download",
+            "https://example.com",
+            "https://user@github.com",
+            "https://github.com:555/path",
+            "//github.com.other",
+        ] {
+            assert!(redirect(&base, bad).is_err());
+        }
+        redirect(
+            &base,
+            "https://release-assets.githubusercontent.com/download",
+        )?;
+        assert!(read_remote(RELEASES_URL, 1, CHECK, || true).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn history_pagination_and_old_offline_cache() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path();
+        let data = root.join("ArcanumModern");
+        fs::create_dir(&data)?;
+        let cached = json!({"tag_name":"v2.0.7","body":"old","assets":null,"published_at":"today","prerelease":false,"draft":false});
+        fs::write(data.join("launcher-release.json"), cached.to_string())?;
+        let mut app = App::new(root.into(), vec![], false);
+        assert_eq!(app.snapshot().notes.as_ref(), "old");
+        let responses = &mut Arc::get_mut(&mut app).unwrap().responses;
+        let drafts =
+            vec![json!({"tag_name":"v9.0.0","published_at":"today","prerelease":true}); 30];
+        responses.insert(
+            "api?per_page=30&page=1".into(),
+            serde_json::to_vec(&drafts)?,
+        );
+        let batch:Vec<_>=(0..7).map(|i|json!({"tag_name":format!("v2.0.{i}"),"published_at":"today","body":"## Changes"})).collect();
+        responses.insert("api?per_page=30&page=2".into(), serde_json::to_vec(&batch)?);
+        let items = app.history("api")?;
+        assert_eq!(items.len(), 5);
+        assert_eq!(items[0].tag_name, "v2.0.6");
+        assert_eq!(items[4].tag_name, "v2.0.2");
+        assert_eq!(history_text(&items).matches("Changes").count(), 5);
+        fs::write(
+            data.join("launcher-history.json"),
+            serde_json::to_vec(&items)?,
+        )?;
+        let app = App::new(root.into(), vec![], false);
+        assert_eq!(app.snapshot().notes.as_ref(), history_text(&items));
+        let mut fresh = items[0].clone();
+        fresh.body = "revised".into();
+        assert_eq!(
+            recent(std::iter::once(fresh).chain(items))[0].body,
+            "revised"
+        );
+        assert_eq!(
+            release_text("# Changes\n\n- **Portraits** and [details](https://example.com)"),
+            "Changes\r\n\r\n• Portraits and details (https://example.com)"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn feedback_is_private_and_never_redirects() -> Result<()> {
+        for invalid in ["", "court", &"é".repeat(2001)] {
+            assert!(feedback_payload(invalid).is_err());
+        }
+        assert!(feedback_payload(&"é".repeat(2000)).is_ok());
+        let payload = feedback_payload("  Un retour de test.  ")?;
+        assert_eq!(
+            payload,
+            json!({"message":"Un retour de test.","version":BUILD_VERSION})
+        );
+        for url in [
+            "",
+            "http://example.com",
+            "https://user@example.com",
+            "https://example.com/?debug",
+        ] {
+            assert!(post_feedback(url, payload.clone(), |_, _| panic!("unsafe url")).is_err());
+        }
+        for code in [202, 302, 307, 429, 503] {
+            let result = post_feedback(COMMUNITY_URL, payload.clone(), |request, body| {
+                assert_eq!(request.method(), "POST");
+                assert_eq!(request.url(), format!("{COMMUNITY_URL}/feedback"));
+                assert_eq!(body, payload);
+                ureq::Response::new(code, "status", "private diagnostic")
+            });
+            assert_eq!(result.is_ok(), code == 202);
+            assert!(!format!("{result:?}").contains("private"));
+        }
+        Ok(())
+    }
+}

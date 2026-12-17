@@ -44,8 +44,15 @@ paths outside the distributed mod resources. Downloads use HTTPS and a restricte
 set of GitHub asset hosts.
 
 After a successful update, the launcher restarts automatically and resumes
-game preparation without checking for updates again. Turning off automatic
+game preparation without repeating the game update check. Turning off automatic
 game startup keeps the new launcher open until you choose **Play**.
+
+After checking or updating the game, the launcher checks the catalogue for a
+newer compatible version of your selected language pack. It verifies and
+installs the update before starting the game. If the download or verification
+fails, the installed files remain available. **Play without updating** skips
+the automatic check. Disabled packs and local translations outside the
+catalogue are left alone.
 
 Game archives, saves, preferences, generated maps, UAP installation state and
 custom portraits/backgrounds are outside the update paths. Existing files that
@@ -88,13 +95,13 @@ are collected by this feature.
 
 ## Building and verification
 
-`tools/build-launcher.py --target windows|linux|macos --output PATH` uses the same
-pinned Go toolchain as the UAP helper. Linux and macOS also include the small
+`tools/build-launcher.py --target windows|linux|macos --output PATH` uses Rust 1.85+
+and the shared Cargo lockfile. Linux and macOS also include the small
 `renaissance-launcher-ui` CMake target, linked with SDL, and the launcher artwork.
 Windows uses native Win32 controls. No browser, Python installation or separate
 SDL installation is required by players.
 
-Run Go tests in `tools/launcher`. They exercise verified downloads, corrupt
+Run `cargo test --locked -p renaissance-launcher` at the repository root. Tests cover verified downloads, corrupt
 archives, personal-file preservation, rollback, interrupted recovery and Unix
 permissions. Windows tests also exercise real file locks, self-replacement and
 game arguments. Set `RENAISSANCE_LAUNCHER_PACKAGE` to a ZIP to verify the complete
@@ -103,7 +110,7 @@ update and restart with the compiled launcher. On Windows this also tests
 the bootstrap. Set `RENAISSANCE_ENGINE_BINARY` for the Windows engine redirect
 test. These tests use disposable fixtures.
 
-`tests/test_launcher_ui.py PATH_TO_RENDERER` exercises the SDL interface in both
+`tests/test_launcher_ui.py PATH_TO_RENDERER` exercises the SDL interface in the supported
 languages without a desktop. Release jobs run the launcher tests on their native
 platforms, validate archive contents and permissions, and retain the installer
 tests for shortcuts and uninstall behavior. macOS packaging signs the launcher,
