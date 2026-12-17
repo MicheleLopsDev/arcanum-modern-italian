@@ -37,6 +37,17 @@ def main():
         ("minute_late_audio", 15, 0, 1, 30, 0, 1800, 0),
         ("intentional_gap", 0, 0, 1, 30, 0, 150, 0, 45, 12),
         ("stall_after_intentional_gap", 0, 2000, 1, 80, 0, 150, 1, 45, 12),
+        ("moderate_tail", 0, 65, 1, 30, 0, 150, 0),
+        ("paced_steady", 0, 0, 1, 31, 0, 150, 0, 0, 0, "paced"),
+        ("paced_tail", 0, 2000, 1, 31, 0, 150, 1, 0, 0, "paced"),
+        ("stuck_device", 0, 65, 1, 30, 0, 150, 0, 0, 0, "stuck"),
+        ("skip_during_drain", 0, 65, 1, 30, 0, 150, 0, 0, 0, "skip_drain"),
+        ("quit_during_drain", 0, 65, 1, 30, 0, 150, 0, 0, 0, "quit_drain"),
+        ("paused_device", 0, 65, 1, 30, 0, 150, 0, 0, 0, "paused"),
+        ("unbound_device", 0, 65, 1, 30, 0, 150, 0, 0, 0, "unbound"),
+        ("flush_error", 0, 65, 1, 30, 0, 150, 0, 0, 0, "flush_error"),
+        ("queue_error", 0, 65, 1, 30, 0, 150, 0, 0, 0, "queue_error"),
+        ("decode_error_no_drain", 0, 65, 1, 30, 0, 150, 0, 0, 0, "decode_error"),
     )
     per_frame_ms = 1000 / 30
     with tempfile.TemporaryDirectory(prefix="arcanum-movie-sync-") as directory:
@@ -58,15 +69,16 @@ def main():
             check=True, timeout=30,
         )
         failed = []
-        for name, first, stall, order, stall_at, skip_at, count, resyncs, *gap in cases:
+        for name, first, stall, order, stall_at, skip_at, count, resyncs, *options in cases:
             result = json.loads(subprocess.check_output(
-                [str(probe), *map(str, (first, stall, order, stall_at, skip_at, count, *gap))],
+                [str(probe), *map(str, (first, stall, order, stall_at, skip_at, count, *options))],
                 timeout=5,
             ))
             errors = []
-            if result["result"] != 0 or result["frames"] != (skip_at or count):
+            mode = options[2] if len(options) == 3 else "normal"
+            if result["result"] != (-1 if mode == "decode_error" else 0) or result["frames"] != (skip_at or count):
                 errors.append("player result or frame count")
-            if result["skip"] != bool(skip_at):
+            if result["skip"] != (bool(skip_at) or mode == "skip_drain"):
                 errors.append("skip behavior")
             if result["resyncs"] != resyncs:
                 errors.append("clock correction count")
@@ -75,8 +87,24 @@ def main():
             if stall and first < count:
                 if not result["samples_after"] or result["max_skew_one_sec_after_ms"] > per_frame_ms:
                     errors.append("A/V skew one second after resume")
-            if not skip_at and result["tail_loss_ms"] > 2.0:
+            if not skip_at and mode in ("normal", "paced") and result["tail_loss_ms"] > 2.0:
                 errors.append("remaining tail exceeds the synthetic clock's 2 ms step")
+            if name in ("moderate_tail", "paced_tail"):
+                if not 0 < result["drain_ms"] <= 50 or result["drain_reason"] != "none":
+                    errors.append("remaining audio was not consumed in a short EOF drain")
+            if mode == "stuck":
+                if result["drain_ms"] != 250 or result["drain_reason"] != "drain timed out":
+                    errors.append("stuck device did not stop at the 250 ms budget")
+            if mode in ("skip_drain", "quit_drain"):
+                if result["drain_ms"] != 10 or result["quit_posts"] != (mode == "quit_drain"):
+                    errors.append("skip or quit did not interrupt the drain immediately")
+            fast_fail = {"paused": "inactive device", "unbound": "inactive device",
+                         "flush_error": "flush failed", "queue_error": "queue query failed"}
+            if mode in fast_fail:
+                if result["drain_ms"] != 0 or result["drain_reason"] != fast_fail[mode]:
+                    errors.append("invalid device/stream did not return promptly with a reason")
+            if (skip_at or first == count or mode == "decode_error") and result["flushes"]:
+                errors.append("EOF drain started after skip, decoder failure or with no audio")
             if name == "intentional_gap" and abs(result["elapsed_ms"] - 5000) > 2.0:
                 errors.append("picture clock changed despite only an intentional gap")
             if first == count and (result["admitted"] or result["played"] or result["discarded"]):

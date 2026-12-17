@@ -63,6 +63,41 @@ static void movie_wait(Movie* movie, double seconds)
     }
 }
 
+// The last picture can finish while the stream still has input to consume.
+// Flush conversion and give that tail a short, event-responsive opportunity
+// to drain. SDL's input queue does not measure hardware playback latency.
+static void movie_finish_audio(Movie* movie)
+{
+    if (!movie->sound || movie->stopped)
+        return;
+    if (!SDL_GetAudioStreamDevice(movie->sound) || SDL_AudioStreamDevicePaused(movie->sound)) {
+        SDL_Log("Movie audio tail: inactive device");
+        return;
+    }
+    if (!SDL_FlushAudioStream(movie->sound)) {
+        SDL_Log("Movie audio tail: flush failed");
+        return;
+    }
+    const Uint64 drain_limit_ns = 250 * SDL_NS_PER_MS;
+    Uint64 started = SDL_GetTicksNS();
+    while (!movie->stopped) {
+        int queued = SDL_GetAudioStreamQueued(movie->sound);
+        if (queued < 0) {
+            SDL_Log("Movie audio tail: queue query failed");
+            return;
+        }
+        if (!queued)
+            return;
+        if (SDL_GetTicksNS() - started >= drain_limit_ns) {
+            SDL_Log("Movie audio tail: drain timed out");
+            return;
+        }
+        movie_events(movie);
+        if (!movie->stopped && SDL_GetTicksNS() - started < drain_limit_ns)
+            SDL_Delay(2);
+    }
+}
+
 static AVCodecContext* movie_decoder(AVStream* stream)
 {
     const AVCodec* codec = avcodec_find_decoder(stream->codecpar->codec_id);
@@ -258,7 +293,10 @@ static int movie_play(const char* path, TigMovieFlags flags, int sound_track)
     if (ok && !movie.stopped && read_result == AVERROR_EOF) {
         ok = movie_decode(&movie, movie.video, NULL, true);
         if (ok && movie.audio) ok = movie_decode(&movie, movie.audio, NULL, false);
-        if (movie.started) movie_wait(&movie, movie.end_time);
+        if (ok && movie.started) {
+            movie_wait(&movie, movie.end_time);
+            movie_finish_audio(&movie);
+        }
     }
     SDL_DestroyAudioStream(movie.sound); movie.sound = NULL;
     while (!movie_quit && movie.skip_key != SDL_SCANCODE_UNKNOWN && tig_kb_is_key_pressed(movie.skip_key)) {
