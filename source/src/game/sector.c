@@ -1,3 +1,4 @@
+#include "game/modern_diagnostic_log.h"
 #include "game/sector.h"
 #include "game/modern_house.h"
 #include "game/modern_uap.h"
@@ -109,11 +110,8 @@ static void sector_save_log(const char* format, ...)
     va_end(args);
     tig_debug_printf("%s\n", message);
     gamelib_save_log("sector_error", message);
-    FILE* log = fopen("ArcanumModern/sector-save-errors.log", "ab");
-    if (log != NULL) {
-        fprintf(log, "%s\n", message);
-        fclose(log);
-    }
+    modern_diagnostic_log_append("ArcanumModern/sector-save-errors.log",
+        "ArcanumModern/sector-save-errors.previous.log", message);
 }
 
 bool sector_save_retry(void)

@@ -23,6 +23,8 @@ jobs:
           sparse-checkout: |
             source/src
             tests
+      - name: Check bounded diagnostic logs
+        run: python3 tests/test_diagnostic_log_rotation.py
       - name: Check dialog shutdown
         run: python3 tests/test_dialog_shutdown.py
       - name: Check movie audio synchronization
