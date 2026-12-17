@@ -2,11 +2,15 @@
 """Exercise per-character shortcuts, stable identities and save compatibility."""
 from pathlib import Path
 import os
+import shlex
 import subprocess
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
 source = (root/'source/src/ui/modern_hotkeys.inc').read_text().replace('#include "ui/item_ui.h"', '')
+native = (root/'source/src/ui/hotkey_ui.c').read_text()
+start = native.index('bool modern_hotkey_assign(')
+assign = native[start:native.index('\n}', start)+2]
 harness = r'''
 #include <assert.h>
 #include <stdbool.h>
@@ -14,10 +18,12 @@ harness = r'''
 #include <stdio.h>
 #include <string.h>
 typedef struct {int id;} ObjectID;
+typedef unsigned int tig_art_id_t;
 typedef struct {int64_t obj;struct {ObjectID objid;} field_8;} Ref;
 typedef struct {int slot,type,data,count,flags,art_id;Ref item_obj;struct {int art_num;} info;} Hotkey;
 enum {HOTKEY_NONE,HOTKEY_ITEM,HOTKEY_SKILL,HOTKEY_SPELL,HOTKEY_ITEM_SPELL};
-enum {OBJ_F_TYPE,OBJ_F_ITEM_SPELL_MANA_STORE,OBJ_TYPE_SCROLL=10};
+enum {OBJ_F_TYPE,OBJ_F_ITEM_SPELL_MANA_STORE,OBJ_F_CRITTER_INVENTORY_NUM,OBJ_F_DESCRIPTION,OBJ_F_ITEM_DESCRIPTION_UNKNOWN,
+      OBJ_F_CRITTER_INVENTORY_LIST_IDX,OBJ_TYPE_SCROLL=10,OBJ_TYPE_FOOD,HOTKEY_RESOLVED=2};
 #define TIG_ART_ID_INVALID -1
 #define SPELL_COUNT 80
 #define MT_SPELL_COUNT 256
@@ -40,23 +46,41 @@ static bool item_parent(int64_t item,int64_t* owner){*owner=item_owner;return it
 static void sub_57E5A0(Hotkey* h){h->type=HOTKEY_NONE;h->item_obj.obj=0;h->art_id=-1;}
 static void sub_4440E0(int64_t item,Ref* ref){ref->obj=item;ref->field_8.objid=obj_get_id(item);}
 static int sub_554BE0(int64_t item){return (int)item;}
-static int item_count_items_matching_prototype(int64_t owner,int64_t item){assert(owner==item_owner && item>0);return 3;}
+static int inventory[8],length;
+static int64_t obj_arrayfield_handle_get(int64_t owner,int field,int i){
+ assert(owner==actor && field==OBJ_F_CRITTER_INVENTORY_LIST_IDX && i<length);return inventory[i];
+}
+static int sub_49B290(int64_t item){return item==43?11060:11059;}
 static bool spell_is_known(int64_t who,int spell){assert(who>0 && spell>=0 && spell<80);return known;}
 static bool combat_input_ready(int64_t who){return who>0;}
 static bool item_is_identified(int64_t item){return item>0;}
 static int item_magic_tech_complexity(int64_t item){return item>0?10:0;}
 static bool magictech_is_tech(int spell){return spell==90;}
 static bool sub_45A030(int spell){return spell==91;}
-static int mt_item_spell(int64_t item,int slot){return item>0&&slot==0?42:-1;}
-static int obj_field_int32_get(int64_t item,int field){assert(item>0);return field==OBJ_F_TYPE?item_type:10;}
+static int mt_item_spell(int64_t item,int slot){return item>0&&slot==0?(item==42?33:42):-1;}
+static int obj_field_int32_get(int64_t item,int field){
+ assert(item>0);if(field==OBJ_F_CRITTER_INVENTORY_NUM)return length;
+ return field==OBJ_F_TYPE?item_type:10;
+}
 static void item_ui_activate(int64_t who,int64_t item){assert(who==actor);activated=(int)item;activated_data=-1;}
 static void spell_ui_activate(int64_t item,int spell){assert(item==40);activated=40;activated_data=spell;}
 static int spell_icon(int spell){return 100+spell;}
 static int sub_579F70(int skill){return 200+skill;}
 static int tig_art_interface_id_create(int id,int a,int b,int c,int* out){(void)a;(void)b;(void)c;*out=id;return 0;}
-static void intgame_hotkey_activate(Hotkey* h){activated=(int)actor;activated_data=h->data;sub_57E5A0(h);}
+static void intgame_hotkey_activate(Hotkey* h){assert(h->flags&HOTKEY_RESOLVED);activated=(int)actor;activated_data=h->data;sub_57E5A0(h);}
 static TigFile* tig_file_fopen(const char* name,const char* mode){(void)name;return fopen("hotkeys.dat",mode);}
 ''' + source + r'''
+enum {OBJ_TYPE_GOLD=30,OBJ_TYPE_AMMO,ITEM_CANNOT_NO_ROOM};
+static int old_location=2006,free_location=-1,room_errors;
+static bool tig_net_is_active(void){return false;}
+static void sub_575770(void){}
+static int item_inventory_location_get(int64_t item){assert(item==40);return old_location;}
+static int item_find_free_inv_loc_for_insertion(int64_t item,int64_t owner){assert(item==40&&owner==1);return free_location;}
+static void item_error_msg(int64_t owner,int reason){assert(owner==1&&reason==ITEM_CANNOT_NO_ROOM);room_errors++;}
+static void item_location_set(int64_t item,int location){assert(item==40&&location>=0);old_location=location;}
+static void inven_ui_update(int64_t owner){assert(owner==1);}
+static void intgame_hotkey_refresh(int index){assert(index>=0&&index<10);}
+''' + assign + r'''
 int main(void){
  hero[0]=(Hotkey){.type=HOTKEY_SKILL,.data=0};
  assert(modern_hotkey_get(0)==&hero[0]);
@@ -99,11 +123,49 @@ int main(void){
  remove("hotkeys.dat");assert(companion_hotkeys_load() && companion_hotkey_count==0);
  FILE* file=fopen("hotkeys.dat","wb");fputs("broken",file);fclose(file);
  assert(!companion_hotkeys_load() && companion_hotkey_count==0);
+ /* Equipment is an exact reference even if native activation clears its argument. */
+ actor=item_owner=1;generation=0;
+ hero[6].type=HOTKEY_ITEM;sub_4440E0(40,&hero[6].item_obj);
+ assert(modern_hotkey_get(6)->item_obj.obj==40);
+ assert(!modern_hotkey_assign(6,HOTKEY_ITEM,0,41));
+ assert(room_errors==1 && old_location==2006 && modern_hotkey_get(6)->item_obj.obj==40);
+ free_location=4;assert(modern_hotkey_assign(6,HOTKEY_ITEM,0,41));
+ assert(old_location==4 && modern_hotkey_get(6)->item_obj.obj==41);
+ assert(modern_hotkey_assign(6,HOTKEY_SKILL,3,0) && modern_hotkey_get(6)==&hero[6]);
+ assert(modern_hotkey_assign(1,HOTKEY_ITEM,0,41));
+ assert(modern_hotkey_assign(0,HOTKEY_ITEM,0,40));
+ modern_hotkey_activate(0);modern_hotkey_activate(1);modern_hotkey_activate(0);
+ assert(modern_hotkey_get(0)->item_obj.obj==40 && modern_hotkey_get(1)->item_obj.obj==41);
+ item_owner=2;assert(modern_hotkey_get(1)->type==HOTKEY_NONE);
+ item_owner=1;item_type=OBJ_TYPE_SCROLL;
+ for(int i=0;i<4;i++)inventory[i]=40+i;
+ length=4;
+ assert(companion_hotkey_assign(1,2,HOTKEY_ITEM_SPELL,42,40));
+ assert(companion_hotkey_assign(1,12,HOTKEY_ITEM,0,40));
+ assert(modern_hotkey_get(2)->count==2 && modern_hotkey_get(12)->count==2);
+ inventory[0]=41;inventory[1]=43;length=3;
+ modern_hotkey_activate(2);assert(activated==41 && modern_hotkey_get(2)->count==1);
+ inventory[0]=42;length=2;
+ activated=0;modern_hotkey_activate(2);modern_hotkey_activate(12);assert(!activated);
+ assert(modern_hotkey_get(2)->count==0 && !modern_hotkey_get(2)->item_obj.obj);
+ assert(companion_hotkeys_save() && companion_hotkeys_load());
+ assert(modern_hotkey_get(2)->count==0 && modern_hotkey_get(2)->art_id==142);
+ assert(modern_hotkey_stock_description(2)==10 && modern_hotkey_stock_description(10)==-1);
+ inventory[2]=44;length=3;
+ assert(modern_hotkey_get(12)->item_obj.obj==44 && modern_hotkey_get(12)->count==1);
+ modern_hotkey_activate(2);assert(activated==44);
+ actor=item_owner=2;item_type=OBJ_TYPE_FOOD;
+ assert(companion_hotkey_assign(2,0,HOTKEY_ITEM,0,44));
+ assert(modern_hotkey_get(0)->count==1);
+ length=0;assert(modern_hotkey_get(0)->count==0);
+ inventory[0]=45;length=1;assert(modern_hotkey_get(0)->item_obj.obj==45);
+ assert(companion_hotkey_assign(2,0,HOTKEY_SKILL,3,0));
+ assert(modern_hotkey_get(0)->type==HOTKEY_SKILL && modern_hotkey_get(0)->count==-1);
  puts("PASS: separate hero/companion banks, actor activation, persistent bindings, changed handles, removed items/spells and old saves");
 }
 '''
 with tempfile.TemporaryDirectory(prefix='arcanum-party-hotkeys-') as directory:
     temp = Path(directory)
     (temp/'test.c').write_text(harness)
-    subprocess.run([os.environ.get('CC','cc'), '-std=c17', '-Wall', '-Wextra', '-Werror', str(temp/'test.c'), '-o', str(temp/'test')], check=True)
+    subprocess.run([*shlex.split(os.environ.get('CC','cc')), '-std=c17', '-Wall', '-Wextra', '-Werror', str(temp/'test.c'), '-o', str(temp/'test')], check=True)
     subprocess.run([str(temp/'test')], cwd=temp, check=True)

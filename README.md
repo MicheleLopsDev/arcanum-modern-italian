@@ -209,6 +209,10 @@ Existing custom bindings are preserved.
 
 - **Quick slots:** hover an item, spell or skill and press **1–0**, or drag it
   onto the bar. Assignments are saved separately for each controlled character.
+  Switching weapons keeps both shortcuts in place. A gold border marks equipped
+  gear. Potions and scrolls show the remaining count for that character. An
+  empty shortcut stays dimmed at zero and becomes available again when you
+  acquire a matching item. Assign another action to replace it.
 - **Inventory:** Shift-click transfers a whole stack. Middle-click runs the same
   arrangement as the sort button. Rebind **Sort inventory** to a keyboard key,
   middle click or Mouse 4/5 in **Options → Key bindings**; Backspace clears it.

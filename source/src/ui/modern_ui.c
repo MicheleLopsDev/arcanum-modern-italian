@@ -1380,6 +1380,63 @@ static void draw_hud_message(void)
 
 #include "modern_top_bar.inc"
 
+/* Keep the item visible behind the count, including on bright spell art. */
+static void draw_quickslot_count(int count, SDL_FRect r)
+{
+    char number[16];
+    snprintf(number, sizeof(number), "%d", count);
+    SDL_FRect ink = button_text_bounds(0, number);
+    float scale = fminf(1, fminf((r.w-6)/fmaxf(1,ink.w), r.h*0.4f/fmaxf(1,ink.h)));
+    float sx, sy;
+    SDL_GetRenderScale(renderer, &sx, &sy);
+    SDL_SetRenderScale(renderer, sx*scale, sy*scale);
+    float x = (r.x+r.w-3)/scale-ink.x-ink.w;
+    float y = (r.y+3)/scale-ink.y;
+    for (int dy=-1; dy<=1; dy++) {
+        for (int dx=-1; dx<=1; dx++) {
+            if (dx || dy) text_draw(0, number, x+dx/scale, y+dy/scale, (SDL_Color){12,7,3,230});
+        }
+    }
+    text_draw(0, number, x, y, count ? (SDL_Color){255,231,165,255} : MUTED);
+    SDL_SetRenderScale(renderer, sx, sy);
+}
+
+/* Shared by the HUD, assignment strip and controller wheel. */
+static void draw_quickslot_item(Hotkey* hk, SDL_FRect r)
+{
+    if (!hk || hk->type == HOTKEY_NONE) return;
+    bool item = hk->type == HOTKEY_ITEM || hk->type == HOTKEY_ITEM_SPELL;
+    bool empty = item && hk->count == 0;
+    tig_art_id_t icon = hk->art_id;
+    ArtTexture* gear = NULL;
+    if (hk->type == HOTKEY_ITEM && hk->item_obj.obj) {
+        int type = obj_field_int32_get(hk->item_obj.obj, OBJ_F_TYPE);
+        if (type == OBJ_TYPE_WEAPON || type == OBJ_TYPE_ARMOR) {
+            tig_art_id_t inventory = obj_field_int32_get(hk->item_obj.obj, OBJ_F_ITEM_INV_AID);
+            if (inventory != TIG_ART_ID_INVALID) gear = art_get(inventory);
+            if (gear && gear->texture) icon = inventory;
+        }
+    }
+    if (gear && gear->texture && gear->height > 2 * gear->width) {
+        /* Fit a long blade diagonally, away from the lower-left key label. */
+        float h = fminf(r.w,r.h) * 1.15f, w = h * gear->width / gear->height;
+        SDL_FRect dst = {r.x+(r.w-w)/2,r.y+(r.h-h)/2,w,h};
+        SDL_RenderTextureRotated(renderer, gear->texture, NULL, &dst, -45, NULL, SDL_FLIP_NONE);
+    } else {
+        ArtTexture* art = empty ? art_get(icon) : NULL;
+        if (art && art->texture) SDL_SetTextureAlphaMod(art->texture, 95);
+        draw_art_id(icon, r, true);
+        if (art && art->texture) SDL_SetTextureAlphaMod(art->texture, 255);
+    }
+    if (!item) return;
+    if (hk->type == HOTKEY_ITEM && hk->item_obj.obj
+        && IS_WEAR_INV_LOC(item_inventory_location_get(hk->item_obj.obj))) {
+        outline(r, GOLD);
+        outline((SDL_FRect){r.x+1,r.y+1,r.w-2,r.h-2}, GOLD);
+    }
+    if (hk->count >= 0) draw_quickslot_count(hk->count, r);
+}
+
 #include "modern_bottom_bar.inc"
 
 static void draw_hud(void)
@@ -2771,9 +2828,13 @@ static void quickslot_hint(int slot,char* hint,size_t capacity,bool show_key)
     char name[2048]="";
     if(hk->type==HOTKEY_ITEM || hk->type==HOTKEY_ITEM_SPELL) {
         int64_t item=hk->item_obj.obj;
-        if(!item || !obj_handle_is_valid(item))return;
-        /* Examine preserves identification rules and the installed translation. */
-        object_examine(item,combat_input_actor(),name);
+        if(item && obj_handle_is_valid(item)) {
+            object_examine(item,combat_input_actor(),name);
+        } else if(!item && hk->count==0) {
+            int description=modern_hotkey_stock_description(slot);
+            const char* label=description>=0?description_get(description):NULL;
+            if(label)SDL_strlcpy(name,label,sizeof(name));
+        }
     } else if(hk->type==HOTKEY_SPELL && hk->data>=0 && hk->data<SPELL_COUNT)
         SDL_strlcpy(name,spell_name(hk->data),sizeof(name));
     else if(hk->type==HOTKEY_SKILL && hk->data>=0 && hk->data<4)

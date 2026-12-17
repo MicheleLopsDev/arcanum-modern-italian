@@ -176,8 +176,11 @@ static void draw_binding_bar(void)
             else {fill(r,(SDL_Color){40,29,18,255});outline(r,MUTED);}
             Hotkey* hk=modern_hotkey_get(hotbar_offset()+i);
             float side=fminf(r.w-10,r.h-8);
-            if(hk && hk->type!=HOTKEY_NONE)draw_art_id(hk->art_id,(SDL_FRect){r.x+(r.w-side)/2,r.y+4,side,side},true);
-            char number[4];snprintf(number,sizeof(number),"%s%d",hotbar_offset()?"+":"",(i+1)%10);button_label(0,number,(SDL_FRect){r.x+3,r.y+r.h-14,r.w-6,11},false,GOLD);
+            draw_quickslot_item(hk,(SDL_FRect){r.x+(r.w-side)/2,r.y+4,side,side});
+            char number[4];snprintf(number,sizeof(number),"%s%d",hotbar_offset()?"+":"",(i+1)%10);
+            SDL_FRect key={r.x+4,r.y+r.h-18,hotbar_offset()?21:13,15};
+            fill(key,(SDL_Color){17,12,8,224});
+            button_label(0,number,key,true,GOLD);
         }
     }
     if(binding_pressed && binding_moved) {
@@ -473,9 +476,14 @@ static void draw_inventory(void)
         fill((SDL_FRect){left+81+col*9,y+footer+11+row*9,7,7},arrange_color);
     for(int i=0;i<2;i++) {
         SDL_FRect stat={right+i*185,y+630,175,48};
-        char label[256];snprintf(label,sizeof(label),"%s : %d",game_text(modern_intgame_text(i?63:57)),i?item_total_defence(inv.pc):item_total_attack(inv.pc));
-        text_in_button(stat,738+i,label,false,true);
-        if(inside(stat,mouse_x,mouse_y))inventory_detail_update(inv.pc,inv.pc,i+1);
+        char value[24];snprintf(value,sizeof(value),"%d",i?item_total_defence(inv.pc):item_total_attack(inv.pc));
+        button(stat,738+i,"",-1,false,true);
+        draw_art(676+i,(SDL_FRect){stat.x+27,stat.y+5,38,38},true);
+        button_label(MENU_BUTTON_FONT,value,(SDL_FRect){stat.x+68,stat.y+3,82,42},true,menu_control_color(stat,false,true));
+        if(inside(stat,mouse_x,mouse_y)) {
+            inventory_detail_update(inv.pc,inv.pc,i+1);
+            hud_control_hint(game_text(modern_intgame_text(i?63:57)),stat,stat.x+stat.w/2,360);
+        }
     }
     if(inventory_hover)inventory_detail_update(inv.pc,inventory_hover,0);
     else if(!inventory_details.count)inventory_detail_update(inv.pc,inv.pc,1);

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from pathlib import Path
 import os
+import shlex
 import subprocess
 import tempfile
 
@@ -16,7 +17,8 @@ code = r'''
 typedef struct {float x,y,w,h;} SDL_FRect;
 typedef struct {SDL_FRect rect;int action;bool enabled;} Button;
 typedef struct {int type,data,slot;int64_t item,actor;} QuickBinding;
-typedef struct {int type;struct {int scancode;bool repeat;} key;struct {int button;} button;} SDL_Event;
+typedef struct {int type;struct {int scancode;bool repeat;int mod;} key;struct {int button;} button;} SDL_Event;
+enum {SDL_KMOD_SHIFT=3};
 enum {SDL_EVENT_WINDOW_FOCUS_LOST,SDL_EVENT_KEY_DOWN,SDL_EVENT_MOUSE_BUTTON_DOWN,SDL_EVENT_MOUSE_MOTION,SDL_EVENT_MOUSE_BUTTON_UP};
 enum {SDL_SCANCODE_1=30,SDL_SCANCODE_0=39,SDL_SCANCODE_ESCAPE=41};
 enum {HOTKEY_NONE,HOTKEY_ITEM,HOTKEY_SKILL,HOTKEY_SPELL,INTGAME_MODE_QUANTITY=8,SDL_BUTTON_LEFT=1};
@@ -35,6 +37,10 @@ static int binding_slot_at(float x,float y){return inside((SDL_FRect){300,100,50
 static bool event(int type,float x,float y){mouse_x=x;mouse_y=y;SDL_Event e={.type=type};e.button.button=SDL_BUTTON_LEFT;return binding_event(&e);}
 static void reset(void){binding_drag=(QuickBinding){0};binding_pending=(QuickBinding){0};binding_pressed=binding_moved=binding_cancel=click_captured=captured=false;pending_action=pressed_action=binding_action=-1;}
 int main(void){
+    mouse_x=mouse_y=30;source_type=HOTKEY_ITEM;
+    SDL_Event digit={.type=SDL_EVENT_KEY_DOWN,.key={SDL_SCANCODE_0,false,SDL_KMOD_SHIFT}};
+    assert(binding_event(&digit) && binding_pending.slot==19 && binding_pending.type==HOTKEY_ITEM);
+    digit.key.mod=0;assert(binding_event(&digit) && binding_pending.slot==9);
     for(int type=HOTKEY_SKILL;type<=HOTKEY_SPELL;type++) {
         reset();source_type=type;
         assert(event(SDL_EVENT_MOUSE_BUTTON_DOWN,30,30));assert(captured&&binding_pressed&&pending_action==-1);
@@ -57,5 +63,5 @@ int main(void){
 with tempfile.TemporaryDirectory(prefix='arcanum-binding-drag-') as folder:
     path=Path(folder)
     (path/'test.c').write_text(code)
-    subprocess.run([os.environ.get('CC','cc'),'-std=c17','-Wall','-Wextra','-Werror',str(path/'test.c'),'-o',str(path/'test')],check=True)
+    subprocess.run([*shlex.split(os.environ.get('CC','cc')),'-std=c17','-Wall','-Wextra','-Werror',str(path/'test.c'),'-o',str(path/'test')],check=True)
     subprocess.run([str(path/'test')],check=True)

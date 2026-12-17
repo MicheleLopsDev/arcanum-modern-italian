@@ -34,6 +34,7 @@ void sub_57F210(int index);
 void hotkey_ui_notify_item_inserted_or_removed(int64_t item_obj, bool removed);
 Hotkey* sub_57F240(int index);
 Hotkey* modern_hotkey_get(int index);
+int modern_hotkey_stock_description(int index);
 void modern_hotkey_activate(int index);
 bool sub_57F260(void);
 void hotkey_ui_notify_spell_removed(int spell);

@@ -64,6 +64,7 @@ typedef struct MainMenuWindowInfo {
 typedef uint32_t HotkeyFlags;
 
 #define HOTKEY_DRAGGED 0x0001u
+#define HOTKEY_RESOLVED 0x0002u
 
 typedef enum HotkeyType {
     HOTKEY_NONE,
