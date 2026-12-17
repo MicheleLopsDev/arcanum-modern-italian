@@ -44,8 +44,15 @@ paths outside the distributed mod resources. Downloads use HTTPS and a restricte
 set of GitHub asset hosts.
 
 After a successful update, the launcher restarts automatically and resumes
-game preparation without checking for updates again. Turning off automatic
+game preparation without repeating the game update check. Turning off automatic
 game startup keeps the new launcher open until you choose **Play**.
+
+After checking or updating the game, the launcher checks the catalogue for a
+newer compatible version of your selected language pack. It verifies and
+installs the update before starting the game. If the download or verification
+fails, the installed files remain available. **Play without updating** skips
+the automatic check. Disabled packs and local translations outside the
+catalogue are left alone.
 
 Game archives, saves, preferences, generated maps, UAP installation state and
 custom portraits/backgrounds are outside the update paths. Existing files that

@@ -119,4 +119,8 @@ gh pr create --repo adraenor/arcanum-modern --base main --draft \
   --body "Release URL, SHA-256, credits, compatibility, tests and known gaps"
 ```
 
-Replace the example PR body with your results and mark the PR ready when the checks pass. After the catalogue change reaches `main`, players can choose **Refresh** in **Languages**. For updates, publish a new immutable tag and asset, then update the existing catalogue entry and increment the catalogue revision. Keep previous releases available for offline users.
+Replace the example PR body with your results and mark the PR ready when the checks pass. After the catalogue change reaches `main`, players can choose **Refresh** in **Languages**.
+
+For updates, publish a new immutable tag and asset, then update the existing catalogue entry and increment the catalogue revision. Keep previous releases available for offline users. The launcher checks for updates to the selected pack before starting the game.
+
+When a game release introduces new interface text, export the English keys from the candidate revision and test the translations against that build. Publish the compatible pack and merge its catalogue entry before packaging the game so the launcher also has the new version and checksum in its bundled catalogue.

@@ -60,6 +60,7 @@ func (a *application) run(ctx, preparation context.Context) {
 		a.migrateSpanish(preparation)
 		if store, err := openPacks(a.root, a.snapshot().Installed); err == nil {
 			store.checked = make(map[string]packManifest)
+			a.updateSelectedPack(ctx, store)
 			lang := store.loadLabels()
 			a.set(func(v *view) { v.Pack.Language = lang })
 		}

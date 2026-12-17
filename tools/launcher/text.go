@@ -59,6 +59,8 @@ func localized(language, fr, en string) string {
 
 func statusText(v view, language string) string {
 	switch v.Phase {
+	case "pack-check":
+		return localized(language, "Vérification des langues…", "Checking languages…")
 	case "uap-probe":
 		return localized(language, "Vérification de l'UAP et des Hotfixes…", "Checking UAP and Hotfixes…")
 	case "uap-choice":

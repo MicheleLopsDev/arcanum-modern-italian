@@ -22,6 +22,7 @@ const catalogueURL = "https://raw.githubusercontent.com/" + repository + "/main/
 var defaultCatalogue []byte
 
 type packStore struct {
+	root                              string
 	dir, edition, uap, hotfix, engine string
 	legacyDir                         string
 	legacy                            bool
@@ -54,7 +55,7 @@ func openPacks(root, engine string) (*packStore, error) {
 	if e != nil {
 		return nil, e
 	}
-	s := &packStore{dir: dir, engine: strings.TrimPrefix(engine, "v"), catalogue: c, client: updateClient()}
+	s := &packStore{root: root, dir: dir, engine: strings.TrimPrefix(engine, "v"), catalogue: c, client: updateClient()}
 	if b, e := regularPackFile(filepath.Join(dir, "catalogue.json"), 1<<20); e == nil {
 		if cached, e := readCatalogue(b); e == nil && cached.Revision > c.Revision {
 			s.catalogue = cached
@@ -154,6 +155,9 @@ func (s *packStore) refresh(ctx context.Context) error {
 	if c.Revision < s.catalogue.Revision || c.Revision == s.catalogue.Revision && !reflect.DeepEqual(c, s.catalogue) {
 		return fmt.Errorf("stale catalogue")
 	}
+	if c.Revision == s.catalogue.Revision {
+		return nil
+	}
 	if e = s.write("catalogue.json", b); e != nil {
 		return e
 	}
@@ -234,6 +238,12 @@ func (s *packStore) download(ctx context.Context, locale string) error {
 	b, e := readRemote(ctx, s.client, url, packLimit)
 	if e != nil {
 		return e
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if gameRunning(s.root) {
+		return fmt.Errorf("game is running")
 	}
 	return s.install(b, p)
 }
