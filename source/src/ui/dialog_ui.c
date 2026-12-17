@@ -33,7 +33,7 @@ typedef struct DialogUiEntry {
     /* 1850 */ int field_1850;
     /* 1854 */ int script_num;
     /* 1858 */ int script_line;
-    /* 185C */ char field_185C;
+    /* 185C */ bool owns_dialog;
     /* 185D */ char field_185D;
     /* 185E */ char field_185E;
     /* 185F */ char field_185F;
@@ -41,6 +41,7 @@ typedef struct DialogUiEntry {
 
 static DialogUiEntry* sub_567420(int64_t obj);
 static void sub_5679C0(DialogUiEntry* entry);
+static bool dialog_ui_release_file(DialogUiEntry* entry);
 static bool dialog_ui_process_option(DialogUiEntry* entry, int option);
 static bool dialog_ui_message_filter(TigMessage* msg);
 static void dialog_ui_execute_script(DialogUiEntry* entry, int line);
@@ -58,6 +59,7 @@ static tig_sound_handle_t dialog_ui_speech_handle;
 
 // 0x67B964
 static bool dialog_ui_local_pc_dialog_active;
+static bool dialog_ui_ready;
 
 // 0x567330
 bool dialog_ui_init(GameInitInfo* init_info)
@@ -68,6 +70,7 @@ bool dialog_ui_init(GameInitInfo* init_info)
 
     for (index = 0; index < MAX_ENTRIES; index++) {
         stru_66DAB8[index].field_1850 = false;
+        stru_66DAB8[index].owns_dialog = false;
         stru_66DAB8[index].slot = index;
     }
 
@@ -75,6 +78,8 @@ bool dialog_ui_init(GameInitInfo* init_info)
     ai_set_callbacks(dialog_ui_end_dialog, dialog_ui_float_line);
     broadcast_set_float_line_func(dialog_ui_float_line);
     dialog_ui_speech_handle = TIG_SOUND_HANDLE_INVALID;
+    dialog_ui_local_pc_dialog_active = false;
+    dialog_ui_ready = true;
 
     return true;
 }
@@ -82,7 +87,30 @@ bool dialog_ui_init(GameInitInfo* init_info)
 // 0x5673A0
 void dialog_ui_exit(void)
 {
+    dialog_ui_ready = false;
+    dialog_ui_local_pc_dialog_active = false;
     dialog_ui_speech_stop();
+
+    // The dialog table is still alive here. Do not run UI or reaction callbacks
+    // while shutting down; later object destruction must not close a dialog again.
+    for (int index = 0; index < MAX_ENTRIES; index++) {
+        DialogUiEntry* entry = &(stru_66DAB8[index]);
+        entry->field_1850 = false;
+        dialog_ui_release_file(entry);
+        entry->state.pc_obj = OBJ_HANDLE_NULL;
+        entry->state.npc_obj = OBJ_HANDLE_NULL;
+    }
+}
+
+static bool dialog_ui_release_file(DialogUiEntry* entry)
+{
+    if (!entry->owns_dialog) {
+        return false;
+    }
+
+    entry->owns_dialog = false;
+    dialog_unload(entry->dlg);
+    return true;
 }
 
 // 0x5673B0
@@ -124,6 +152,10 @@ void dialog_ui_start_dialog(int64_t pc_obj, int64_t npc_obj, int script_num, int
     char path[TIG_MAX_PATH];
     char str[2000];
 
+    if (!dialog_ui_ready) {
+        return;
+    }
+
     if (critter_is_dead(pc_obj)) {
         return;
     }
@@ -150,17 +182,23 @@ void dialog_ui_start_dialog(int64_t pc_obj, int64_t npc_obj, int script_num, int
     entry = sub_567420(pc_obj);
 
     if (script_num != 0 && script_name_build_dlg_name(script_num, path, sizeof(path))) {
-        if (!dialog_load(path, &(entry->dlg))) {
+        int dlg;
+        if (!dialog_load(path, &dlg)) {
             return;
         }
 
+        // Activity notifications can suspend and reopen the UI without owning a file.
+        // A new load replaces the file associated with this single entry.
+        dialog_ui_release_file(entry);
+        entry->dlg = dlg;
+        entry->owns_dialog = true;
         entry->state.dlg = entry->dlg;
         entry->state.pc_obj = pc_obj;
         entry->state.npc_obj = npc_obj;
         entry->state.num = num;
         entry->state.script_num = script_num;
         if (!sub_412FD0(&(entry->state))) {
-            dialog_unload(entry->dlg);
+            dialog_ui_release_file(entry);
             return;
         }
 
@@ -172,14 +210,14 @@ void dialog_ui_start_dialog(int64_t pc_obj, int64_t npc_obj, int script_num, int
                 entry->state.reply,
                 entry->state.speech_id);
             sub_413280(&(entry->state));
-            dialog_unload(entry->dlg);
+            dialog_ui_release_file(entry);
             return;
         }
 
         if (player_is_local_pc_obj(pc_obj)) {
             if (!intgame_dialog_begin(dialog_ui_message_filter)) {
                 sub_413280(&(entry->state));
-                dialog_unload(entry->dlg);
+                dialog_ui_release_file(entry);
                 return;
             }
 
@@ -220,6 +258,10 @@ void dialog_ui_end_dialog(int64_t obj, int a2)
 
     (void)a2;
 
+    if (!dialog_ui_ready) {
+        return;
+    }
+
     entry = sub_567420(obj);
     if (!entry->field_1850) {
         return;
@@ -232,11 +274,10 @@ void dialog_ui_end_dialog(int64_t obj, int a2)
         dialog_ui_local_pc_dialog_active = 0;
     }
 
-    dialog_unload(entry->dlg);
-
-    tb_expire_in(entry->state.npc_obj, TB_EXPIRE_DEFAULT);
-
-    sub_413280(&(entry->state));
+    if (dialog_ui_release_file(entry)) {
+        tb_expire_in(entry->state.npc_obj, TB_EXPIRE_DEFAULT);
+        sub_413280(&(entry->state));
+    }
 }
 
 // 0x5679C0
@@ -248,9 +289,9 @@ void sub_5679C0(DialogUiEntry* entry)
 
     entry->field_1850 = false;
 
-    dialog_unload(entry->dlg);
-
-    sub_413280(&(entry->state));
+    if (dialog_ui_release_file(entry)) {
+        sub_413280(&(entry->state));
+    }
 }
 
 // 0x567A10
@@ -262,6 +303,10 @@ bool dialog_ui_is_local_pc_in_dialog(void)
 // 0x567A20
 void dialog_ui_notify_dialog_ended(int64_t obj)
 {
+    if (!dialog_ui_ready) {
+        return;
+    }
+
     sub_567420(obj)->field_1850 = false;
     if ((player_is_local_pc_obj(obj) || obj == dialog_speaker_get(player_get_local_pc_obj()))) {
         intgame_dialog_end();
@@ -272,6 +317,10 @@ void dialog_ui_notify_dialog_ended(int64_t obj)
 // 0x567A60
 void dialog_ui_notify_dialog_started(int64_t obj)
 {
+    if (!dialog_ui_ready) {
+        return;
+    }
+
     sub_567420(obj)->field_1850 = true;
     if ((player_is_local_pc_obj(obj) || obj == dialog_speaker_get(player_get_local_pc_obj()))) {
         if (intgame_dialog_begin(dialog_ui_message_filter)) {
@@ -471,7 +520,11 @@ void dialog_ui_notify_object_destroyed(int64_t obj)
 {
     int index;
 
-    for (index = 0; index < 8; index++) {
+    if (!dialog_ui_ready) {
+        return;
+    }
+
+    for (index = 0; index < MAX_ENTRIES; index++) {
         if (stru_66DAB8[index].state.pc_obj == obj
             || stru_66DAB8[index].state.npc_obj == obj) {
             dialog_ui_end_dialog(obj, 0);
