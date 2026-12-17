@@ -57,16 +57,19 @@ def cargo_binary(package, destination, target, macos_arch, test_destination=None
 
 def rust_notices(output, target, macos_arch):
     """Include the license texts for Rust and the locked crates for this target."""
-    sysroot = Path(subprocess.check_output(["rustc", "--print", "sysroot"], text=True).strip())
     metadata = json.loads(subprocess.check_output(
         ["cargo", "metadata", "--locked", "--format-version=1", "--filter-platform",
          target_triple(target, macos_arch)], cwd=ROOT))
-    packages = [("Rust standard library", sysroot / "share/doc/rust")]
+    # Minimal rustup installations may omit the license files in share/doc/rust.
+    # Use the upstream rust-lang/rust LICENSE-MIT and LICENSE-APACHE on every host.
+    rust = ROOT / "resources/rust"
+    sections = {(rust / filename).read_text(encoding="utf-8").strip(): ["Rust standard library"]
+                for filename in ("LICENSE-MIT", "LICENSE-APACHE")}
+    packages = []
     for item in sorted(metadata["packages"], key=lambda p: p["id"]):
         if item["source"]:
             packages.append((f'{item["name"]} {item["version"]} ({item["license"]})',
                              Path(item["manifest_path"]).parent))
-    sections = {}
     for name, folder in packages:
         paths = [p for p in sorted(folder.iterdir()) if p.is_file()
                  and p.name.upper().startswith(("LICENSE", "LICENCE", "COPYING", "NOTICE"))]
