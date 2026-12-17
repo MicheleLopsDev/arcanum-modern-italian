@@ -139,18 +139,32 @@ static bool companion_hotkeys_save(void)
     return ok;
 }
 
+static bool companion_hotkeys_read_required(void* value, size_t size, TigFile* file, const char** refusal)
+{
+    if (tig_file_fread(value, size, 1, file) == 1) {
+        return true;
+    }
+    *refusal = gamelib_save_read_refusal_detail(file, "modern-hotkeys.dat:unreadable", "modern-hotkeys.dat:truncated");
+    return false;
+}
+
 static bool companion_hotkeys_load(void)
 {
     companion_hotkey_count = 0;
     TigFile* file = tig_file_fopen("Save\\Current\\modern-hotkeys.dat", "rb");
     if (!file) return true;
     int version, count;
-    bool ok = tig_file_fread(&version, sizeof(version), 1, file) == 1 && (version == 1 || version == 2)
-        && tig_file_fread(&count, sizeof(count), 1, file) == 1 && count >= 0 && count <= COMPANION_HOTKEY_BANKS;
+    const char* refusal = "modern-hotkeys.dat:content";
+    bool ok = companion_hotkeys_read_required(&version, sizeof(version), file, &refusal);
+    if (ok && version != 1 && version != 2) {
+        refusal = "modern-hotkeys.dat:version";
+        ok = false;
+    }
+    ok = ok && companion_hotkeys_read_required(&count, sizeof(count), file, &refusal) && count >= 0 && count <= COMPANION_HOTKEY_BANKS;
     for (int i = 0; ok && i < count; i++) {
         CompanionHotkeys* bank = &companion_hotkeys[i];
         memset(bank, 0, sizeof(*bank));
-        ok = tig_file_fread(&bank->owner, sizeof(ObjectID), 1, file) == 1;
+        ok = companion_hotkeys_read_required(&bank->owner, sizeof(ObjectID), file, &refusal);
         for (int previous = 0; ok && previous < i; previous++)
             if (objid_is_equal(bank->owner, companion_hotkeys[previous].owner)) ok = false;
         for (int j = 0; ok && j < COMPANION_HOTKEY_SLOTS; j++) {
@@ -159,9 +173,9 @@ static bool companion_hotkeys_load(void)
             hotkey->count = -1;
             hotkey->art_id = TIG_ART_ID_INVALID;
             if (version == 1 && j >= 10) continue;
-            ok = tig_file_fread(&hotkey->type, sizeof(hotkey->type), 1, file) == 1
-                && tig_file_fread(&hotkey->data, sizeof(hotkey->data), 1, file) == 1
-                && tig_file_fread(&hotkey->item_obj.field_8.objid, sizeof(ObjectID), 1, file) == 1;
+            ok = companion_hotkeys_read_required(&hotkey->type, sizeof(hotkey->type), file, &refusal)
+                && companion_hotkeys_read_required(&hotkey->data, sizeof(hotkey->data), file, &refusal)
+                && companion_hotkeys_read_required(&hotkey->item_obj.field_8.objid, sizeof(ObjectID), file, &refusal);
             if (!ok) break;
             switch (hotkey->type) {
             case HOTKEY_NONE:
@@ -182,6 +196,9 @@ static bool companion_hotkeys_load(void)
                 ok = false;
             }
         }
+    }
+    if (!ok && refusal != NULL) {
+        gamelib_save_log("load_refused", refusal);
     }
     tig_file_fclose(file);
     if (ok) companion_hotkey_count = count;

@@ -970,6 +970,21 @@ void gamelib_current_mode_name_set(const char* name)
 
 #include "game/modern_save_log.inc"
 
+/* Called only after an existing short-read check; no guess without stream evidence. */
+const char* gamelib_save_read_refusal_detail(TigFile* stream, const char* unreadable_detail, const char* truncated_detail)
+{
+    int saved_errno = errno;
+    const char* detail = NULL;
+    if (tig_file_ferror(stream)) {
+        detail = unreadable_detail;
+    } else if (tig_file_feof(stream)) {
+        detail = truncated_detail;
+    }
+    errno = saved_errno;
+    return detail;
+}
+
+
 // 0x403030
 static bool gamelib_save_impl(const char* name, const char* description)
 {

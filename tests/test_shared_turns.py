@@ -45,7 +45,30 @@ static bool sub_423300(int64_t obj,AnimID* id){id->value=1;return busy[obj];}
 static bool anim_is_current_goal_type(int64_t obj,int goal,AnimID* id){(void)goal;id->value=1;return fidget[obj];}
 static bool anim_id_is_equal(AnimID* a,AnimID* b){return a->value==b->value;}
 static TigFile* tig_file_fopen(const char* name,const char* mode){(void)name;return fopen("turns.dat",mode);}
-#define tig_file_fread fread
+static bool simulate_short_read;
+static long mock_optional_setting_at = -1;
+static size_t tig_file_fread(void* value,size_t size,size_t count,TigFile* file){
+    if (simulate_short_read) return 0;
+    bool mock_optional_setting = mock_optional_setting_at >= 0 && ftell(file) == mock_optional_setting_at;
+    size_t read = fread(value,size,count,file);
+    if (mock_optional_setting && read == 1) {
+        assert(size == sizeof(int) && count == 1);
+        int observed = 2;
+        memcpy(value, &observed, sizeof(observed));
+    }
+    return read;
+}
+static const char* gamelib_save_read_refusal_detail(TigFile* stream,const char* unreadable,const char* truncated){
+    assert(stream);assert(!strcmp(unreadable,"modern-turns.dat:unreadable"));
+    return simulate_short_read?truncated:NULL;
+}
+static unsigned refusal_count;
+static void gamelib_save_log(const char* event,const char* detail){
+    assert(!strcmp(event,"load_refused"));
+    const char* expected = mock_optional_setting_at >= 0 ? "modern-turns.dat:content" : "modern-turns.dat:truncated";
+    assert(!strcmp(detail,expected));
+    refusal_count++;
+}
 #define tig_file_fwrite fwrite
 #define tig_file_fclose fclose
 static ObjectID obj_get_id(int64_t actor){return (ObjectID){1,actor};}
@@ -109,8 +132,12 @@ int main(void){
     reset();assert(combat_shared_turn_select(2));active[1]=false;
     assert(!shared_turn_next()&&dword_5FC240->obj==2);
     reset();tactical_enabled=false;assert(!combat_shared_turn_select(2));
-    reset();assert(shared_turn_save());FILE* file=fopen("turns.dat","wb");fputs("bad",file);fclose(file);
-    assert(!shared_turn_load()&&shared_turn_count==0);
+    reset();assert(shared_turn_save());assert(refusal_count==0);
+    tactical_enabled=false;simulate_short_read=true;
+    assert(shared_turn_load()&&refusal_count==0);
+    tactical_enabled=true;
+    assert(!shared_turn_load()&&shared_turn_count==0&&refusal_count==1);
+    simulate_short_read=false;
     reset();loading=true;assert(!shared_turn_restore(1));loading=false;
     shared_turn_count=0;combat_turn_based_whos_turn_set(1);assert(combat_action_points==10&&starts[1]==2);
     reset();combat_action_points=6;assert(combat_shared_turn_select(2));combat_action_points=3;
@@ -140,10 +167,18 @@ int main(void){
     companion_ai_enabled=companion_ai_requested=false;
     assert(shared_turn_load()&&combat_companion_ai_get()&&companion_ai_enabled&&shared_turn_count==0);
     combat_turn_based_active=true;assert(shared_turn_save());
+    /* The fake stream supplies a fully-read value; the valid save stays unchanged. */
+    FILE* supported=fopen("turns.dat","rb");assert(supported);
+    assert(fseek(supported,0,SEEK_END)==0);
+    mock_optional_setting_at=ftell(supported)-(long)sizeof(int);assert(mock_optional_setting_at>0);
+    fclose(supported);
+    assert(!shared_turn_load()&&shared_turn_count==0&&refusal_count==2);
+    mock_optional_setting_at=-1;
+    assert(shared_turn_load()&&combat_companion_ai_get()&&refusal_count==2);
     /* A version-one save without the optional setting remains readable. */
     unsigned char bytes[8192];FILE* old=fopen("turns.dat","rb");size_t size=fread(bytes,1,sizeof(bytes),old);fclose(old);
     old=fopen("turns.dat","wb");assert(size>sizeof(int));fwrite(bytes,1,size-sizeof(int),old);fclose(old);
-    assert(shared_turn_load()&&!combat_companion_ai_get()&&!companion_ai_enabled);
+    assert(shared_turn_load()&&!combat_companion_ai_get()&&!companion_ai_enabled&&refusal_count==2);
 
 }
 '''

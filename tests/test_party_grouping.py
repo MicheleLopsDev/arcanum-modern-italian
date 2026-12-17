@@ -55,7 +55,21 @@ static bool dialog_ui_is_in_dialog(int64_t obj){(void)obj;return dialog;}
 static bool critter_is_active(int64_t obj){return obj&&alive;}
 static bool sub_424070(int64_t obj,int a,int b,int c){(void)obj;(void)a;(void)b;(void)c;interruptions++;return interruptible;}
 static FILE* tig_file_fopen(const char* path,const char* mode){(void)path;return fopen("party.dat",mode);}
-#define tig_file_fread fread
+static bool simulate_short_read;
+static size_t tig_file_fread(void* value,size_t size,size_t count,TigFile* file){
+    return simulate_short_read?0:fread(value,size,count,file);
+}
+static const char* gamelib_save_read_refusal_detail(TigFile* stream,const char* unreadable,const char* truncated){
+    assert(stream);assert(!strcmp(unreadable,"modern-party.dat:unreadable"));
+    assert(!strcmp(truncated,"modern-party.dat:truncated"));
+    return simulate_short_read?unreadable:NULL;
+}
+static unsigned refusal_count;
+static void gamelib_save_log(const char* event,const char* detail){
+    assert(!strcmp(event,"load_refused"));
+    assert(!strcmp(detail,"modern-party.dat:unreadable"));
+    refusal_count++;
+}
 #define tig_file_fwrite fwrite
 #define tig_file_fclose fclose
 ''' + body + r'''
@@ -84,8 +98,10 @@ int main(void){
  object_flags=0;
  assert(modern_party_set_grouped(2,true));assert(party_control_save());
  party_detached_count=1;assert(party_control_load()&&!modern_party_detached(2));
- FILE* corrupt=fopen("party.dat","wb");fputs("bad",corrupt);fclose(corrupt);
- assert(!party_control_load()&&party_detached_count==0);
+ assert(refusal_count==0);assert(party_control_save());
+ simulate_short_read=true;
+ assert(!party_control_load()&&party_detached_count==0&&refusal_count==1);
+ simulate_short_read=false;
  puts("PASS: grouping, selection, membership, combat/dialog guards and save/load");
 }
 '''

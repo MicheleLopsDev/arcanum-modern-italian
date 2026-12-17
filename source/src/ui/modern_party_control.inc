@@ -72,17 +72,34 @@ static bool party_control_save(void)
     return ok;
 }
 
+static bool party_control_read_required(void* value, size_t size, TigFile* file, const char** refusal)
+{
+    if (tig_file_fread(value, size, 1, file) == 1) {
+        return true;
+    }
+    *refusal = gamelib_save_read_refusal_detail(file, "modern-party.dat:unreadable", "modern-party.dat:truncated");
+    return false;
+}
+
 static bool party_control_load(void)
 {
     party_detached_count=0;party_selected=OBJ_HANDLE_NULL;
     TigFile* file=tig_file_fopen("Save\\Current\\modern-party.dat","rb");
     if(!file)return true;
     int version,count;
-    bool ok=tig_file_fread(&version,sizeof(version),1,file)==1 && version==1
-        && tig_file_fread(&count,sizeof(count),1,file)==1 && count>=0 && count<=PARTY_DETACHED_LIMIT;
+    const char* refusal = "modern-party.dat:content";
+    bool ok = party_control_read_required(&version, sizeof(version), file, &refusal);
+    if (ok && version != 1) {
+        refusal = "modern-party.dat:version";
+        ok = false;
+    }
+    ok = ok && party_control_read_required(&count, sizeof(count), file, &refusal) && count>=0 && count<=PARTY_DETACHED_LIMIT;
     for(int i=0;ok && i<count;i++){
-        ok=tig_file_fread(&party_detached[i],sizeof(ObjectID),1,file)==1;
+        ok=party_control_read_required(&party_detached[i], sizeof(ObjectID), file, &refusal);
         for(int j=0;ok && j<i;j++)if(objid_is_equal(party_detached[i],party_detached[j]))ok=false;
+    }
+    if (!ok && refusal != NULL) {
+        gamelib_save_log("load_refused", refusal);
     }
     tig_file_fclose(file);
     if(ok)party_detached_count=count;

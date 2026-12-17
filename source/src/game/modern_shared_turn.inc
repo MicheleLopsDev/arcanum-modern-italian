@@ -144,6 +144,15 @@ static bool shared_turn_save(void)
     return ok;
 }
 
+static bool shared_turn_read_required(void* value, size_t size, TigFile* file, const char** refusal)
+{
+    if (tig_file_fread(value, size, 1, file) == 1) {
+        return true;
+    }
+    *refusal = gamelib_save_read_refusal_detail(file, "modern-turns.dat:unreadable", "modern-turns.dat:truncated");
+    return false;
+}
+
 static bool shared_turn_load(void)
 {
     companion_ai_enabled=companion_ai_requested=false;
@@ -152,15 +161,20 @@ static bool shared_turn_load(void)
     TigFile* file=tig_file_fopen("Save\\Current\\modern-turns.dat","rb");
     if(file){
         int version=0,round=0,count=0;
-        bool ok=tig_file_fread(&version,sizeof(version),1,file)==1 && version==1
-            && tig_file_fread(&round,sizeof(round),1,file)==1 && (!combat_turn_based_active || round==combat_turn_based_turn)
-            && tig_file_fread(&count,sizeof(count),1,file)==1 && count>=0 && count<=SHARED_TURN_CAPACITY
+        const char* refusal = "modern-turns.dat:content";
+        bool ok = shared_turn_read_required(&version, sizeof(version), file, &refusal);
+        if (ok && version != 1) {
+            refusal = "modern-turns.dat:version";
+            ok = false;
+        }
+        ok = ok && shared_turn_read_required(&round, sizeof(round), file, &refusal) && (!combat_turn_based_active || round==combat_turn_based_turn)
+            && shared_turn_read_required(&count, sizeof(count), file, &refusal) && count>=0 && count<=SHARED_TURN_CAPACITY
             && (combat_turn_based_active || count==0);
         for(int i=0;ok && i<count;i++){
             ObjectID oid;int points,state;
-            ok=tig_file_fread(&oid,sizeof(oid),1,file)==1
-                && tig_file_fread(&points,sizeof(points),1,file)==1
-                && tig_file_fread(&state,sizeof(state),1,file)==1 && points>=0 && state>=0 && state<=3;
+            ok=shared_turn_read_required(&oid, sizeof(oid), file, &refusal)
+                && shared_turn_read_required(&points, sizeof(points), file, &refusal)
+                && shared_turn_read_required(&state, sizeof(state), file, &refusal) && points>=0 && state>=0 && state<=3;
             if(!ok)break;
             int64_t actor=obj_pool_perm_lookup(oid);
             if(actor){
@@ -171,16 +185,19 @@ static bool shared_turn_load(void)
         }
         int order_count=0;
         int64_t order[4096];
-        ok=ok && tig_file_fread(&order_count,sizeof(order_count),1,file)==1 && order_count>=0 && order_count<=4096;
+        ok=ok && shared_turn_read_required(&order_count, sizeof(order_count), file, &refusal) && order_count>=0 && order_count<=4096;
         for(int i=0;ok && i<order_count;i++){
             ObjectID oid;
-            ok=tig_file_fread(&oid,sizeof(oid),1,file)==1;
+            ok=shared_turn_read_required(&oid, sizeof(oid), file, &refusal);
             order[i]=ok?obj_pool_perm_lookup(oid):OBJ_HANDLE_NULL;
         }
         int companion_ai=0;
         if(ok && tig_file_fread(&companion_ai,sizeof(companion_ai),1,file)==1) {
             if(companion_ai!=0 && companion_ai!=1)ok=false;
             else companion_ai_requested=companion_ai!=0;
+        }
+        if (!ok && refusal != NULL) {
+            gamelib_save_log("load_refused", refusal);
         }
         tig_file_fclose(file);
         if(!ok){shared_turn_count=0;return false;}
