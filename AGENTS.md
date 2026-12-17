@@ -20,6 +20,10 @@ and license notices documented in `source/README.md`.
 
 ## Development and Verification
 
+Include every new test in CI when preparing or merging a pull request.
+Use the engine regression workflow for standalone engine tests and the
+appropriate platform or packaging job for tests with specific requirements.
+
 For each newly reported bug whose existing diagnostics do not explain the failure,
 add focused persistent logging as part of the investigation or fix. Record useful
 context, timing and outcomes; bound log growth and exclude personal save contents.

@@ -1,0 +1,30 @@
+name: Engine regressions
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      CC: gcc -no-pie -fsanitize=address,undefined -fno-sanitize-recover=all
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            source/src
+            tests
+      - name: Check dialog shutdown
+        run: python3 tests/test_dialog_shutdown.py
+      - name: Check movie audio synchronization
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_movie_audio_sync.py
