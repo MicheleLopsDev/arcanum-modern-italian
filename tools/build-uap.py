@@ -27,6 +27,10 @@ SEVEN_HASHES = {
     '7z2604-x64.exe': 'd54bf805f9f3704d1e8db2fa3498ae7ef2df0312b40b558e7c71c734430a665d',
     '7z2604-src.tar.xz': '9691944c0fe0d01bb49373a704fb983fd33bc98b1738695179dfbf99ac1734f6',
 }
+INTEL_SEVEN_HASHES = {
+    '7z2606-mac-x64.tar.xz': '3af68b124052da7fc2a246c96b0bea6a68bfee389baa788f4cead1a133445586',
+    '7z2606-src.tar.xz': 'a4e374c8f864f51df48c2cfd0e1413ec3b2ea030deae852d6a655402ebb61ac4',
+}
 
 
 def download(cache, name, url, digest):
@@ -57,7 +61,8 @@ def download(cache, name, url, digest):
 
 
 def seven_archive(cache, name):
-    return download(cache, name, 'https://github.com/ip7z/7zip/releases/download/26.04/'+name, SEVEN_HASHES[name])
+    version, hashes = ('26.06', INTEL_SEVEN_HASHES) if name in INTEL_SEVEN_HASHES else ('26.04', SEVEN_HASHES)
+    return download(cache, name, f'https://github.com/ip7z/7zip/releases/download/{version}/'+name, hashes[name])
 
 
 def extract(archive, destination):
@@ -66,7 +71,11 @@ def extract(archive, destination):
         source.extractall(destination, filter='data')
 
 
-def build(target, destination, cache):
+def macos_go_arch(arch):
+    return {'arm64': 'arm64', 'x86_64': 'amd64'}[arch]
+
+
+def build(target, destination, cache, *, macos_arch="arm64"):
     host_os = platform.system().lower()
     host_arch = {'aarch64': 'arm64', 'arm64': 'arm64', 'x86_64': 'amd64', 'AMD64': 'amd64'}[platform.machine()]
     host = host_os+'-'+host_arch
@@ -76,12 +85,16 @@ def build(target, destination, cache):
     if not (compiler/'go/bin/go').exists():
         extract(compiler_archive, compiler)
     host_seven = '7z2604-mac.tar.xz' if host_os == 'darwin' else f'7z2604-linux-{"x64" if host_arch == "amd64" else "arm64"}.tar.xz'
-    extract(seven_archive(cache, host_seven), cache/'7zip-host')
-    os_name, arch = {'windows': ('windows', 'amd64'), 'macos': ('darwin', 'arm64'), 'linux': ('linux', 'amd64')}[target]
+    intel_macos = target == 'macos' and macos_arch == 'x86_64'
+    if not intel_macos:
+        extract(seven_archive(cache, host_seven), cache/'7zip-host')
+    os_name, arch = {'windows': ('windows', 'amd64'), 'macos': ('darwin', macos_go_arch(macos_arch)), 'linux': ('linux', 'amd64')}[target]
     destination.mkdir(parents=True, exist_ok=True)
     helper = destination/'ArcanumModern/uap'
     helper.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, GOOS=os_name, GOARCH=arch, CGO_ENABLED='0', GOCACHE=str(cache/'go-cache'), GOTOOLCHAIN='local')
+    if target == 'macos' and arch == 'amd64':
+        env.update(GOAMD64='v1')
     binary = helper/('uap-helper.exe' if target == 'windows' else 'uap-helper')
     subprocess.run([str(compiler/'go/bin/go'), 'test', './...'], cwd=ROOT/'tools/uap',
                    env=dict(env, GOOS=host_os, GOARCH=host_arch), check=True)
@@ -93,7 +106,10 @@ def build(target, destination, cache):
             subprocess.run([str(cache/'7zip-host/7zz'), 'x', '-y', '-o'+str(unpack), str(archive)], check=True, stdout=subprocess.DEVNULL)
             names = ['7z.exe', '7z.dll']
         else:
-            archive = seven_archive(cache, '7z2604-mac.tar.xz' if target == 'macos' else '7z2604-linux-x64.tar.xz')
+            if target == 'macos':
+                archive = seven_archive(cache, '7z2606-mac-x64.tar.xz' if intel_macos else '7z2604-mac.tar.xz')
+            else:
+                archive = seven_archive(cache, '7z2604-linux-x64.tar.xz')
             extract(archive, unpack)
             names = ['7zz']
         for name in names:
@@ -103,8 +119,9 @@ def build(target, destination, cache):
         notices.mkdir(parents=True, exist_ok=True)
         license_file = next(p for p in unpack.iterdir() if p.name.lower() == 'license.txt')
         shutil.copyfile(license_file, notices/'LICENSE.txt')
-        shutil.copyfile(seven_archive(cache, '7z2604-src.tar.xz'), notices/'7z2604-src.tar.xz')
-        (notices/'README.txt').write_text('7-Zip 26.04, https://www.7-zip.org/\nUnmodified extraction binaries. Corresponding source is included.\n')
+        source_name, version = ('7z2606-src.tar.xz', '26.06') if intel_macos else ('7z2604-src.tar.xz', '26.04')
+        shutil.copyfile(seven_archive(cache, source_name), notices/source_name)
+        (notices/'README.txt').write_text(f'7-Zip {version}, https://www.7-zip.org/\nUnmodified extraction binaries. Corresponding source is included.\n')
     shutil.copyfile(compiler/'go/LICENSE', destination/'ArcanumModern/licenses/Go.txt')
     docs = destination/'ArcanumModern/docs'
     docs.mkdir(parents=True, exist_ok=True)

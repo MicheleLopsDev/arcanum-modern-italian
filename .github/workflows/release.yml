@@ -318,40 +318,74 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Launcher regression tests failed: $LASTEXITCODE" }
 
   macos:
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+            runtime: ArcanumModern-macos-arm64.zip
+            launcher_tests: launcher-tests-macos
+            artifact: macos-release
+          - arch: x86_64
+            runner: macos-15-intel
+            runtime: ArcanumModern-macos-x86_64-experimental.zip
+            launcher_tests: launcher-tests-macos-x86_64
+            artifact: macos-intel-release
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
+    env:
+      ARCANUM_MACOS_ARCH: ${{ matrix.arch }}
+      MAC_BUILD: build/macos-${{ matrix.arch }}
+      MAC_ZIP: dist/${{ matrix.runtime }}
+      MAC_SOURCES: dist/ArcanumModern-dependency-sources-macos-${{ matrix.arch }}.zip
     steps:
       - uses: actions/checkout@v7.0.1
       - run: bash ./build-macos.sh
       - name: Test character and save names
         run: |
-          cmake --build build/macos-arm64 --target check-name-input check-gamepad check-save-directory
-          (cd "$(mktemp -d)" && "$GITHUB_WORKSPACE/build/macos-arm64/check-save-directory")
-          build/macos-arm64/check-name-input
-          build/macos-arm64/check-gamepad
+          cmake --build "$MAC_BUILD" --target check-name-input check-gamepad check-save-directory
+          (cd "$(mktemp -d)" && "$GITHUB_WORKSPACE/$MAC_BUILD/check-save-directory")
+          "$MAC_BUILD/check-name-input"
+          "$MAC_BUILD/check-gamepad"
       - name: Check native map preparation
         run: |
-          python3 tools/build-map-exporter.py --source tools/check-map-generation.c --name check-map-generation --exclude-object src/ui/modern_map_generator.c.o
-          build/macos-arm64/check-map-generation "$(mktemp -d)"
-          python3 tools/build-map-exporter.py --source tools/check-cursor-scale.c --name check-cursor-scale
-          build/macos-arm64/check-cursor-scale
+          python3 tools/build-map-exporter.py --build-dir "$MAC_BUILD" --source tools/check-map-generation.c --name check-map-generation --exclude-object src/ui/modern_map_generator.c.o
+          "$MAC_BUILD/check-map-generation" "$(mktemp -d)"
+          python3 tools/build-map-exporter.py --build-dir "$MAC_BUILD" --source tools/check-cursor-scale.c --name check-cursor-scale
+          "$MAC_BUILD/check-cursor-scale"
       - run: python3 tests/test_macos_package.py
       - name: Verify runtime and separate dependency sources
-        run: python3 tests/test_dependency_source_packages.py dist/ArcanumModern-macos-arm64.zip dist/ArcanumModern-dependency-sources-macos-arm64.zip
+        run: python3 tests/test_dependency_source_packages.py "$MAC_ZIP" "$MAC_SOURCES"
       - name: Check macOS launcher and packaged update payload
         run: |
-          RENAISSANCE_LAUNCHER_PACKAGE="$PWD/dist/ArcanumModern-macos-arm64.zip" build/launcher/launcher-tests-macos
-          python3 tests/test_launcher_ui.py build/macos-arm64/renaissance-launcher-ui
-      - name: Check packaged movie decoder on macOS
+          RENAISSANCE_LAUNCHER_PACKAGE="$PWD/$MAC_ZIP" "build/launcher/${{ matrix.launcher_tests }}"
+          ditto -x -k "$MAC_ZIP" "$RUNNER_TEMP/movie-runtime"
+          python3 tests/test_launcher_ui.py "$RUNNER_TEMP/movie-runtime/ArcanumModern/launcher/renaissance-launcher-ui"
+      - name: Check packaged macOS application and native helpers
         run: |
-          ditto -x -k dist/ArcanumModern-macos-arm64.zip "$RUNNER_TEMP/movie-runtime"
-          "$RUNNER_TEMP/movie-runtime/Arcanum Modern.app/Contents/MacOS/Arcanum Community Edition" --check-movies
+          cd "$RUNNER_TEMP/movie-runtime"
+          codesign --verify --strict --deep "Arcanum Modern.app"
+          "Arcanum Modern.app/Contents/MacOS/Arcanum Community Edition" --check-movies
+          ArcanumModern/uap/uap-helper -h
+          codesign --verify --strict ArcanumModern/uap/7zz
+          codesign --verify --strict ArcanumModern/uap/uap-helper
+      - name: Check Intel installation notice and archive extraction
+        if: matrix.arch == 'x86_64'
+        run: |
+          payload="$RUNNER_TEMP/movie-runtime/ArcanumModern"
+          cmp tools/macos/INSTALL-INTEL.txt "$payload/INSTALL.txt"
+          cd "$(mktemp -d)"
+          printf 'Arcanum Renaissance\n' > fixture.txt
+          "$payload/uap/7zz" a -t7z fixture.7z fixture.txt
+          "$payload/uap/7zz" x -y -oextracted fixture.7z
+          cmp fixture.txt extracted/fixture.txt
       - uses: actions/upload-artifact@v7.0.2
         with:
-          name: macos-release
+          name: ${{ matrix.artifact }}
           path: |
-            dist/ArcanumModern-macos-arm64.zip
-            dist/ArcanumModern-dependency-sources-macos-arm64.zip
+            ${{ env.MAC_ZIP }}
+            ${{ env.MAC_SOURCES }}
           if-no-files-found: error
 
   release:
@@ -378,7 +412,15 @@ jobs:
           if test -f "$notes_file"; then
             notes_args=(--notes-file "$notes_file")
           fi
-          files=(ArcanumModern-windows-x64.zip ArcanumModern-windows-x64-setup.exe ArcanumModern-macos-arm64.zip ArcanumModern-linux-x64.zip worlded-renaissance-win.zip ArcanumModern-dependency-sources-windows-x64.zip ArcanumModern-dependency-sources-macos-arm64.zip ArcanumModern-dependency-sources-linux-x64.zip)
+          files=(
+            ArcanumModern-windows-x64.zip ArcanumModern-windows-x64-setup.exe
+            ArcanumModern-macos-arm64.zip ArcanumModern-macos-x86_64-experimental.zip
+            ArcanumModern-linux-x64.zip worlded-renaissance-win.zip
+            ArcanumModern-dependency-sources-windows-x64.zip
+            ArcanumModern-dependency-sources-macos-arm64.zip
+            ArcanumModern-dependency-sources-macos-x86_64.zip
+            ArcanumModern-dependency-sources-linux-x64.zip
+          )
           sha256sum "${files[@]}" > SHA256SUMS.txt
           if gh release view "$RELEASE_TAG" --json isDraft > release.json; then
             test "$(jq -r .isDraft release.json)" = true || { echo 'Refusing to replace a published release.' >&2; exit 1; }

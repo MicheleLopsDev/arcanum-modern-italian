@@ -26,6 +26,7 @@ MOVIE_LIBRARIES = {'windows': ('avformat-62.dll', 'avcodec-62.dll', 'avutil-60.d
                    'linux': ('libavformat.so.62', 'libavcodec.so.62', 'libavutil.so.60')}
 DEPENDENCY_SOURCE_HASHES = {
     'ffmpeg-8.1.3.tar.xz': '7138d28c96d9d3e3af4ee3d8cad72741f8ffb40da90c1112235dea3ecd3178a3',
+    '7z2606-src.tar.xz': 'a4e374c8f864f51df48c2cfd0e1413ec3b2ea030deae852d6a655402ebb61ac4',
     '7z2604-src.tar.xz': '9691944c0fe0d01bb49373a704fb983fd33bc98b1738695179dfbf99ac1734f6',
 }
 
@@ -46,12 +47,12 @@ def movie_files(build_dir, platform):
     return files
 
 
-def uap_files(platform):
+def uap_files(platform, *, macos_arch="arm64"):
     spec = importlib.util.spec_from_file_location('uap_builder', ROOT/'tools/build-uap.py')
     builder = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(builder)
     with tempfile.TemporaryDirectory(prefix='arcanum-uap-') as directory:
-        return builder.build(platform, Path(directory), ROOT/'build/uap-tools')
+        return builder.build(platform, Path(directory), ROOT/'build/uap-tools', macos_arch=macos_arch)
 
 
 def separate_dependency_sources(files, output, target, components=('ffmpeg', '7zip')):
@@ -62,7 +63,7 @@ def separate_dependency_sources(files, output, target, components=('ffmpeg', '7z
     url = f'https://github.com/adraenor/arcanum-modern/releases/download/v{version}/{name}'
     source_names = {
         'ffmpeg': ('ffmpeg-8.1.3.tar.xz', 'build-ffmpeg.py'),
-        '7zip': ('7z2604-src.tar.xz',),
+        '7zip': ('7z2606-src.tar.xz' if target == 'macos-x86_64' else '7z2604-src.tar.xz',),
     }
     sources, replacements, removed = {}, {}, []
     for component in components:
@@ -101,11 +102,11 @@ def separate_dependency_sources(files, output, target, components=('ffmpeg', '7z
     print(f'Created optional dependency sources: {destination}')
 
 
-def launcher_files(target="windows", build_dir=None):
+def launcher_files(target="windows", build_dir=None, *, macos_arch="arm64"):
     spec = importlib.util.spec_from_file_location('launcher_builder', ROOT/'tools/build-launcher.py')
     builder = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(builder)
-    return builder.files(target, build_dir)
+    return builder.files(target, build_dir, macos_arch=macos_arch)
 
 
 def house_files():
