@@ -19,7 +19,7 @@ ASSETS = ('Book.ttf', 'Heading.ttf', 'FONT-LICENSE.txt', 'menu-background.png', 
 SYSTEM_DLLS = set('kernel32.dll user32.dll winmm.dll advapi32.dll ole32.dll setupapi.dll shell32.dll '
                  'gdi32.dll oleaut32.dll imm32.dll version.dll ws2_32.dll bcrypt.dll comdlg32.dll '
                  'comctl32.dll shlwapi.dll secur32.dll rpcrt4.dll ntdll.dll ucrtbase.dll '
-                 'msvcrt.dll winspool.drv cfgmgr32.dll dwmapi.dll'.split())
+                 'msvcrt.dll winspool.drv cfgmgr32.dll dwmapi.dll userenv.dll bcryptprimitives.dll'.split())
 REQUIRED_GAME_FILES = {'arcanum1.dat', 'arcanum2.dat', 'arcanum3.dat', 'tig.dat', 'modules/arcanum.dat'}
 MOVIE_LIBRARIES = {'windows': ('avformat-62.dll', 'avcodec-62.dll', 'avutil-60.dll'),
                    'macos': ('libavformat.62.dylib', 'libavcodec.62.dylib', 'libavutil.60.dylib'),

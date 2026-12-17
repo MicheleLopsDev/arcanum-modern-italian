@@ -362,6 +362,7 @@ target_link_libraries(arcanum-ce PUBLIC
     ffmpeg_avformat ffmpeg_avcodec ffmpeg_avutil
 )
 add_dependencies(arcanum-ce arcanum-ffmpeg)
+include("../tools/cmake/map-tiles.cmake")
 if(APPLE)
     set_target_properties(arcanum-ce PROPERTIES BUILD_WITH_INSTALL_RPATH TRUE INSTALL_RPATH "@executable_path/../Frameworks")
     set(movie_library_directory "$<TARGET_FILE_DIR:arcanum-ce>/../Frameworks")

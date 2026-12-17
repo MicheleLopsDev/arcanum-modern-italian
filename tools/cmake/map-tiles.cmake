@@ -1,0 +1,57 @@
+# Only the game executable runs the parallel encoder. Standalone probes and
+# the WorldED inventory helper also compile modern_map_generator.c.
+set(ARCANUM_RUST_MAPS AUTO CACHE STRING "Parallel HD map encoding (AUTO, ON or OFF)")
+set_property(CACHE ARCANUM_RUST_MAPS PROPERTY STRINGS AUTO ON OFF)
+if(ARCANUM_RUST_MAPS STREQUAL "OFF" OR ANDROID OR IOS)
+    return()
+endif()
+
+find_program(ARCANUM_RUSTC rustc)
+set(map_rust_flags)
+if(WIN32 AND NOT MSVC)
+    list(APPEND map_rust_flags --target=x86_64-pc-windows-gnu)
+elseif(MSVC)
+    list(APPEND map_rust_flags --target=x86_64-pc-windows-msvc)
+    if(CMAKE_MSVC_RUNTIME_LIBRARY MATCHES "^MultiThreaded" AND NOT CMAKE_MSVC_RUNTIME_LIBRARY MATCHES "DLL")
+        list(APPEND map_rust_flags -C target-feature=+crt-static)
+    endif()
+elseif(APPLE AND CMAKE_OSX_ARCHITECTURES STREQUAL "arm64")
+    list(APPEND map_rust_flags --target=aarch64-apple-darwin)
+elseif(APPLE AND CMAKE_OSX_ARCHITECTURES STREQUAL "x86_64")
+    list(APPEND map_rust_flags --target=x86_64-apple-darwin)
+endif()
+
+if(ARCANUM_RUSTC)
+    execute_process(COMMAND "${ARCANUM_RUSTC}" ${map_rust_flags} --print target-libdir
+        OUTPUT_VARIABLE map_libdir OUTPUT_STRIP_TRAILING_WHITESPACE)
+    execute_process(COMMAND "${ARCANUM_RUSTC}" --version OUTPUT_VARIABLE map_compiler)
+    string(REGEX MATCH "[0-9]+[.][0-9]+[.][0-9]+" map_version "${map_compiler}")
+    file(GLOB map_std "${map_libdir}/libstd-*.rlib")
+endif()
+if(NOT map_std OR map_version VERSION_LESS 1.65)
+    if(ARCANUM_RUST_MAPS STREQUAL "ON")
+        message(FATAL_ERROR "Rust 1.65+ and the target standard library are required for parallel HD maps")
+    endif()
+    message(STATUS "HD maps: serial C encoder (Rust toolchain unavailable)")
+    return()
+endif()
+
+message(STATUS "HD maps: parallel Rust encoder (${map_version})")
+set(map_source "${CMAKE_CURRENT_SOURCE_DIR}/src/ui/map_tiles.rs")
+set(map_library "${CMAKE_CURRENT_BINARY_DIR}/${CMAKE_STATIC_LIBRARY_PREFIX}map_tiles${CMAKE_STATIC_LIBRARY_SUFFIX}")
+add_custom_command(OUTPUT "${map_library}"
+    COMMAND "${ARCANUM_RUSTC}" --edition=2021 --crate-type=staticlib -O -C panic=abort
+        ${map_rust_flags} "${map_source}" -o "${map_library}"
+    DEPENDS "${map_source}" VERBATIM)
+add_custom_target(map-tiles DEPENDS "${map_library}")
+add_dependencies(arcanum-ce map-tiles)
+set_property(SOURCE src/ui/modern_map_generator.c APPEND PROPERTY COMPILE_DEFINITIONS
+    "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,arcanum-ce>:ARCANUM_RUST_MAPS>")
+target_link_libraries(arcanum-ce PRIVATE "${map_library}")
+if(WIN32)
+    target_link_libraries(arcanum-ce PRIVATE ws2_32 userenv advapi32 bcrypt ntdll dbghelp)
+elseif(APPLE)
+    target_link_libraries(arcanum-ce PRIVATE "-framework Security" "-framework CoreFoundation")
+else()
+    target_link_libraries(arcanum-ce PRIVATE pthread ${CMAKE_DL_LIBS} m)
+endif()

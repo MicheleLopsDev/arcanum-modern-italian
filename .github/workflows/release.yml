@@ -91,6 +91,7 @@ jobs:
           python3 tests/test_linux_package.py
           python3 tests/test_house_catalog.py
           ./build.sh
+          test -s build/linux-x64/libmap_tiles.a
           cmake --build build/linux-x64 --target check-name-input check-gamepad check-save-directory
           (cd "$(mktemp -d)" && "$GITHUB_WORKSPACE/build/linux-x64/check-save-directory")
           build/linux-x64/check-name-input
@@ -151,8 +152,20 @@ jobs:
           root = Path(os.environ['LLVM_MINGW'])
           root.mkdir()
           subprocess.run(['tar', '-xJf', archive, '--strip-components=1', '-C', root], check=True)
+          # The Linux runner needs Rust's Windows standard library for LLVM-MinGW.
+          rust = root.parent / 'rust-windows'
+          rust.mkdir()
+          for component, digest in (
+              ('rustc-1.85.1-x86_64-unknown-linux-gnu', '92a5c532b9e87912190128704e0d65825912e3b08a6ee9203c4068d6d1df62c4'),
+              ('rust-std-1.85.1-x86_64-pc-windows-gnu', 'ed4b5a41a7c992bb7c8e997f7669c1d0997f25d9ca41eb113d6d9dfb11ddecae'),
+          ):
+              name = component + '.tar.xz'
+              archive = download(root.parent, name, 'https://static.rust-lang.org/dist/2025-03-18/' + name, digest)
+              subprocess.run(['tar', '-xJf', archive, '--strip-components=2', '-C', rust], check=True)
           PY
+          export PATH="$RUNNER_TEMP/rust-windows/bin:$PATH"
           bash ./build-windows.sh
+          test -s build/windows-x64/libmap_tiles.a
           cmake --build build/windows-x64 --target check-utf8-files check-name-input check-gamepad check-save-directory worlded-native-inventory
       - name: Build setup and verify ZIP
         run: |
@@ -344,7 +357,9 @@ jobs:
       MAC_SOURCES: dist/ArcanumModern-dependency-sources-macos-${{ matrix.arch }}.zip
     steps:
       - uses: actions/checkout@v7.0.1
-      - run: bash ./build-macos.sh
+      - run: |
+          bash ./build-macos.sh
+          test -s "$MAC_BUILD/libmap_tiles.a"
       - name: Test character and save names
         run: |
           cmake --build "$MAC_BUILD" --target check-name-input check-gamepad check-save-directory

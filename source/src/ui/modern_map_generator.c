@@ -37,6 +37,23 @@
 #define MAPGEN_TILE 1024
 #define MAPGEN_VERSION 2
 
+typedef struct MapTilePool MapTilePool;
+#ifdef ARCANUM_RUST_MAPS
+// Matches TileView in map_tiles.rs. Both pointers are borrowed for submit only.
+typedef struct MapTileView {
+    const Uint32* pixels;
+    int pitch, width, height;
+    unsigned int masks[3], shifts[3];
+    const char* folder;
+    int x, y;
+} MapTileView;
+
+extern MapTilePool* map_tiles_start(unsigned int count, bool (*writer)(const char*, const unsigned char*, int, int));
+extern bool map_tiles_submit(MapTilePool* pool, const MapTileView* view);
+extern int map_tiles_collect(MapTilePool* pool, bool wait);
+extern void map_tiles_stop(MapTilePool* pool);
+#endif
+
 typedef struct MapGenTask {
     char module[260], source[260];
     int id;
@@ -52,15 +69,21 @@ typedef struct MapGenWalk {
 static char* mapgen_status_path;
 static ModernMapProgress mapgen_progress;
 static SDL_IOStream* mapgen_log;
+static Uint64 mapgen_last_flush;
 void sub_43AAB0(void);
 
 static void SDLCALL mapgen_log_output(void* userdata, int category, SDL_LogPriority priority, const char* message)
 {
-    (void)userdata; (void)category; (void)priority;
+    (void)userdata; (void)category;
     if (mapgen_log) {
         SDL_WriteIO(mapgen_log, message, strlen(message));
         SDL_WriteIO(mapgen_log, "\n", 1);
-        SDL_FlushIO(mapgen_log);
+        // SDL_FlushIO also syncs the file to disk. Batch routine sector messages.
+        Uint64 now = SDL_GetTicks();
+        if (priority >= SDL_LOG_PRIORITY_WARN || now - mapgen_last_flush >= 1000) {
+            SDL_FlushIO(mapgen_log);
+            mapgen_last_flush = now;
+        }
     }
 }
 
@@ -111,6 +134,20 @@ static bool mapgen_link(const char* source, const char* destination)
 #endif
 }
 
+// Small, disposable sandbox files are rewritten on every preparation. A
+// checked close suffices here, without forcing a disk sync per prototype.
+static bool mapgen_copy_small(const char* source, const char* target, Uint64 expected)
+{
+    size_t size;
+    void* bytes = SDL_LoadFile(source, &size);
+    if (!bytes) return false;
+    SDL_IOStream* file = size == expected ? SDL_IOFromFile(target, "wb") : NULL;
+    bool ok = file && (!size || SDL_WriteIO(file, bytes, size) == size);
+    if (file && !SDL_CloseIO(file)) ok = false;
+    SDL_free(bytes);
+    return ok;
+}
+
 static SDL_EnumerationResult SDLCALL mapgen_walk(void* userdata, const char* directory, const char* name)
 {
     MapGenWalk* walk = userdata;
@@ -140,6 +177,8 @@ static SDL_EnumerationResult SDLCALL mapgen_walk(void* userdata, const char* dir
                 SDL_PathInfo previous;
                 ok = (SDL_GetPathInfo(target, &previous) && previous.size == info.size)
                     || mapgen_link(source, target) || SDL_CopyFile(source, target);
+            } else if (info.size <= 1024 * 1024) {
+                ok = mapgen_copy_small(source, target, info.size);
             } else {
                 ok = SDL_CopyFile(source, target);
             }
@@ -586,11 +625,23 @@ static bool mapgen_tile_valid(const char* folder, int x, int y, int width, int h
     return true;
 }
 
-static bool mapgen_save_tile(TigVideoBuffer* buffer, const char* folder, int x, int y, int width, int height)
+static bool mapgen_save_tile(MapTilePool* pool, TigVideoBuffer* buffer, const char* folder, int x, int y, int width, int height)
 {
     TigVideoBufferData data;
     if (tig_video_buffer_lock(buffer) != TIG_OK) return false;
     if (tig_video_buffer_data(buffer, &data) != TIG_OK) {tig_video_buffer_unlock(buffer); return false;}
+#ifdef ARCANUM_RUST_MAPS
+    if (pool) {
+        MapTileView tile = { data.pixels, data.pitch, width, height,
+            { tig_color_red_mask, tig_color_green_mask, tig_color_blue_mask },
+            { tig_color_red_shift, tig_color_green_shift, tig_color_blue_shift },
+            folder, x, y };
+        bool submitted = data.bpp == 32 && data.width >= width && data.height >= height
+            && map_tiles_submit(pool, &tile);
+        tig_video_buffer_unlock(buffer);
+        return submitted;
+    }
+#endif
     bool ok = true;
     for (int level = 0; level < 4 && ok; level++) {
         int step = 1 << level, w = (width + step - 1) / step, h = (height + step - 1) / step;
@@ -626,6 +677,23 @@ static bool mapgen_save_tile(TigVideoBuffer* buffer, const char* folder, int x, 
     }
     tig_video_buffer_unlock(buffer);
     return ok;
+}
+
+// Never report a tile or certify a map before all four PNGs have been renamed.
+static bool mapgen_collect(MapTilePool* pool, bool wait)
+{
+#ifdef ARCANUM_RUST_MAPS
+    if (pool) {
+        int written = map_tiles_collect(pool, wait);
+        if (written < 0) {
+            SDL_Log("HD map worker failed to write a tile");
+            return false;
+        }
+        mapgen_progress.done += written;
+        if (written) mapgen_report(1);
+    }
+#endif
+    return true;
 }
 
 static bool mapgen_render(tig_window_handle_t window, const TownMapInfo* map, int x, int y)
@@ -726,8 +794,9 @@ static bool mapgen_manifest(const char* folder, const char* module, MapGenTask* 
     return ok;
 }
 
-static int mapgen_run(const char* game_root, int tile_limit, int town_id)
+static int mapgen_run(const char* game_root, int tile_limit, int town_id, MapTilePool* pool)
 {
+    Uint64 begin = SDL_GetTicks();
     Uint64 signature;
     if (!mapgen_fingerprint(game_root, &signature)) return 10;
     char stamp[80];
@@ -749,7 +818,9 @@ static int mapgen_run(const char* game_root, int tile_limit, int town_id)
         if (!ok) return 13;
     }
     if (!mapgen_chdir(sandbox)) return 14;
+    Uint64 copied = SDL_GetTicks();
     SDL_SetHintWithPriority(SDL_HINT_VIDEO_DRIVER, "dummy", SDL_HINT_OVERRIDE);
+    SDL_SetHintWithPriority(SDL_HINT_AUDIO_DRIVER, "dummy", SDL_HINT_OVERRIDE);
     SDL_SetHintWithPriority(SDL_HINT_RENDER_DRIVER, "software", SDL_HINT_OVERRIDE);
     highres_config_load();
     TigInitInfo init = {0};
@@ -783,7 +854,9 @@ static int mapgen_run(const char* game_root, int tile_limit, int town_id)
             * ((tasks[i].info.height + MAPGEN_TILE - 1) / MAPGEN_TILE);
     if (!count || !mapgen_progress.total) return 19;
     mapgen_report(1);
-    SDL_Log("HD map catalog: %zu maps, %llu tiles", count, mapgen_progress.total);
+    SDL_Log("HD map catalog: %zu maps, %llu tiles, staging_ms=%llu indexing_ms=%llu",
+        count, mapgen_progress.total, (unsigned long long)(copied - begin),
+        (unsigned long long)(SDL_GetTicks() - copied));
     char previous_module[260] = "", previous_map[260] = "";
     int generated = 0;
     for (size_t i = 0; i < count; i++) {
@@ -836,13 +909,20 @@ static int mapgen_run(const char* game_root, int tile_limit, int town_id)
                     TigVideoBuffer* buffer;
                     tig_window_vbid_get(game.iso_window_handle, &buffer);
                     if (!mapgen_render(game.iso_window_handle, &task->info, x, y)
-                        || !mapgen_save_tile(buffer, folder, x / MAPGEN_TILE, y / MAPGEN_TILE, w, h)) return 25;
+                        || !mapgen_save_tile(pool, buffer, folder, x / MAPGEN_TILE, y / MAPGEN_TILE, w, h)) return 25;
                     generated++;
+                    if (pool) {
+                        bool limit = tile_limit > 0 && generated >= tile_limit;
+                        if (!mapgen_collect(pool, limit)) return 25;
+                        if (limit) return 75;
+                        continue;
+                    }
                 }
                 mapgen_progress.done++; mapgen_report(1);
                 if (tile_limit > 0 && generated >= tile_limit) return 75;
             }
         }
+        if (!mapgen_collect(pool, true)) return 25;
         char marker[100]; SDL_snprintf(marker, sizeof(marker), "1 %d %d 1024 4\n", task->info.width, task->info.height);
         if (!mapgen_atomic_text(complete, marker)) return 26;
         SDL_free(complete); SDL_free(source_stamp); SDL_free(folder); SDL_free(module_folder);
@@ -894,7 +974,26 @@ int modern_maps_generate(const char* game_root, int tile_limit, int town_id)
     SDL_Log("HD map preparation: %s", game_root);
     mapgen_status_path = mapgen_join(game_root, "modern-ui/.map-work/progress");
     mapgen_report(0);
-    int result = !town_id && (modern_maps_cached_ready() || modern_maps_ready()) ? 0 : mapgen_run(game_root, tile_limit, town_id);
+    int result = 0;
+    if (town_id || !(modern_maps_cached_ready() || modern_maps_ready())) {
+        MapTilePool* pool = NULL;
+        Uint64 start = SDL_GetTicks();
+#ifdef ARCANUM_RUST_MAPS
+        int workers = SDL_clamp(SDL_GetNumLogicalCPUCores() - 1, 1, 8);
+        const char* requested = SDL_getenv("ARCANUM_MAP_THREADS");
+        if (requested && requested[0] >= '0' && requested[0] <= '8' && !requested[1])
+            workers = requested[0] - '0';
+        if (workers) pool = map_tiles_start(workers, mapgen_write_png);
+        SDL_Log("HD map encoding: requested workers=%d", workers);
+#endif
+        const char* backend = pool ? "Rust" : "C";
+        result = mapgen_run(game_root, tile_limit, town_id, pool);
+#ifdef ARCANUM_RUST_MAPS
+        if (pool) map_tiles_stop(pool);
+#endif
+        SDL_Log("HD map encoding: backend=%s tiles=%llu elapsed_ms=%llu result=%d",
+            backend, mapgen_progress.done, (unsigned long long)(SDL_GetTicks() - start), result);
+    }
     if (result) SDL_Log("HD map preparation stopped: code %d (%s)", result, SDL_GetError());
     mapgen_report(result ? 3 : 2);
     SDL_free(mapgen_status_path); mapgen_status_path = NULL;

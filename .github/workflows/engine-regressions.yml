@@ -28,3 +28,9 @@ jobs:
       - name: Check movie audio synchronization
         if: ${{ !cancelled() }}
         run: python3 tests/test_movie_audio_sync.py
+      - name: Check HD map pixels and worker completion
+        if: ${{ !cancelled() }}
+        run: |
+          python3 tests/test_map_lighting.py
+          rustc --edition=2021 --test -O source/src/ui/map_tiles.rs -o "$RUNNER_TEMP/test-map-tiles"
+          "$RUNNER_TEMP/test-map-tiles"

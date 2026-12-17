@@ -1016,6 +1016,9 @@ bool sub_4DA360(int x, int y, tig_color_t color, tig_color_t* colors)
         || dx + 2 >= dword_603418
         || dy < 0
         || dy + 2 >= dword_60341C) {
+        // A clipped tile has no light samples. The non-interpolated path in
+        // tile_draw_iso still reads colors[0], even for the first tile drawn.
+        colors[0] = color;
         light_buffers_unlock();
         return false;
     }
