@@ -1,6 +1,7 @@
 #include "ui/modern_movie.h"
 #include "ui/modern_ui.h"
 #include "ui/modern_gamepad.h"
+#include <string.h>
 #include <tig/tig.h>
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
@@ -21,7 +22,9 @@ typedef struct Movie {
     ModernPadState pad;
     bool skip_pad;
     Uint64 start;
-    double end_time;
+    double end_time, frame_duration, audio_origin;
+    Uint64 audio_bytes, audio_byte_rate;
+    unsigned audio_resyncs;
 } Movie;
 
 static bool movie_quit;
@@ -60,6 +63,41 @@ static void movie_wait(Movie* movie, double seconds)
     }
 }
 
+// The last picture can finish while the stream still has input to consume.
+// Flush conversion and give that tail a short, event-responsive opportunity
+// to drain. SDL's input queue does not measure hardware playback latency.
+static void movie_finish_audio(Movie* movie)
+{
+    if (!movie->sound || movie->stopped)
+        return;
+    if (!SDL_GetAudioStreamDevice(movie->sound) || SDL_AudioStreamDevicePaused(movie->sound)) {
+        SDL_Log("Movie audio tail: inactive device");
+        return;
+    }
+    if (!SDL_FlushAudioStream(movie->sound)) {
+        SDL_Log("Movie audio tail: flush failed");
+        return;
+    }
+    const Uint64 drain_limit_ns = 250 * SDL_NS_PER_MS;
+    Uint64 started = SDL_GetTicksNS();
+    while (!movie->stopped) {
+        int queued = SDL_GetAudioStreamQueued(movie->sound);
+        if (queued < 0) {
+            SDL_Log("Movie audio tail: queue query failed");
+            return;
+        }
+        if (!queued)
+            return;
+        if (SDL_GetTicksNS() - started >= drain_limit_ns) {
+            SDL_Log("Movie audio tail: drain timed out");
+            return;
+        }
+        movie_events(movie);
+        if (!movie->stopped && SDL_GetTicksNS() - started < drain_limit_ns)
+            SDL_Delay(2);
+    }
+}
+
 static AVCodecContext* movie_decoder(AVStream* stream)
 {
     const AVCodec* codec = avcodec_find_decoder(stream->codecpar->codec_id);
@@ -69,6 +107,47 @@ static AVCodecContext* movie_decoder(AVStream* stream)
     if (avcodec_parameters_to_context(context, stream->codecpar) < 0
         || avcodec_open2(context, codec, NULL) < 0) avcodec_free_context(&context);
     return context;
+}
+
+// The audio device keeps draining during a main-thread stall. Once it
+// underruns, let the picture clock wait for the remaining audio instead of
+// letting the picture end early and destroying a still-queued audio tail.
+static bool movie_is_bink(const Movie* movie)
+{
+    return strcmp(movie->format->iformat->name, "bink") == 0;
+}
+
+static bool movie_audio_put(Movie* movie, const void* data, int bytes)
+{
+    if (movie->started && movie->audio_byte_rate) {
+        // SDL reports input bytes consumed, not the physical playback position.
+        int queued = SDL_GetAudioStreamQueued(movie->sound);
+        if (queued >= 0 && (Uint64)queued <= movie->audio_bytes) {
+            Uint64 now = SDL_GetTicksNS();
+            Uint64 elapsed_ns = now - movie->start;
+            double elapsed = elapsed_ns / 1e9;
+            double consumed = (double)(movie->audio_bytes - (Uint64)queued) / movie->audio_byte_rate;
+            double lag = elapsed - movie->audio_origin - consumed;
+            // Do not infer a stall from missing audio packets alone.
+            // Rebase at most by how far the main thread missed picture time.
+            double media_time = movie->end_time;
+            if (!movie_is_bink(movie))
+                media_time -= movie->frame_duration;
+            double late = elapsed - media_time;
+            if (lag > late)
+                lag = late;
+            if (lag > movie->frame_duration) {
+                double lag_ns = lag * 1e9;
+                movie->start += lag_ns < elapsed_ns ? (Uint64)lag_ns : elapsed_ns;
+                if (movie->audio_resyncs++ < 8)
+                    SDL_Log("Movie audio resync: lag_ms=%.0f", lag * 1e3);
+            }
+        }
+    }
+    if (!SDL_PutAudioStreamData(movie->sound, data, bytes))
+        return false;
+    movie->audio_bytes += (Uint64)bytes;
+    return true;
 }
 
 static bool movie_audio(Movie* movie, AVFrame* frame)
@@ -84,10 +163,19 @@ static bool movie_audio(Movie* movie, AVFrame* frame)
             movie->silent = true;
             return true;
         }
-        if (movie->started) SDL_ResumeAudioStreamDevice(movie->sound);
+        if (frame->sample_rate > 0)
+            movie->audio_byte_rate = (Uint64)frame->sample_rate * channels * sizeof(float);
+        if (movie->started) {
+            // Bink returns a frame's audio before its picture, and audio PTS
+            // skips frames without audio. Use the end of the last picture,
+            // not the wall time (which may already include a stall).
+            movie->audio_origin = movie_is_bink(movie)
+                ? movie->end_time : (SDL_GetTicksNS() - movie->start) / 1e9;
+            SDL_ResumeAudioStreamDevice(movie->sound);
+        }
     }
     if (frame->format == AV_SAMPLE_FMT_FLT)
-        return SDL_PutAudioStreamData(movie->sound, frame->data[0], frame->nb_samples * channels * sizeof(float));
+        return movie_audio_put(movie, frame->data[0], frame->nb_samples * channels * sizeof(float));
     if (frame->format != AV_SAMPLE_FMT_FLTP) return false;
     size_t size = (size_t)frame->nb_samples * channels * sizeof(float);
     float* samples = SDL_malloc(size);
@@ -95,7 +183,7 @@ static bool movie_audio(Movie* movie, AVFrame* frame)
     for (int n = 0; n < frame->nb_samples; n++)
         for (int c = 0; c < channels; c++)
             samples[n * channels + c] = ((const float*)frame->extended_data[c])[n];
-    bool ok = SDL_PutAudioStreamData(movie->sound, samples, (int)size);
+    bool ok = movie_audio_put(movie, samples, (int)size);
     SDL_free(samples);
     return ok;
 }
@@ -136,6 +224,7 @@ static bool movie_video(Movie* movie, AVFrame* frame)
         if (movie->sound) SDL_ResumeAudioStreamDevice(movie->sound);
     }
     movie->end_time = timestamp + duration;
+    movie->frame_duration = duration;
     return true;
 }
 
@@ -204,7 +293,10 @@ static int movie_play(const char* path, TigMovieFlags flags, int sound_track)
     if (ok && !movie.stopped && read_result == AVERROR_EOF) {
         ok = movie_decode(&movie, movie.video, NULL, true);
         if (ok && movie.audio) ok = movie_decode(&movie, movie.audio, NULL, false);
-        if (movie.started) movie_wait(&movie, movie.end_time);
+        if (ok && movie.started) {
+            movie_wait(&movie, movie.end_time);
+            movie_finish_audio(&movie);
+        }
     }
     SDL_DestroyAudioStream(movie.sound); movie.sound = NULL;
     while (!movie_quit && movie.skip_key != SDL_SCANCODE_UNKNOWN && tig_kb_is_key_pressed(movie.skip_key)) {
