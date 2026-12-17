@@ -80,6 +80,11 @@ def validate_dependencies(output):
     return dependencies
 
 
+def copy_install_notice(destination, arch):
+    name = {'arm64': 'INSTALL.txt', 'x86_64': 'INSTALL-INTEL.txt'}[arch]
+    shutil.copyfile(ROOT/'tools/macos'/name, destination)
+
+
 def package(app, build_dir, output, *, arch='arm64'):
     info = plistlib.loads((app/'Contents/Info.plist').read_bytes())
     executable = info['CFBundleExecutable']
@@ -186,7 +191,7 @@ def package(app, build_dir, output, *, arch='arm64'):
                 shutil.copyfile(directory/extra, licenses/(name+'-'+Path(extra).parent.name+'.txt'))
         stb = (ROOT/'source/third_party/stb/stb_truetype.h').read_text()
         (licenses/'stb.txt').write_text(stb[stb.rindex('/*\n---'):])
-        shutil.copyfile(ROOT/'tools/macos/INSTALL.txt', notices/'INSTALL.txt')
+        copy_install_notice(notices/'INSTALL.txt', arch)
         (notices/'README.md').write_text((ROOT/'README.md').read_text().replace('(resources/aid/LICENSE.txt)', '(licenses/aid.txt)').replace('(source/LICENSE.md)', '(licenses/arcanum-ce.md)').replace('(source/README.md)', '(https://github.com/adraenor/arcanum-modern/blob/main/source/README.md)').replace('(docs/repository.md)', '(https://github.com/adraenor/arcanum-modern/blob/main/docs/repository.md)').replace('(game/modern-ui/', '(../modern-ui/').replace('(docs/development.md', '(https://github.com/adraenor/arcanum-modern/blob/main/docs/development.md').replace('(docs/screenshots/', '(https://raw.githubusercontent.com/adraenor/arcanum-modern/main/docs/screenshots/'))
         git = ['git', '-c', f'safe.directory={ROOT}', '-C', str(ROOT)]
         manifest = {

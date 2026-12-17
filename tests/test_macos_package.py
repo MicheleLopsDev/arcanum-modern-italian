@@ -3,6 +3,7 @@
 import importlib.util
 from pathlib import Path
 import struct
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -13,6 +14,24 @@ spec.loader.exec_module(package)
 
 
 class MacPackageTests(unittest.TestCase):
+    def test_install_notice_matches_packaged_architecture(self):
+        arm_reference = package.ROOT/'tools/macos/INSTALL.txt'
+        intel_reference = package.ROOT/'tools/macos/INSTALL-INTEL.txt'
+        with tempfile.TemporaryDirectory() as work:
+            output = Path(work)/'INSTALL.txt'
+            package.copy_install_notice(output, 'arm64')
+            self.assertEqual(output.read_bytes(), arm_reference.read_bytes())
+            package.copy_install_notice(output, 'x86_64')
+            self.assertEqual(output.read_bytes(), intel_reference.read_bytes())
+            text = output.read_text(encoding='utf-8')
+            self.assertIn('experimental macOS Intel (x86_64)', text)
+            self.assertIn('stop and report the exact', text)
+            self.assertIn('Do not disable or work around macOS protections', text)
+            self.assertNotIn('Open Anyway', text)
+            self.assertNotRegex(text, r'Requires macOS [0-9]')
+            with self.assertRaises(KeyError):
+                package.copy_install_notice(output, 'universal')
+
     def test_native_arm64_executable(self):
         package.validate_macho(struct.pack('<8I', 0xfeedfacf, 0x100000c, 0, 2, 0, 0, 0, 0))
 
