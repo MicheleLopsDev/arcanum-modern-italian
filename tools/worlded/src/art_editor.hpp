@@ -241,7 +241,8 @@ public:
             art_->set_anchor(r,f,x,point.y());changed();refresh();
         };
         connect(colors_,&QTableWidget::cellDoubleClicked,this,[this](int row,int col){guard([&]{
-            if(!art_)return;auto p=art_->palette(selectedPalette());int i=row*16+col;
+            if(!art_)return;
+            auto p=art_->palette(selectedPalette());int i=row*16+col;
             auto color=QColorDialog::getColor(QColor::fromRgb(p[i]),this,QString("Palette index %1").arg(i));
             if(color.isValid()){p[i]=color.rgb()&0xffffff;art_->set_palette(selectedPalette(),p);changed();refreshPalette();refresh();}
         });});
@@ -269,7 +270,8 @@ public:
         installDocument(std::move(next),QFileInfo(path).fileName(),QFileInfo(path).absoluteFilePath(),false);
     }
     void save(bool choose) {
-        if(!art_)return;auto path=path_;
+        if(!art_)return;
+        auto path=path_;
         if(choose || path.isEmpty())path=QFileDialog::getSaveFileName(this,"Save ART",path.isEmpty()?name_:path,"Arcanum art (*.art)");
         if(path.isEmpty())return;
         if(!path.endsWith(".art",Qt::CaseInsensitive))path+=".art";
