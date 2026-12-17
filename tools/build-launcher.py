@@ -11,7 +11,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def build(destination, target="windows", cache=ROOT/'build/uap-tools'):
+def build(destination, target="windows", cache=ROOT/'build/uap-tools', *, macos_arch="arm64"):
     spec = importlib.util.spec_from_file_location('uap_build', ROOT/'tools/build-uap.py')
     helper = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(helper)
@@ -29,23 +29,28 @@ def build(destination, target="windows", cache=ROOT/'build/uap-tools'):
     go = str(compiler/'go/bin/go')
     subprocess.run([go, 'test', './...'], cwd=ROOT/'tools/launcher', env=env, check=True)
     destination.parent.mkdir(parents=True, exist_ok=True)
-    target_os, target_arch = {'windows': ('windows', 'amd64'), 'linux': ('linux', 'amd64'), 'macos': ('darwin', 'arm64')}[target]
+    target_os, target_arch = {'windows': ('windows', 'amd64'), 'linux': ('linux', 'amd64'), 'macos': ('darwin', helper.macos_go_arch(macos_arch))}[target]
+    if target == 'macos' and target_arch == 'amd64':
+        env.update(GOAMD64='v1')
     flags = '-s -w -X main.buildVersion='+version + (' -H=windowsgui' if target == 'windows' else '')
     subprocess.run([go, 'build', '-buildvcs=false', '-trimpath',
                     '-ldflags='+flags,
                     '-o', str(destination), '.'], cwd=ROOT/'tools/launcher',
                    env=dict(env, GOOS=target_os, GOARCH=target_arch), check=True)
-    test_binary = ROOT/('build/launcher/launcher-tests.exe' if target == 'windows' else 'build/launcher/launcher-tests-'+target)
+    test_name = ('launcher-tests.exe' if target == 'windows' else 'launcher-tests-'+target)
+    if target == 'macos' and macos_arch == 'x86_64':
+        test_name += '-x86_64'
+    test_binary = ROOT/'build/launcher'/test_name
     test_binary.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run([go, 'test', '-c', '-o', str(test_binary)], cwd=ROOT/'tools/launcher',
                    env=dict(env, GOOS=target_os, GOARCH=target_arch), check=True)
     return destination
 
 
-def files(target="windows", build_dir=None):
+def files(target="windows", build_dir=None, *, macos_arch="arm64"):
     with tempfile.TemporaryDirectory(prefix='renaissance-launcher-') as directory:
         name = 'renaissance-launcher.exe' if target == 'windows' else 'renaissance-launcher'
-        binary = build(Path(directory)/name, target)
+        binary = build(Path(directory)/name, target, macos_arch=macos_arch)
         result = {name: binary.read_bytes()}
         if target != 'windows':
             ui = build_dir/'renaissance-launcher-ui'

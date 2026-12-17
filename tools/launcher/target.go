@@ -2,25 +2,29 @@ package main
 
 import "runtime"
 
-func targetName() string {
-	switch runtime.GOOS {
+func targetPackage(goos, goarch string) (target, archive string) {
+	switch goos {
 	case "windows":
-		return "windows-x86_64"
+		return "windows-x86_64", "ArcanumModern-windows-x64.zip"
 	case "darwin":
-		return "macos-arm64"
+		suffix := "arm64"
+		if goarch == "amd64" {
+			suffix = "x86_64"
+		}
+		return "macos-" + suffix, "ArcanumModern-macos-" + suffix + ".zip"
 	default:
-		return "linux-x86_64"
+		return "linux-x86_64", "ArcanumModern-linux-x64.zip"
 	}
 }
+
+func targetName() string {
+	target, _ := targetPackage(runtime.GOOS, runtime.GOARCH)
+	return target
+}
+
 func archiveName() string {
-	switch runtime.GOOS {
-	case "windows":
-		return "ArcanumModern-windows-x64.zip"
-	case "darwin":
-		return "ArcanumModern-macos-arm64.zip"
-	default:
-		return "ArcanumModern-linux-x64.zip"
-	}
+	_, archive := targetPackage(runtime.GOOS, runtime.GOARCH)
+	return archive
 }
 func gameRelative() string {
 	switch runtime.GOOS {
