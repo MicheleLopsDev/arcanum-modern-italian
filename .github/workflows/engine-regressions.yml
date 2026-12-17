@@ -28,6 +28,9 @@ jobs:
       - name: Check movie audio synchronization
         if: ${{ !cancelled() }}
         run: python3 tests/test_movie_audio_sync.py
+      - name: Check interface translations and language pack fallback
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_ui_localization.py
       - name: Check persistent quick slots and inventory references
         if: ${{ !cancelled() }}
         run: |

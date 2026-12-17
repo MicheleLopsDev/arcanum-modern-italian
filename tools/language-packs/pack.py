@@ -34,7 +34,9 @@ def check_catalogue(raw):
 
 def export_catalogue(ui, output):
     literal = r'"(?:[^"\\]|\\.)*"'
-    pair = re.compile(r'\b(?:tr|modern_ui_translate)\(\s*('+literal+r')\s*,\s*('+literal+r')\s*\)', re.S)
+    # The French argument may also be a call, e.g. tr(game_text(modern_map_text(512)), "...").
+    call = r'[A-Za-z_]\w*\((?:[^()"]|\([^()"]*\))*\)'
+    pair = re.compile(r'\b(?:tr|modern_ui_translate)\(\s*('+literal+'|'+call+r')\s*,\s*('+literal+r')\s*\)', re.S)
     keys = set()
     for path in ui.glob('modern*'):
         if path.suffix in ('.inc', '.c'):

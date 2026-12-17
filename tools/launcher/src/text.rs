@@ -58,6 +58,9 @@ fn spanish(en: &str) -> &str {
         "Automatic" => "Automático",
         "Disabled" => "Desactivado",
         "Available" => "Disponible",
+        "Unavailable" => "No disponible",
+        "Changes unavailable" => "Cambios no disponibles",
+        "List changed. Please select again." => "La lista ha cambiado. Vuelve a elegir.",
         "Active" => "Activo",
         "Installed" => "Instalado",
         "Update" => "Actualizar",
@@ -222,6 +225,31 @@ pub fn status_text(v: &View, language: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spanish_pack_menu_fallbacks() {
+        let _labels = crate::TEST_LABELS.lock().unwrap();
+        let lang = "es";
+        set_labels(lang, "en", HashMap::from([("Play".into(), "Jugar".into())]));
+        for (en, expected) in [
+            ("Unavailable", "No disponible"),
+            ("Changes unavailable", "Cambios no disponibles"),
+            (
+                "List changed. Please select again.",
+                "La lista ha cambiado. Vuelve a elegir.",
+            ),
+        ] {
+            assert_eq!(localized(lang, "", en), expected);
+        }
+        set_labels(
+            lang,
+            "en",
+            HashMap::from([("Unavailable".into(), "Sin acceso".into())]),
+        );
+        assert_eq!(localized(lang, "", "Unavailable"), "Sin acceso");
+        set_labels("", "", HashMap::new());
+    }
+
     #[test]
     fn spanish_locales() {
         for (locale, want) in [
