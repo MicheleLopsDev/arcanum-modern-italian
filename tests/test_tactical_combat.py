@@ -48,7 +48,7 @@ static ObjectNode turn={2};static ObjectNode* dword_5FC240=&turn;
 static bool tactical_enabled=true,combat_turn_based_active=true;
 static bool camera_blocked,companion_ai_enabled;
 static bool combat_companion_ai_apply(void){return false;}
-static int64_t selected;
+static int64_t selected,combat_mode_actor;
 static int64_t modern_party_selected(void){return selected;}
 static bool modern_combat_input_blocked(void){return camera_blocked;}
 static int combat_action_points=8,combat_required_action_points;
@@ -99,6 +99,11 @@ void combat_turn_based_end_critter_turn(int64_t obj);
 '''
 checks=r'''
 int main(void){
+ companion_ai_enabled=true;combat_mode_actor=2;turn.obj=3;
+ assert(!combat_input_actor()&&!combat_input_ready(2));
+ turn.obj=2;assert(combat_input_actor()==2&&combat_action_points==8);
+ combat_mode_actor=0;assert(!combat_input_actor());
+ companion_ai_enabled=false;
  assert(combat_input_actor()==2&&player_get_local_pc_obj()==1);
  assert(combat_input_ready(2)&&!combat_input_ready(1)&&!combat_input_ready(3));
  camera_blocked=true;

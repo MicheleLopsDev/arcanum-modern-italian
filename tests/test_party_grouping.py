@@ -71,9 +71,17 @@ int main(void){
  assert(modern_party_select(2));combat=true;
  assert(!modern_party_selected()&&!modern_party_set_grouped(2,true));
  combat=false;realtime=true;
- assert(!modern_party_selected()&&!modern_party_select(2)&&!modern_party_detached(2));
+ assert(!modern_party_selected()&&modern_party_select(2)&&modern_party_selected()==2);
+ assert(!modern_party_detached(2)&&!modern_party_set_grouped(2,true));
+ assert(!modern_party_select(3)&&modern_party_selected()==2);
+ assert(modern_party_select(0)&&!modern_party_selected()&&catchups==1);
  realtime=false;assert(modern_party_detached(2));
  assert(modern_party_set_grouped(2,true)&&!modern_party_detached(2));
+ realtime=true;assert(modern_party_select(2)&&modern_party_selected()==2);
+ assert(interruptions==1&&party_detached_count==0);
+ flags=OCF_FLEEING;assert(!modern_party_selected()&&!modern_party_select(2));flags=0;
+ assert(modern_party_select(2));realtime=false;
+ assert(!modern_party_selected()&&!modern_party_detached(2));
  dialog=true;assert(!modern_party_select(2));dialog=false;
  interruptible=false;assert(!modern_party_select(2)&&!modern_party_detached(2));
  interruptible=true;spells=OSF_MIND_CONTROLLED;assert(!modern_party_select(2));

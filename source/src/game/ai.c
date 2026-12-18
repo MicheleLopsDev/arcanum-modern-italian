@@ -306,6 +306,7 @@ void ai_process(int64_t obj)
     }
 
     if (combat_turn_based_is_active() && combat_player_controls(obj)) return;
+    if (combat_realtime_active() && obj == modern_party_selected()) return;
 
     if (modern_party_detached(obj) || (!ai_heal(&ai) && !ai_look_for_item(&ai))) {
         sub_4A92D0(&ai);

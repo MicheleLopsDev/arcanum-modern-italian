@@ -26,6 +26,7 @@ static struct {ObjectNode* head;} combat_critter_list;
 static ObjectNode* dword_5FC240;
 static bool tactical_enabled=true,combat_turn_based_active=true,loading,blocked;
 static bool companion_ai_enabled,companion_ai_requested,network,manual_cursor=true;
+static int64_t combat_mode_actor;
 static int ai_started,display_points;
 static int combat_action_points,combat_required_action_points,combat_turn_based_turn=1;
 static int64_t qword_5FC258;
@@ -36,7 +37,7 @@ static int starts[8];
 static bool obj_handle_is_valid(int64_t obj){return obj>0 && obj<8;}
 static bool critter_is_active(int64_t obj){return active[obj];}
 static bool combat_party_control_eligible(int64_t obj){return obj_handle_is_valid(obj) && controlled[obj];}
-static bool combat_player_controls(int64_t obj){return combat_party_control_eligible(obj)&&(!companion_ai_enabled||obj==1);}
+static bool combat_player_controls(int64_t obj){return combat_party_control_eligible(obj)&&(!companion_ai_enabled||obj==1||obj==combat_mode_actor);}
 static bool sub_4B7DC0(int64_t obj){(void)obj;return false;}
 static bool gamelib_in_load(void){return loading;}
 static int64_t combat_input_actor(void){return dword_5FC240 && combat_player_controls(dword_5FC240->obj)?dword_5FC240->obj:0;}
@@ -70,6 +71,7 @@ static void combat_turn_based_whos_turn_set(int64_t actor){
 }
 static void combat_turn_based_subturn_start(void){combat_turn_based_whos_turn_set(dword_5FC240->obj);}
 static void reset(void){
+    paused_turn.count=0;combat_mode_actor=0;
     companion_ai_enabled=companion_ai_requested=network=false;ai_started=0;
     shared_turn_count=0;memset(starts,0,sizeof(starts));
     memset(busy,0,sizeof(busy));memset(fidget,0,sizeof(fidget));
@@ -78,6 +80,36 @@ static void reset(void){
     combat_critter_list.head=nodes;combat_turn_based_whos_turn_set(1);
 }
 int main(void){
+    /* Repeated mode switches, including a save in real time, must not grant AP. */
+    reset();combat_action_points=4;assert(combat_shared_turn_select(2));combat_action_points=3;
+    for(int i=0;i<5;i++){
+        assert(shared_turn_pause());combat_turn_based_active=false;dword_5FC240=NULL;
+        assert(shared_turn_save());shared_turn_count=paused_turn.count=0;
+        assert(shared_turn_load()&&paused_turn.count==7&&shared_turn_count==2);
+        combat_turn_based_active=true;
+        nodes[0].next=&nodes[2];nodes[1].next=&nodes[0];combat_critter_list.head=&nodes[1];
+        dword_5FC240=shared_turn_order(paused_turn.order,paused_turn.count,paused_turn.first);
+        assert(dword_5FC240==nodes);
+        shared_turn_prefer(4);assert(dword_5FC240==nodes);
+        shared_turn_prefer(2);assert(dword_5FC240==&nodes[1]&&combat_critter_list.head==nodes);
+        combat_turn_based_subturn_start();assert(!paused_turn.count&&combat_action_points==3);
+        assert(combat_shared_turn_select(1)&&combat_action_points==4);
+        assert(combat_shared_turn_select(2)&&combat_action_points==3);
+    }
+    assert(starts[1]==1&&starts[2]==1);
+    assert(shared_turn_next()&&!shared_turn_next());
+    combat_turn_based_whos_turn_set(3);combat_action_points=2;
+    assert(shared_turn_pause());dword_5FC240=shared_turn_order(paused_turn.order,paused_turn.count,paused_turn.first);
+    combat_mode_actor=4;companion_ai_enabled=true;shared_turn_prefer(4);
+    assert(dword_5FC240==&nodes[2]&&!combat_input_actor());
+    combat_turn_based_subturn_start();assert(combat_action_points==2&&starts[3]==1);
+    /* An enemy who left the area cannot bring back a completed turn. */
+    assert(shared_turn_pause());nodes[1].next=&nodes[3];
+    dword_5FC240=shared_turn_order(paused_turn.order,paused_turn.count,paused_turn.first);
+    assert(dword_5FC240==&nodes[3]);combat_turn_based_subturn_start();
+    assert(combat_input_actor()==4&&!combat_shared_turn_available(1)&&!combat_shared_turn_available(2));
+    reset();combat_action_points=0;assert(shared_turn_pause());
+    combat_turn_based_subturn_start();assert(!combat_action_points&&starts[1]==1);
     reset();assert(combat_shared_turn_available(1)&&combat_shared_turn_available(2));
     assert(!combat_shared_turn_available(3)&&!combat_shared_turn_available(4));
     combat_action_points=6;assert(combat_shared_turn_select(2)&&combat_action_points==10);
@@ -114,9 +146,11 @@ int main(void){
     reset();loading=true;assert(!shared_turn_restore(1));loading=false;
     shared_turn_count=0;combat_turn_based_whos_turn_set(1);assert(combat_action_points==10&&starts[1]==2);
     reset();combat_action_points=6;assert(combat_shared_turn_select(2));combat_action_points=3;
+    combat_mode_actor=2;
     busy[2]=true;combat_companion_ai_set(true);combat_companion_ai_sync();
     assert(combat_companion_ai_get()&&combat_companion_ai_pending()&&combat_player_controls(2)&&combat_action_points==3);
     busy[2]=false;combat_companion_ai_sync();
+    assert(!combat_mode_actor);
     assert(!combat_companion_ai_pending()&&!combat_player_controls(2)&&combat_player_controls(1));
     assert(combat_action_points==3&&ai_started==1&&display_points==0&&!manual_cursor);
     assert(!combat_shared_turn_available(2));

@@ -36,27 +36,32 @@ bool modern_party_set_grouped(int64_t obj,bool grouped)
     return true;
 }
 
+static bool party_can_control(int64_t obj)
+{
+    return party_control_member(obj) && critter_is_active(obj)
+        && !(obj_field_int32_get(obj,OBJ_F_CRITTER_FLAGS)&(OCF_FLEEING|OCF_SPELL_FLEE|OCF_SURRENDERED))
+        && (!(obj_field_int32_get(obj,OBJ_F_SPELL_FLAGS)&OSF_MIND_CONTROLLED) || critter_can_command_familiar(obj));
+}
+
 int64_t modern_party_selected(void)
 {
-    if(combat_turn_based_is_active() || combat_realtime_active() || !modern_party_detached(party_selected)
-        || !critter_is_active(party_selected)
-        || (obj_field_int32_get(party_selected,OBJ_F_CRITTER_FLAGS)&(OCF_FLEEING|OCF_SPELL_FLEE|OCF_SURRENDERED))
-        || ((obj_field_int32_get(party_selected,OBJ_F_SPELL_FLAGS)&OSF_MIND_CONTROLLED) && !critter_can_command_familiar(party_selected)))party_selected=OBJ_HANDLE_NULL;
+    if(party_selected && (combat_turn_based_is_active() || !party_can_control(party_selected)
+        || (!combat_realtime_active() && !modern_party_detached(party_selected))))party_selected=OBJ_HANDLE_NULL;
     return party_selected;
 }
 
 bool modern_party_select(int64_t obj)
 {
     if(dialog_ui_is_in_dialog(player_get_local_pc_obj()))return false;
+    if(obj && (combat_turn_based_is_active() || !party_can_control(obj)))return false;
     if(obj!=party_selected && (intgame_mode_get()==INTGAME_MODE_SKILL || intgame_mode_get()==INTGAME_MODE_SPELL || intgame_mode_get()==INTGAME_MODE_ITEM))intgame_mode_set(INTGAME_MODE_MAIN);
     if(obj!=party_selected)dialog_speaker_set(OBJ_HANDLE_NULL);
     int64_t previous=modern_party_selected();
-    if(obj==OBJ_HANDLE_NULL){party_selected=OBJ_HANDLE_NULL;if(previous)ai_follower_release(previous,party_selected);return true;}
-    if(!party_control_member(obj) || !critter_is_active(obj)
-        || ((obj_field_int32_get(obj,OBJ_F_SPELL_FLAGS)&OSF_MIND_CONTROLLED) && !critter_can_command_familiar(obj))
-        || !modern_party_set_grouped(obj,false))return false;
+    /* Combat control neither detaches followers nor recalls them across the battlefield. */
+    bool realtime=combat_realtime_active();
+    if(obj && !realtime && !modern_party_set_grouped(obj,false))return false;
     party_selected=obj;
-    if(previous && previous!=obj)ai_follower_release(previous,party_selected);
+    if(!realtime && previous && previous!=obj)ai_follower_release(previous,party_selected);
     return modern_party_selected()==obj;
 }
 

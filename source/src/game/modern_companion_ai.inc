@@ -21,6 +21,8 @@ static bool combat_companion_ai_apply(void)
             || !anim_id_is_equal(&current,&fidget)))return false;
     }
     shared_turn_store();
+    /* A deliberate change of control supersedes the mode switch selection. */
+    combat_mode_actor=OBJ_HANDLE_NULL;
     companion_ai_enabled=companion_ai_requested;
     if(companion) {
         /* Clear the AI's no-progress detector without granting another turn. */

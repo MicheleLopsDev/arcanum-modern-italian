@@ -213,15 +213,20 @@ Choose an AZERTY or QWERTY preset or customize controls in **Options → Key bin
 shortcuts reactivate when you restock. **Transfer all** moves bag contents to
 or from a companion or container, leaving equipped and immovable items in place.
 
-**Companions.** Outside combat, click a portrait to control a companion and
-right-click the world to return to your character. Use `=` or `/` on the portrait
+**Companions.** Click a portrait to control a companion during exploration or
+real-time combat. Click the same portrait again or choose **Player** to return
+to your character. Outside combat, you can also right-click the world to
+return to your character. Use `=` or `/` on the portrait
 to regroup or detach them. Right-click a familiar’s portrait to give orders
 or dismiss it permanently.
 
 **Combat** starts in turn-based mode. Use the initiative bar to switch between
 allies with consecutive turns and action points left. **End turn** affects only the
 selected character. Choose **Auto allies** or **Manual allies** beside the combat
-log. In real time, companions act on their own. Your save remembers both settings.
+log. In real time, the other companions act on their own. Press **Space** to
+switch modes. Returning to turn-based combat resumes the round with the same
+initiative order and remaining action points. You control the selected companion
+when their turn comes, even with **Auto allies** on. Your save remembers both settings.
 
 **Maps and journal.** Drag to pan. Use **Note** to mark a spot by clicking or
 entering coordinates. In the journal, star a quest to mark it as a favorite

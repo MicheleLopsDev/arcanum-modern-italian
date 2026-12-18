@@ -98,6 +98,7 @@ static_assert(sizeof(CombatContext) == 0x68, "wrong size");
 void combat_tactical_enable(void);
 bool combat_tactical_enabled(void);
 void combat_party_engage(int64_t source_obj, int64_t target_obj);
+void combat_log_control(int64_t previous, int64_t actor, const char* reason);
 bool combat_player_controls(int64_t obj);
 bool combat_companion_ai_get(void);
 bool combat_companion_ai_pending(void);
