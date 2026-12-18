@@ -15,6 +15,8 @@ typedef struct MesFileEntry {
 } MesFileEntry;
 
 bool mes_load(const char* path, mes_file_handle_t* mes_file_handle_ptr);
+/* Load a separate long-text view only for the four opt-in written UI files. */
+bool mes_load_written_document(const char* path, bool utf8, mes_file_handle_t* classic, mes_file_handle_t* modern);
 bool mes_load_repository(const char* repository, const char* path, const char* cache_key, mes_file_handle_t* handle);
 void mes_get_msg(mes_file_handle_t mes_file_handle, MesFileEntry* mes_file_entry);
 bool mes_find_first(mes_file_handle_t mes_file_handle, MesFileEntry* mes_file_entry);
