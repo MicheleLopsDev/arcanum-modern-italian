@@ -159,5 +159,5 @@ with tempfile.TemporaryDirectory(prefix='arcanum-aid-test-') as directory:
     p = Path(directory)
     (p/'test.c').write_text(code)
     subprocess.run([os.environ.get('CC', 'cc'), '-std=c17', '-Wall', '-Wextra', '-Werror',
-                    '-I'+str(UI), str(p/'test.c'), '-o', str(p/'test')], check=True)
+                    '-I'+str(UI), '-I'+str(ROOT/'source/src'), str(p/'test.c'), '-o', str(p/'test')], check=True)
     subprocess.run([str(p/'test')], check=True)

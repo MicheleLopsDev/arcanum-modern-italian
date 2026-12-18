@@ -1535,7 +1535,7 @@ static void draw_menu_background(void)
 /* Localized engine strings are converted only at the presentation boundary. */
 static const char* game_text(const char* source)
 {
-    static char buffers[16][8192];
+    static char buffers[16][GAME_TEXT_PRESENTATION_CAPACITY];
     static unsigned next;
     char* result=buffers[next++%16];
     result[0]=0;from_game(source,result,8192);
@@ -3004,7 +3004,7 @@ static void load_settings(void)
         else if(sscanf(line,"FollowCamera=%d",&value)==1)follow_camera=value==1;
     }
     if (file) fclose(file);
-    const char* env = SDL_getenv("ARCANUM_GAME_ENCODING");
+    const char* env = SDL_getenv(GAME_TEXT_ENCODING_ENV);
     const char* selection = env && *env ? env : configured_encoding;
     encoding_source = env && *env ? "environment" : *configured_encoding ? "settings" : "default";
     game_encoding = parse_game_encoding(selection);
