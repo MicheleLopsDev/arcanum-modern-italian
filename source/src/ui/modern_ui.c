@@ -818,7 +818,13 @@ static ArtTexture* art_get(tig_art_id_t id)
     return art;
 }
 
-static bool draw_art_id(tig_art_id_t id, SDL_FRect rect, bool fit)
+typedef enum {
+    ART_DRAW_SUBMITTED,
+    ART_DRAW_ARTWORK_UNAVAILABLE,
+    ART_DRAW_SUBMISSION_REFUSED,
+} ArtDrawResult;
+
+static ArtDrawResult draw_art_id(tig_art_id_t id, SDL_FRect rect, bool fit)
 {
     if(skill_icons_texture && tig_art_type(id)==TIG_ART_TYPE_INTERFACE) {
         const int icons[]={279,280,282,278};
@@ -827,17 +833,19 @@ static bool draw_art_id(tig_art_id_t id, SDL_FRect rect, bool fit)
         for(int i=0;i<4;i++)if(tig_art_num_get(id)==icons[i]) {
             SDL_FRect src=cells[i];
             if(fit){float scale=fminf(rect.w/src.w,rect.h/src.h);rect.x+=(rect.w-src.w*scale)/2;rect.y+=(rect.h-src.h*scale)/2;rect.w=src.w*scale;rect.h=src.h*scale;}
-            return SDL_RenderTexture(renderer,skill_icons_texture,&src,&rect);
+            return SDL_RenderTexture(renderer,skill_icons_texture,&src,&rect)
+                ? ART_DRAW_SUBMITTED : ART_DRAW_SUBMISSION_REFUSED;
         }
     }
     ArtTexture* art=art_get(id);
-    if (!art || !art->texture) return false;
+    if (!art || !art->texture) return ART_DRAW_ARTWORK_UNAVAILABLE;
     if (fit) {
         float s=fminf(rect.w/art->width,rect.h/art->height);
         rect.x+=(rect.w-art->width*s)/2;rect.y+=(rect.h-art->height*s)/2;
         rect.w=art->width*s;rect.h=art->height*s;
     }
-    return SDL_RenderTexture(renderer,art->texture,NULL,&rect);
+    return SDL_RenderTexture(renderer,art->texture,NULL,&rect)
+        ? ART_DRAW_SUBMITTED : ART_DRAW_SUBMISSION_REFUSED;
 }
 
 static void draw_art(int number, SDL_FRect rect, bool fit)

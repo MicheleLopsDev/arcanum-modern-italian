@@ -13,9 +13,13 @@ UI = Path(__file__).resolve().parents[1] / "source/src/ui"
 
 def function(path, name):
     source = (UI / path).read_text()
-    match = re.search(r"^static (?:void|bool) " + name + r"\([^\n]*\)\n\{", source, re.M)
+    match = re.search(r"^static (?:void|ArtDrawResult) " + name + r"\([^\n]*\)\n\{", source, re.M)
     assert match, name
     return source[match.start():source.index("\n}", match.end()) + 2]
+
+
+result_type = re.search(r"typedef enum \{[^{}]*\} ArtDrawResult;", (UI / "modern_ui.c").read_text())
+assert result_type
 
 
 code = r'''
@@ -41,8 +45,9 @@ static const SDL_Color UI_RED_BORDER = {180, 40, 29, 255};
 static SDL_Texture texture;
 static SDL_Texture* skill_icons_texture;
 static void* renderer;
-static bool occupied, available, clipped;
-static int legacy_x, legacy_y, reads, artwork, marker_fill, marker_outline, labels, diagnostics;
+static bool occupied, available, submit_allowed, clipped;
+static int legacy_x, legacy_y, reads, submissions, artwork, marker_fill, marker_outline, labels, diagnostics;
+static const char* expected_reason;
 static int64_t inventory_hover;
 static float mouse_x, mouse_y;
 static const SDL_FRect bounds = {20, 40, 320, 32};
@@ -129,49 +134,60 @@ static bool SDL_RenderTexture(void* r, SDL_Texture* tex, const SDL_FRect* src, c
 {
     (void)r;
     assert(tex == &texture && src == NULL && same_rect(*dest, icon) && labels == 0);
-    artwork++;
-    return true;
+    submissions++;
+    if (submit_allowed) artwork++;
+    return submit_allowed;
 }
-void modern_diagnostic_log_append(const char* path, const char* previous, const char* message)
+static uint64_t SDL_GetTicks(void) { return UINT64_C(4294967321); }
+static void modern_diagnostic_log_append(const char* path, const char* previous, const char* message)
 {
     assert(strcmp(path, "ArcanumModern/inventory-icons.log") == 0);
     assert(strcmp(previous, "ArcanumModern/inventory-icons.previous.log") == 0);
-    assert(strstr(message, "0x0000000A unavailable") != NULL);
-    assert(strstr(message, "occupied slot") != NULL);
+    char expected[160];
+    assert(expected_reason);
+    snprintf(expected, sizeof(expected),
+        "ticks_ms=4294967321 event=inventory_icon_fallback reason=%s aid=0x0000000A fallback=attempted",
+        expected_reason);
+    assert(strcmp(message, expected) == 0);
     diagnostics++;
 }
-''' + function("modern_ui.c", "draw_art_id") + "\n" + function("modern_panels.inc", "inventory_grid") + r'''
-static void frame(int x, int y, bool has_item, bool has_icon)
+''' + result_type.group(0) + "\n" + function("modern_ui.c", "draw_art_id") + "\n" + function("modern_panels.inc", "inventory_grid") + r'''
+static void frame(int x, int y, bool has_item, bool has_icon, bool draw_allowed)
 {
     legacy_x = x;
     legacy_y = y;
     occupied = has_item;
     available = has_icon;
+    submit_allowed = draw_allowed;
     mouse_x = 25;
     mouse_y = 45;
     inventory_hover = 0;
-    reads = artwork = marker_fill = marker_outline = labels = 0;
+    reads = submissions = artwork = marker_fill = marker_outline = labels = 0;
     inventory_grid(bounds, x, y, 1, 0);
     assert(!clipped);
 }
-int main(void)
+int main(int argc, char** argv)
 {
-    frame(368, 49, true, true);
-    assert(reads == 1 && artwork == 1 && marker_fill == 0 && marker_outline == 0);
+    assert(argc == 2);
+    bool refusal_first = strcmp(argv[1], "submission_refused") == 0;
+    expected_reason = refusal_first ? "submission_refused" : "artwork_unavailable";
+
+    frame(368, 49, true, true, true);
+    assert(reads == 1 && submissions == 1 && artwork == 1 && marker_fill == 0 && marker_outline == 0);
     assert(inventory_hover == ITEM_HANDLE && labels == 1 && diagnostics == 0);
 
-    frame(368, 49, true, false);
-    assert(reads == 1 && artwork == 0 && marker_fill == 1 && marker_outline == 1);
+    frame(368, 49, true, refusal_first, false);
+    assert(reads == 1 && submissions == refusal_first && artwork == 0 && marker_fill == 1 && marker_outline == 1);
     assert(inventory_hover == ITEM_HANDLE && labels == 1 && diagnostics == 1);
 
-    frame(8, 209, true, false);
-    assert(reads == 1 && artwork == 0 && marker_fill == 1 && marker_outline == 1);
+    frame(8, 209, true, !refusal_first, false);
+    assert(reads == 1 && submissions == !refusal_first && artwork == 0 && marker_fill == 1 && marker_outline == 1);
     assert(inventory_hover == ITEM_HANDLE && labels == 1 && diagnostics == 1);
 
-    frame(8, 209, false, false);
-    assert(reads == 0 && artwork == 0 && marker_fill == 0 && marker_outline == 0);
+    frame(8, 209, false, false, false);
+    assert(reads == 0 && submissions == 0 && artwork == 0 && marker_fill == 0 && marker_outline == 0);
     assert(inventory_hover == 0 && labels == 0 && diagnostics == 1);
-    puts("PASS: missing Modern inventory/barter item icon remains distinguishable from an empty slot");
+    printf("PASS: occupied Modern inventory/barter marker and attempted diagnostic (%s first)\n", expected_reason);
 }
 '''
 with tempfile.TemporaryDirectory(prefix="arcanum-inventory-icon-") as directory:
@@ -181,4 +197,5 @@ with tempfile.TemporaryDirectory(prefix="arcanum-inventory-icon-") as directory:
     source.write_text(code)
     cc = shlex.split(os.environ.get("CC", "cc"))
     subprocess.run([*cc, "-std=c17", "-Wall", "-Wextra", str(source), "-o", str(executable), "-lm"], check=True)
-    subprocess.run([str(executable)], check=True)
+    for first in ("artwork_unavailable", "submission_refused"):
+        subprocess.run([str(executable), first], check=True)

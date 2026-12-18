@@ -297,15 +297,20 @@ static void inventory_grid(SDL_FRect r,int legacy_x,int legacy_y,int rows,int sc
             fill(footprint,UI_RED_WASH);outline(footprint,UI_RED_BORDER);
         }
         tig_art_id_t icon_id = obj_field_int32_get(obj, OBJ_F_ITEM_INV_AID);
-        if (!draw_art_id(icon_id, icon, true)) {
+        ArtDrawResult art_result = draw_art_id(icon_id, icon, true);
+        if (art_result != ART_DRAW_SUBMITTED) {
             /* The item is still present even when its artwork cannot be drawn. */
             fill(icon, (SDL_Color){86, 64, 35, 255});
             outline(icon, GOLD);
-            static bool logged_unavailable_icon;
-            if (!logged_unavailable_icon) {
-                logged_unavailable_icon = true;
-                char message[128];
-                snprintf(message, sizeof(message), "Modern inventory: item icon 0x%08X unavailable; showing occupied slot marker.", (unsigned)icon_id);
+            static bool logged_icon_fallback;
+            if (!logged_icon_fallback) {
+                logged_icon_fallback = true;
+                const char* reason = art_result == ART_DRAW_ARTWORK_UNAVAILABLE
+                    ? "artwork_unavailable" : "submission_refused";
+                char message[160];
+                snprintf(message, sizeof(message),
+                    "ticks_ms=%llu event=inventory_icon_fallback reason=%s aid=0x%08X fallback=attempted",
+                    (unsigned long long)SDL_GetTicks(), reason, (unsigned)icon_id);
                 modern_diagnostic_log_append("ArcanumModern/inventory-icons.log",
                     "ArcanumModern/inventory-icons.previous.log", message);
             }
