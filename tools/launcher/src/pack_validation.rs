@@ -184,6 +184,17 @@ pub(super) fn catalogue(data: &[u8]) -> Result<Catalogue> {
     Ok(c)
 }
 
+fn aid_literal_key(key: &str) -> bool {
+    static KEYS: LazyLock<HashSet<String>> = LazyLock::new(|| {
+        include_str!("../../../source/src/ui/modern_aid_literal_keys.inc")
+            .lines()
+            .filter_map(|line| line.strip_prefix("AID_LITERAL(")?.strip_suffix(')'))
+            .map(|literal| serde_json::from_str(literal).expect("generated AID literal key"))
+            .collect()
+    });
+    KEYS.contains(key)
+}
+
 pub(super) fn interface(bytes: &[u8]) -> Result<HashMap<String, String>> {
     static FORMAT: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"%[-+ #0'123456789.*$hljztL]*[diuoxXfFeEgGaAcspn%]|@[sktpid][0-9]+@").unwrap()
@@ -193,6 +204,10 @@ pub(super) fn interface(bytes: &[u8]) -> Result<HashMap<String, String>> {
         "invalid UTF-8 interface"
     );
     let text = std::str::from_utf8(bytes).context("invalid UTF-8 interface")?;
+    static TOKEN: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"@[sktpid][0-9]+@").unwrap());
+    // Ownership is compiled in; the pack cannot select the label type.
+    let mut seen = HashSet::new();
     let mut labels = HashMap::new();
     for (i, line) in text.split('\n').enumerate() {
         let line = line.strip_suffix('\r').unwrap_or(line);
@@ -200,18 +215,21 @@ pub(super) fn interface(bytes: &[u8]) -> Result<HashMap<String, String>> {
             continue;
         }
         let (key, value) = line.split_once('\t').unwrap_or((line, ""));
+        let aid_literal = aid_literal_key(key);
+        let tokens = if aid_literal { &*TOKEN } else { &*FORMAT };
         ensure!(
             !key.is_empty()
                 && !value.is_empty()
-                && !labels.contains_key(key)
+                && !seen.contains(key)
                 && !line.contains(['\r', '\0'])
                 && !value.contains('\t')
-                && labels.len() < MAX_MEMBERS
+                && seen.len() < MAX_MEMBERS
                 && key.matches('%').count() == value.matches('%').count()
-                && FORMAT
+                && (!aid_literal || !TOKEN.replace_all(value, "").contains('@'))
+                && tokens
                     .find_iter(key)
                     .map(|m| m.as_str())
-                    .eq(FORMAT.find_iter(value).map(|m| m.as_str())),
+                    .eq(tokens.find_iter(value).map(|m| m.as_str())),
             "invalid interface.tsv line {}",
             i + 1
         );
@@ -219,9 +237,13 @@ pub(super) fn interface(bytes: &[u8]) -> Result<HashMap<String, String>> {
             !FORMAT.find_iter(key).any(|m| m.as_str().ends_with('n')),
             "unsafe format"
         );
-        labels.insert(key.to_owned(), value.to_owned());
+        seen.insert(key);
+        // AID-only rows remain in the ZIP for the engine, never launcher labels.
+        if !aid_literal {
+            labels.insert(key.to_owned(), value.to_owned());
+        }
     }
-    ensure!(!labels.is_empty(), "empty catalogue");
+    ensure!(!seen.is_empty(), "empty catalogue");
     Ok(labels)
 }
 
