@@ -222,6 +222,30 @@ mod tests {
     }
 
     #[test]
+    fn auto_play_is_opt_in_and_survives_restart() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path();
+        assert!(!crate::load_preferences(root).auto_play);
+        std::fs::create_dir(root.join("modern-ui"))?;
+        std::fs::write(
+            root.join("modern-ui/launcher.json"),
+            br#"{"language":"fr"}"#,
+        )?;
+        for enabled in [false, true, false] {
+            let app = App::new(root.to_owned(), vec![], false);
+            let mut ui = Controls::new(&app, crate::load_preferences(root));
+            assert_eq!(ui.prefs.language, "fr");
+            assert_eq!(ui.prefs.auto_play, enabled);
+            app.set(|v| v.ready = true);
+            ui.tick();
+            ui.ready_at = Some(Instant::now() - Duration::from_secs(8));
+            assert_eq!(ui.tick() == Next::Launch, enabled);
+            ui.action("auto");
+        }
+        Ok(())
+    }
+
+    #[test]
     fn countdown_pauses_on_tabs_and_restarts_on_return() -> Result<()> {
         let tmp = tempfile::tempdir()?;
         let mut ui = controls(tmp.path());

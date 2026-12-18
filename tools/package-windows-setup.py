@@ -50,7 +50,7 @@ def extract_payload(archive, target):
         for name in names:
             if name in REQUIRED_FILES or name == manifest:
                 continue
-            if not re.fullmatch(r'ArcanumModern/licenses/(?:llvm\.txt|COPYING[\w.-]*)', name):
+            if not re.fullmatch(r'ArcanumModern/licenses/(?:llvm-mingw/)?(?:llvm\.txt|COPYING[\w.-]*)', name):
                 raise ValueError('Unexpected package file: '+name)
         hashes = metadata.get('sha256', {})
         if set(hashes) != set(names) - {manifest}:

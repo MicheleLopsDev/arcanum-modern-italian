@@ -127,13 +127,14 @@ If a launcher from version 2.3.2 or earlier stays offline, close the game and
 follow the [one-time launcher repair instructions](https://github.com/adraenor/arcanum-modern/releases/tag/v2.3.3).
 You can keep your existing game installation, saves and settings.
 
-The Windows setup and all three platform ZIPs include the Renaissance launcher.
+The Windows setup and all platform ZIPs include the Renaissance launcher.
 Desktop shortcuts, the macOS application and the Play scripts open it. It downloads
 and installs newer stable releases before starting the game. Release notes are
 displayed in a scrollable panel in their published language.
 
-Choose **Play without updating** to use the installed version, or turn off
-**Launch the game automatically** to keep reading. The launcher supports English, French and Spanish. An unavailable connection does not prevent playing. Updates preserve
+By default, the launcher waits for you to press **Play**. Check **Launch the game
+automatically** to start after the countdown. The launcher remembers your choice.
+Choose **Play without updating** to use the installed version. The launcher supports English, French and Spanish. An unavailable connection does not prevent playing. Updates preserve
 saves, settings, custom portraits and backgrounds; failed installations are rolled
 back. Opening the game executable directly also opens the launcher. The game
 itself does not check for updates.

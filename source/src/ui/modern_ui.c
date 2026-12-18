@@ -11,6 +11,7 @@
 #include "ui/modern_gamepad.h"
 #include "game/modern_save_directory.h"
 #include "ui/modern_version.h"
+#include "ui/modern_ui_images.h"
 
 #include <math.h>
 #include <limits.h>

@@ -23,8 +23,23 @@ include("../tools/cmake/ffmpeg.cmake")
 # ARCANUM
 # ------------------------------------------------------------------------------
 
+set(ui_images
+    "${CMAKE_CURRENT_SOURCE_DIR}/../game/modern-ui/confirmation.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../game/modern-ui/gamepad-wheel.png")
+set(ui_data "${CMAKE_CURRENT_BINARY_DIR}/modern_ui_images.c")
+add_custom_command(OUTPUT "${ui_data}"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../tools/embed-ui.py" "${ui_data}" ${ui_images}
+    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../tools/embed-ui.py" ${ui_images}
+    VERBATIM)
+add_library(modern-ui-images OBJECT "${ui_data}")
+set_target_properties(modern-ui-images PROPERTIES POSITION_INDEPENDENT_CODE ON)
+add_executable(check-ui-images EXCLUDE_FROM_ALL "../tests/test_ui_images.c" $<TARGET_OBJECTS:modern-ui-images>)
+target_include_directories(check-ui-images PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(check-ui-images PRIVATE SDL3::SDL3)
+
 # Keep alphabetically sorted.
 set(SRCS
+    $<TARGET_OBJECTS:modern-ui-images>
     "../shared/world_updates_codec.c"
     "src/game/modern_world_updates.c"
     "src/game/modern_world_state.c"

@@ -90,7 +90,7 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             language: platform::system_language(),
-            auto_play: true,
+            auto_play: false,
         }
     }
 }

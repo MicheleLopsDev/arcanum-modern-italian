@@ -14,14 +14,51 @@ const CHECK: Duration = Duration::from_secs(6);
 const DOWNLOAD: Duration = Duration::from_secs(15 * 60);
 const SUMS: &str = "SHA256SUMS.txt";
 
-fn archive_name(target: &str) -> &'static str {
-    match target {
-        "windows-x86_64" => "ArcanumModern-windows-x64.zip",
-        "macos-arm64" => "ArcanumModern-macos-arm64.zip",
-        "macos-x86_64" => "ArcanumModern-macos-x86_64-experimental.zip",
-        "linux-x86_64" => "ArcanumModern-linux-x64.zip",
-        _ => unreachable!(),
-    }
+const INDEX: &str = "renaissance-update.json";
+
+#[derive(Deserialize)]
+struct UpdateIndex {
+    format: u32,
+    tag: String,
+    packages: Vec<Package>,
+}
+
+#[derive(Deserialize)]
+struct Package {
+    target: String,
+    archive: String,
+    size: u64,
+    sha256: String,
+    manifest_sha256: String,
+}
+
+fn select_package(data: &[u8], tag: &str, target: &str, sums: &[u8]) -> Result<Package> {
+    ensure!(
+        hex::encode(Sha256::digest(data)) == archive_checksum(sums, INDEX)?,
+        "update index checksum mismatch"
+    );
+    let index: UpdateIndex = serde_json::from_slice(data)?;
+    ensure!(
+        index.format == 1 && index.tag == tag,
+        "incompatible update index"
+    );
+    let mut matches = index.packages.into_iter().filter(|p| p.target == target);
+    let package = matches.next().context("missing update target")?;
+    let name = &package.archive;
+    ensure!(
+        matches.next().is_none()
+            && !name.starts_with('.')
+            && name.ends_with(".zip")
+            && name
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c))
+            && (1..=2 << 30).contains(&package.size)
+            && package.sha256 == archive_checksum(sums, name)?
+            && package.manifest_sha256.len() == 64
+            && hex::decode(&package.manifest_sha256).is_ok(),
+        "invalid update entry for {target}"
+    );
+    Ok(package)
 }
 
 pub fn version(tag: &str) -> Option<[u64; 3]> {
@@ -318,11 +355,14 @@ impl App {
         Ok(bytes)
     }
 
-    pub fn download(&self, r: &Release, path: &Path) -> Result<()> {
-        let name = archive_name(TARGET);
-        let archive = r.asset(name)?;
+    pub fn download(&self, r: &Release, path: &Path) -> Result<String> {
         let sums = self.fetch(&r.asset(SUMS)?.browser_download_url, 64 << 10, DOWNLOAD)?;
-        let expected = archive_checksum(&sums, name)?;
+        let index = r.asset(INDEX)?;
+        let data = self.fetch(&index.browser_download_url, 64 << 10, DOWNLOAD)?;
+        ensure!(data.len() as u64 == index.size, "invalid update index size");
+        let package = select_package(&data, &r.tag_name, TARGET, &sums)?;
+        let archive = r.asset(&package.archive)?;
+        ensure!(archive.size == package.size, "update archive size mismatch");
         let mut output = private_file(path, true)?;
         let mut hash = Sha256::new();
         let mut done = 0;
@@ -336,10 +376,10 @@ impl App {
         self.request(&archive.browser_download_url, archive.size, DOWNLOAD, write)?;
         output.sync_all()?;
         ensure!(
-            done == archive.size && hex::encode(hash.finalize()) == expected,
+            done == archive.size && hex::encode(hash.finalize()) == package.sha256,
             "download checksum mismatch"
         );
-        Ok(())
+        Ok(package.manifest_sha256)
     }
 
     fn history(&self, api: &str) -> Result<Vec<Release>> {
@@ -542,17 +582,66 @@ mod tests {
     }
 
     #[test]
-    fn platform_checksums_and_repository() -> Result<()> {
-        for (target, name) in [
-            ("linux-x86_64", "ArcanumModern-linux-x64.zip"),
-            ("windows-x86_64", "ArcanumModern-windows-x64.zip"),
-            (
-                "macos-x86_64",
-                "ArcanumModern-macos-x86_64-experimental.zip",
-            ),
-            ("macos-arm64", "ArcanumModern-macos-arm64.zip"),
+    fn update_index_requires_matching_unique_assets() -> Result<()> {
+        let package = json!({"target":TARGET, "archive":"other.zip", "size":1,
+            "sha256":"a".repeat(64), "manifest_sha256":"b".repeat(64)});
+        let select = |entries: serde_json::Value| {
+            let data = json!({"format":1,"tag":"v2.0.2","packages":entries}).to_string();
+            let sums = format!(
+                "{}  {INDEX}\n{}  other.zip\n",
+                hex::encode(Sha256::digest(&data)),
+                "a".repeat(64)
+            );
+            select_package(data.as_bytes(), "v2.0.2", TARGET, sums.as_bytes())
+        };
+        assert_eq!(select(json!([package]))?.archive, "other.zip");
+        assert!(select(json!([])).is_err());
+        assert!(select(json!([package, package])).is_err());
+        for (field, invalid) in [
+            ("target", json!("unknown")),
+            ("archive", json!("../other.zip")),
+            ("size", json!(0)),
+            ("sha256", json!("b".repeat(64))),
+            ("manifest_sha256", json!("abc")),
         ] {
-            assert_eq!(archive_name(target), name);
+            let mut bad = package.clone();
+            bad[field] = invalid;
+            assert!(select(json!([bad])).is_err(), "{field}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn release_index() -> Result<()> {
+        let Some(dir) = std::env::var_os("RENAISSANCE_UPDATE_DIR") else {
+            return Ok(());
+        };
+        let root = Path::new(&dir);
+        let index = fs::read(root.join(INDEX))?;
+        let sums = fs::read(root.join(SUMS))?;
+        let tag = format!("v{BUILD_VERSION}");
+        for target in [
+            "windows-x86_64",
+            "linux-x86_64",
+            "macos-arm64",
+            "macos-x86_64",
+        ] {
+            let package = select_package(&index, &tag, target, &sums)?;
+            let path = root.join(package.archive);
+            assert_eq!(path.metadata()?.len(), package.size);
+            assert_eq!(install::file_hash(&path)?, package.sha256);
+            let mut zip = zip::ZipArchive::new(fs::File::open(path)?)?;
+            let mut raw = Vec::new();
+            zip.by_name(install::MANIFEST)?.read_to_end(&mut raw)?;
+            assert_eq!(hex::encode(Sha256::digest(raw)), package.manifest_sha256);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn platform_checksums_and_repository() -> Result<()> {
+        let name = "renamed-package.zip";
+        {
             let line = format!("{} *{name}\n", "A".repeat(64));
             assert_eq!(archive_checksum(line.as_bytes(), name)?, "a".repeat(64));
             for bad in [
@@ -564,7 +653,6 @@ mod tests {
                 assert!(archive_checksum(bad.as_bytes(), name).is_err());
             }
         }
-        let name = archive_name(TARGET);
         let mut r = Release::preview("v2.0.1", String::new());
         let mut asset = Asset {
             name: name.into(),
