@@ -12,8 +12,12 @@
 #include <string.h>
 
 static SDL_Renderer* renderer;
-static SDL_Texture *background, *font;
-static stbtt_bakedchar glyphs[224];
+enum { FONT_SIZE = 512, LATIN_FIRST = 32, LATIN_COUNT = 224,
+    CYRILLIC_FIRST = 0x0400, CYRILLIC_COUNT = 0x92 };
+/* Match the Modern UI Cyrillic range without repacking the existing Latin glyphs. */
+static SDL_Texture *background, *font, *cyrillic_font;
+static stbtt_bakedchar glyphs[LATIN_COUNT], cyrillic_glyphs[CYRILLIC_COUNT];
+static bool cyrillic_present[CYRILLIC_COUNT];
 static char *state, *status_text, *version_text, *heading, *play_text, *auto_text, *notes;
 static int percent, automatic, playable, closable = 1, offer, scroll_line, focus_item;
 static int packs_tab, feedback_tab, community_available, community_busy, language;
@@ -30,18 +34,45 @@ static unsigned codepoint(const char** p)
     else if(c>=0xf0 && s[0] && s[1] && s[2]){c='?';s+=3;}
     *p=(const char*)s;
     if(c==0x2022)c='-';if(c==0x2019)c='\'';if(c==0x2013||c==0x2014)c='-';if(c==0x2026)c='.';
-    return c>=32 && c<256?c:'?';
+    return c;
+}
+
+static const stbtt_bakedchar* glyph(unsigned c, SDL_Texture** atlas, int* index)
+{
+    if (cyrillic_font && c >= CYRILLIC_FIRST && c < CYRILLIC_FIRST + CYRILLIC_COUNT && cyrillic_present[c - CYRILLIC_FIRST]) {
+        if (atlas) *atlas = cyrillic_font;
+        if (index) *index = (int)(c - CYRILLIC_FIRST);
+        return cyrillic_glyphs;
+    }
+    if (c < LATIN_FIRST || c >= LATIN_FIRST + LATIN_COUNT) c = '?';
+    if (atlas) *atlas = font;
+    if (index) *index = (int)(c - LATIN_FIRST);
+    return glyphs;
+}
+
+static float advance(unsigned c)
+{
+    int index;
+    const stbtt_bakedchar* chars = glyph(c, NULL, &index);
+    return chars[index].xadvance;
 }
 static float width(const char* text)
-{float w=0;while(*text && *text!='\n'){unsigned c=codepoint(&text);w+=glyphs[c-32].xadvance;}return w;}
+{float w=0;while(*text && *text!='\n'){unsigned c=codepoint(&text);w+=advance(c);}return w;}
 static void text(const char* str,float x,float y,SDL_Color color)
 {
-    SDL_SetTextureColorMod(font,color.r,color.g,color.b);SDL_SetTextureAlphaMod(font,color.a);
+    SDL_Texture* current_atlas = NULL;
     while(*str && *str!='\n'){
         unsigned c=codepoint(&str);stbtt_aligned_quad q;float baseline=y+18;
-        stbtt_GetBakedQuad(glyphs,512,512,(int)c-32,&x,&baseline,&q,1);
-        SDL_FRect src={q.s0*512,q.t0*512,(q.s1-q.s0)*512,(q.t1-q.t0)*512};
-        SDL_FRect dst={q.x0,q.y0,q.x1-q.x0,q.y1-q.y0};SDL_RenderTexture(renderer,font,&src,&dst);
+        SDL_Texture* atlas;
+        int index;
+        const stbtt_bakedchar* chars = glyph(c, &atlas, &index);
+        if (atlas != current_atlas) {
+            SDL_SetTextureColorMod(atlas,color.r,color.g,color.b);SDL_SetTextureAlphaMod(atlas,color.a);
+            current_atlas = atlas;
+        }
+        stbtt_GetBakedQuad(chars,FONT_SIZE,FONT_SIZE,index,&x,&baseline,&q,1);
+        SDL_FRect src={q.s0*FONT_SIZE,q.t0*FONT_SIZE,(q.s1-q.s0)*FONT_SIZE,(q.t1-q.t0)*FONT_SIZE};
+        SDL_FRect dst={q.x0,q.y0,q.x1-q.x0,q.y1-q.y0};SDL_RenderTexture(renderer,atlas,&src,&dst);
     }
 }
 static void fill(SDL_FRect r,SDL_Color c){SDL_SetRenderDrawColor(renderer,c.r,c.g,c.b,c.a);SDL_RenderFillRect(renderer,&r);}
@@ -77,11 +108,11 @@ static void draw_notes(void)
     const char* p=notes?notes:"";float x=92;int line=0;SDL_Color color={220,201,176,255};
     while(*p){
         if(*p=='\n'){p++;x=92;line++;continue;}
-        if(x==92 || p==notes || p[-1]==' '){const char* end=p;float word=0;while(*end && *end!=' ' && *end!='\n'){unsigned c=codepoint(&end);word+=glyphs[c-32].xadvance;}if(x>92 && x+word>792){x=92;line++;}}
-        const char* start=p;unsigned c=codepoint(&p);float advance=glyphs[c-32].xadvance;
-        if(x+advance>792){x=92;line++;}
+        if(x==92 || p==notes || p[-1]==' '){const char* end=p;float word=0;while(*end && *end!=' ' && *end!='\n'){unsigned c=codepoint(&end);word+=advance(c);}if(x>92 && x+word>792){x=92;line++;}}
+        const char* start=p;unsigned c=codepoint(&p);float step=advance(c);
+        if(x+step>792){x=92;line++;}
         if(line>=scroll_line && line<scroll_line+8){char letter[8]={0};size_t len=(size_t)(p-start);if(len<sizeof(letter)){memcpy(letter,start,len);text(letter,x,347+(line-scroll_line)*23,color);}}
-        x+=advance;
+        x+=step;
     }
     SDL_SetRenderClipRect(renderer,NULL);int maximum=line-4;if(maximum<0)maximum=0;if(scroll_line>maximum)scroll_line=maximum;if(scroll_line<0)scroll_line=0;
     if(maximum){fill((SDL_FRect){809,349,3,124},(SDL_Color){63,51,33,255});float thumb=124*5.0f/(line+1);if(thumb<12)thumb=12;fill((SDL_FRect){809,349+(124-thumb)*scroll_line/maximum,3,thumb},(SDL_Color){170,139,91,255});}
@@ -100,8 +131,8 @@ static void draw(void)
     }else if(!feedback_tab){SDL_Rect heading_clip={382,303,436,30};SDL_SetRenderClipRect(renderer,&heading_clip);if(heading)text(heading,382,308,muted);SDL_SetRenderClipRect(renderer,NULL);draw_notes();button(releases_button,language==2?"Versiones anteriores en GitHub":language?"Versions plus anciennes sur GitHub":"Older releases on GitHub",focus_item==5,1);}else {
         fill(feedback_field,(SDL_Color){23,17,12,255});SDL_Rect clip={82,343,736,102};SDL_SetRenderClipRect(renderer,&clip);
         /* End-of-text editor: keep the last four wrapped lines visible. */
-        int lines=0;float measure=92;for(const char* q=feedback_text;*q;){if(*q=='\n'){q++;measure=92;lines++;continue;}unsigned c=codepoint(&q);if(measure+glyphs[c-32].xadvance>800){measure=92;lines++;}measure+=glyphs[c-32].xadvance;}
-        float x=92,y=347-(lines>3?(lines-3)*23:0);for(const char* q=feedback_text;*q;){if(*q=='\n'){q++;x=92;y+=23;continue;}const char* previous=q;unsigned c=codepoint(&q);if(x+glyphs[c-32].xadvance>800){x=92;y+=23;}char letter[8]={0};memcpy(letter,previous,(size_t)(q-previous));text(letter,x,y,gold);x+=glyphs[c-32].xadvance;}
+        int lines=0;float measure=92;for(const char* q=feedback_text;*q;){if(*q=='\n'){q++;measure=92;lines++;continue;}unsigned c=codepoint(&q);if(measure+advance(c)>800){measure=92;lines++;}measure+=advance(c);}
+        float x=92,y=347-(lines>3?(lines-3)*23:0);for(const char* q=feedback_text;*q;){if(*q=='\n'){q++;x=92;y+=23;continue;}const char* previous=q;unsigned c=codepoint(&q);if(x+advance(c)>800){x=92;y+=23;}char letter[8]={0};memcpy(letter,previous,(size_t)(q-previous));text(letter,x,y,gold);x+=advance(c);}
         if(focus_item==5)fill((SDL_FRect){x,y+2,1,20},gold);
         SDL_SetRenderClipRect(renderer,NULL);clip=(SDL_Rect){82,449,736,38};SDL_SetRenderClipRect(renderer,&clip);if(notes)text(notes,82,449,muted);SDL_SetRenderClipRect(renderer,NULL);
         button(send_button,language==2?"Enviar":language?"Envoyer":"Send",focus_item==6,community_available&&!community_busy);
@@ -112,7 +143,24 @@ static void draw(void)
     if(offer)button(install_button,auto_text?auto_text:"Install",focus_item==1,1);else {
     fill((SDL_FRect){82,540,14,14},(SDL_Color){50,41,28,255});SDL_SetRenderDrawColor(renderer,193,153,97,255);SDL_FRect box={82,540,14,14};SDL_RenderRect(renderer,&box);if(automatic)text("x",84,535,gold);
     if(auto_text)text(auto_text,104,535,focus_item==1?gold:muted);}if(version_text)text(version_text,80,578,muted);
-    SDL_RenderPresent(renderer);
+}
+
+/* Check mode compares visible pixels, not only successful SDL calls. */
+static bool report_render(void)
+{
+    SDL_Surface* pixels = SDL_RenderReadPixels(renderer, NULL);
+    if (!pixels) return false;
+    SDL_Surface* rgba = SDL_ConvertSurface(pixels, SDL_PIXELFORMAT_RGBA32);
+    SDL_DestroySurface(pixels);
+    if (!rgba) return false;
+    Uint32 hash = 2166136261u;
+    for (int y = 0; y < rgba->h; y++) {
+        const unsigned char* row = (const unsigned char*)rgba->pixels + y*rgba->pitch;
+        for (int x = 0; x < rgba->w*4; x++) hash = (hash ^ row[x])*16777619u;
+    }
+    SDL_DestroySurface(rgba);
+    printf("PASS: launcher background, UTF-8 text, notes and controls rendered (%08x), status width %.2f\n", (unsigned)hash, width(status_text));
+    return true;
 }
 static void community_action(int item,const char* path,SDL_Window* window)
 {
@@ -127,6 +175,28 @@ static void community_action(int item,const char* path,SDL_Window* window)
         SDL_free(notice);
     }
 }
+static SDL_Texture* font_atlas(const void* data, int first, int count, stbtt_bakedchar* chars)
+{
+    unsigned char* bitmap = calloc(FONT_SIZE * FONT_SIZE, 1);
+    unsigned char* rgba = malloc(FONT_SIZE * FONT_SIZE * 4);
+    SDL_Texture* atlas = NULL;
+    if (bitmap && rgba && stbtt_BakeFontBitmap(data, 0, 19, bitmap, FONT_SIZE, FONT_SIZE, first, count, chars) > 0) {
+        for (int i = 0; i < FONT_SIZE * FONT_SIZE; i++) {
+            rgba[i*4] = rgba[i*4+1] = rgba[i*4+2] = 255;
+            rgba[i*4+3] = bitmap[i];
+        }
+        SDL_Surface* surface = SDL_CreateSurfaceFrom(FONT_SIZE, FONT_SIZE, SDL_PIXELFORMAT_RGBA32, rgba, FONT_SIZE*4);
+        if (surface) {
+            atlas = SDL_CreateTextureFromSurface(renderer, surface);
+            SDL_DestroySurface(surface);
+            if (atlas) SDL_SetTextureBlendMode(atlas, SDL_BLENDMODE_BLEND);
+        }
+    }
+    free(bitmap);
+    free(rgba);
+    return atlas;
+}
+
 int main(int argc,char** argv)
 {
     bool check = argc==5 && strcmp(argv[4],"--check-render")==0;
@@ -140,10 +210,15 @@ int main(int argc,char** argv)
     int w,h,channels;unsigned char* image=stbi_load(argv[2],&w,&h,&channels,4);if(!image)return 1;
     SDL_Surface* surface=SDL_CreateSurfaceFrom(w,h,SDL_PIXELFORMAT_RGBA32,image,w*4);background=SDL_CreateTextureFromSurface(renderer,surface);SDL_DestroySurface(surface);stbi_image_free(image);
     size_t size;void* font_data=SDL_LoadFile(argv[3],&size);if(!font_data)return 1;
-    unsigned char* bitmap=calloc(512*512,1);unsigned char* rgba=malloc(512*512*4);if(!bitmap||!rgba)return 1;
-    if(stbtt_BakeFontBitmap(font_data,0,19,bitmap,512,512,32,224,glyphs)<=0)return 1;
-    for(int i=0;i<512*512;i++){rgba[i*4]=rgba[i*4+1]=rgba[i*4+2]=255;rgba[i*4+3]=bitmap[i];}
-    surface=SDL_CreateSurfaceFrom(512,512,SDL_PIXELFORMAT_RGBA32,rgba,512*4);font=SDL_CreateTextureFromSurface(renderer,surface);SDL_DestroySurface(surface);free(bitmap);free(rgba);SDL_free(font_data);SDL_SetTextureBlendMode(font,SDL_BLENDMODE_BLEND);
+    stbtt_fontinfo info;
+    if (!stbtt_InitFont(&info, font_data, 0)) { SDL_free(font_data); return 1; }
+    for (int i = 0; i < CYRILLIC_COUNT; i++) cyrillic_present[i] = stbtt_FindGlyphIndex(&info, CYRILLIC_FIRST + i) != 0;
+    font = font_atlas(font_data, LATIN_FIRST, LATIN_COUNT, glyphs);
+    cyrillic_font = font_atlas(font_data, CYRILLIC_FIRST, CYRILLIC_COUNT, cyrillic_glyphs);
+    SDL_free(font_data);
+    if (!font) return 1;
+    // A missing second texture must not prevent use of the original Latin atlas.
+    if (!cyrillic_font) SDL_Log("Launcher Cyrillic atlas unavailable; using fallback glyphs");
     SDL_StartTextInput(window);
     bool running=true;while(running){read_state(argv[1]);SDL_Event event;
         while(SDL_PollEvent(&event)){SDL_ConvertEventToRenderCoordinates(renderer,&event);
@@ -155,7 +230,7 @@ int main(int argc,char** argv)
                 if(feedback_tab&&focus_item==5){size_t n=strlen(feedback_text);if(event.key.key==SDLK_V&&(event.key.mod&(SDL_KMOD_CTRL|SDL_KMOD_GUI))){char* pasted=SDL_GetClipboardText();if(pasted){size_t add=strlen(pasted);if(n+add<sizeof(feedback_text))memcpy(feedback_text+n,pasted,add+1);SDL_free(pasted);}continue;}if(event.key.key==SDLK_BACKSPACE&&n){do{n--;}while(n&&((unsigned char)feedback_text[n]&0xc0)==0x80);feedback_text[n]=0;continue;}if(event.key.key==SDLK_RETURN&&n+1<sizeof(feedback_text)){feedback_text[n]='\n';feedback_text[n+1]=0;continue;}if(event.key.key==SDLK_SPACE)continue;}
                 switch(event.key.key){case SDLK_ESCAPE:if(closable){action("quit");running=false;}break;case SDLK_TAB:focus_item=(focus_item+1)%(packs_tab?10:feedback_tab?9:6);break;case SDLK_RETURN:case SDLK_SPACE:if(focus_item==0){if(playable)action("play");}else if(focus_item<3)action(focus_item==1?"auto":"language");else community_action(focus_item,argv[1],window);break;case SDLK_DOWN:scroll_line++;break;case SDLK_UP:if(scroll_line>0)scroll_line--;break;case SDLK_PAGEDOWN:scroll_line+=6;break;case SDLK_PAGEUP:scroll_line-=6;if(scroll_line<0)scroll_line=0;break;}}
         }
-        draw();if(check){if(!status_text||!notes)return 1;puts("PASS: launcher background, UTF-8 text, notes and controls rendered");running=false;}SDL_Delay(33);
+        draw();if(check){if(!status_text||!notes||!report_render())return 1;running=false;}SDL_RenderPresent(renderer);SDL_Delay(33);
     }
-    SDL_DestroyTexture(font);SDL_DestroyTexture(background);SDL_DestroyRenderer(renderer);SDL_DestroyWindow(window);SDL_Quit();return 0;
+    SDL_DestroyTexture(cyrillic_font);SDL_DestroyTexture(font);SDL_DestroyTexture(background);SDL_DestroyRenderer(renderer);SDL_DestroyWindow(window);SDL_Quit();return 0;
 }
