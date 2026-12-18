@@ -4,6 +4,7 @@
 #include <stdbool.h>
 
 #define MAX_STRING 2000
+#define MES_LEGACY_BOOK_CAPACITY 4096
 
 typedef int mes_file_handle_t;
 #define MES_FILE_HANDLE_INVALID ((mes_file_handle_t)(-1))

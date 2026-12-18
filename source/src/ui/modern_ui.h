@@ -106,6 +106,12 @@ const char* modern_logbook_state_label(int state);
 const char* modern_logbook_tab_label(int tab);
 const char* modern_ui_translate(const char* fr,const char* en);
 bool modern_ui_item_description(int64_t object,char* result,size_t capacity);
+/* Floating text: the classic font selects a glyph per byte. Returns the text
+ * to give it, or NULL when only the native face can show this UTF-8 line. */
+const char* modern_ui_bitmap_text(const char* text,char* buffer,size_t capacity);
+struct TigVideoBuffer;
+int modern_ui_floating_text(struct TigVideoBuffer* video_buffer,const char* text,
+    int x,int y,int width,int glyph_height,uint32_t color,int* drawn_width);
 void modern_intgame_hud_hide(bool hide);
 void modern_intgame_action(int action);
 void modern_intgame_gamepad_point(int x,int y);

@@ -1,0 +1,162 @@
+"""Run the production combat planners without an installation or a save."""
+import json
+import os
+import re
+from pathlib import Path
+import shlex
+import subprocess
+import tempfile
+
+root = Path(__file__).resolve().parents[1]
+# Keep the native exclusions in sync with the campaign catalogue, including
+# instances which use a common description and a unique GUID.
+catalogue = json.loads((root / "resources/aid/descriptions.json").read_text(encoding="utf-8"))
+quest_ids = {row["id"] for row in catalogue["entries"] if "[quest]" in row["en"].lower()}
+adapter = (root / "source/src/game/modern_combat_ai.c").read_text(encoding="utf-8")
+table = adapter.split("protected_ids[] = {")[1].split("};")[0]
+assert quest_ids == set(map(int, re.findall(r"\d+", table)))
+for row in catalogue["variants"]:
+    if row["description"] not in quest_ids and row["effect"] in quest_ids:
+        assert ('{%d,"%s"}' % (row["description"], row["guid"])) in adapter
+
+fixture = r'''
+#include <assert.h>
+#include <stdio.h>
+#include "game/modern_ai_planner.h"
+
+static AiAction hit(int cost, int damage, int shots)
+{
+    return (AiAction){.kind=AI_HIT, .cost=cost, .damage=damage, .shots=shots};
+}
+
+static void tied_targets(void)
+{
+    AiBattlefield f={.positions=1,.hp={20,20}};
+    AiAction first=hit(4,8,1);
+    first.target=1;
+    ai_offer(&f.options[0],first);
+    ai_offer(&f.options[0],hit(4,8,1));
+    ai_offer(&f.options[0],hit(4,18,0));
+    for(int repeat=0;repeat<3;repeat++){
+        AiPlan turn=ai_search(&f,4,10,4);
+        AiPlan realtime=ai_realtime_search(&f,10,2);
+        assert(turn.evaluated==2 && turn.first.target==1);
+        assert(realtime.evaluated==2 && realtime.first.target==1);
+    }
+    assert(ai_search(&f,3,10,4).evaluated==0);
+}
+
+static void realtime_scenarios(void)
+{
+    AiBattlefield f={.positions=2,.hp={25}};
+    f.travel[1]=(AiAction){.kind=AI_MOVE,.cost=2,.destination=1};
+    ai_offer(&f.options[1],hit(4,16,1));
+    assert(!ai_realtime_search(&f,10,1).first.kind);
+    assert(ai_realtime_search(&f,10,2).first.kind==AI_MOVE);
+    ai_offer(&f.options[0],hit(4,11,1));
+    assert(ai_realtime_search(&f,10,2).first.kind==AI_HIT);
+    f.exposure[0]=18;
+    assert(ai_realtime_search(&f,10,2).first.kind==AI_MOVE);
+    f.exposure[1]=100;
+    assert(ai_realtime_search(&f,10,2).first.kind==AI_HIT);
+    f.options[0].actions[0].shots=0;
+    ai_offer(&f.options[0],(AiAction){.kind=AI_CAST,.cost=4,.damage=30,.fatigue=7});
+    assert(!ai_realtime_search(&f,7,2).first.kind);
+    assert(ai_realtime_search(&f,8,2).first.kind==AI_CAST);
+    ai_offer(&f.options[0],(AiAction){.kind=AI_USE,.cost=4,.utility=45,.once=true});
+    assert(ai_realtime_search(&f,8,2).first.kind==AI_USE);
+    /* There is no AP pool. A slow weapon remains a valid choice. */
+    f.options[0]=(AiOptions){0};
+    ai_offer(&f.options[0],hit(10,8,1));
+    assert(ai_realtime_search(&f,1,1).first.kind==AI_HIT);
+    assert(!ai_search(&f,5,1,1).first.kind);
+}
+
+static void scenarios(void)
+{
+    AiBattlefield f = {.positions=2, .hp={40}, .exposure={3,0}};
+    assert(!ai_search(&f, 4, 5, 4).first.kind);
+    f.travel[1]=(AiAction){.kind=AI_MOVE, .cost=3, .utility=-4, .destination=1};
+    ai_offer(&f.options[1],hit(4,17,1));
+    ai_offer(&f.options[0],hit(4,6,2));
+    AiBattlefield original=f;
+    assert(ai_search(&f,7,10,1).first.kind==AI_HIT);
+    assert(ai_search(&f,6,10,4).first.kind==AI_HIT);
+    AiPlan p=ai_search(&f,7,10,4);
+    assert(p.first.kind==AI_MOVE && p.points==0 && p.harm[0]==17);
+    assert(!memcmp(&f,&original,sizeof f));
+    f.exposure[1]=100;
+    p=ai_search(&f,50,10,4);
+    assert(p.first.kind==AI_HIT && p.attacks==2 && p.harm[0]==12);
+    ai_offer(&f.options[0],(AiAction){.kind=AI_USE,.utility=40,.cost=4,.once=true});
+    p=ai_search(&f,8,10,4);
+    assert(p.first.kind==AI_USE && p.attacks==1 && p.score==43);
+    ai_offer(&f.options[0],(AiAction){.kind=AI_CAST,.utility=99,.cost=4,.fatigue=10});
+    assert(ai_search(&f,4,10,4).first.kind==AI_USE);
+    assert(ai_search(&f,4,11,4).first.kind==AI_CAST);
+    f=(AiBattlefield){.positions=1,.hp={3,30},.threat={12,2}};
+    ai_offer(&f.options[0],hit(2,7,9));
+    AiAction other=hit(2,12,9);
+    other.target=1;
+    ai_offer(&f.options[0],other);
+    p=ai_search(&f,4,10,4);
+    assert(p.harm[0]==7 && p.harm[1]==12 && p.score==35);
+    f.hp[1]=1000;
+    for(int i=1;i<=50;i++){
+        other.damage=i;
+        ai_offer(&f.options[0],other);
+    }
+    assert(f.options[0].count==AI_CHOICES && f.options[0].actions[0].damage==50);
+    assert(ai_search(&f,100,10,99).attacks==AI_DEPTH);
+}
+
+/* Paired small duels. Both sides have identical weapons and the same AP.
+ * The baseline always takes the strongest immediate shot. The other side
+ * searches sequences. Play each seed twice, swapping initiative. */
+static int duel(unsigned seed, int first)
+{
+    int hp[2]={60,60};
+    int ap=6+(seed%7);
+    int quick=3+(seed/7)%6;
+    int heavy=quick+1+(seed/42)%9;
+    for(int turn=0;turn<100;turn++){
+        int actor=(turn+first)%2, target=1-actor;
+        int points=ap;
+        while(points>=3){
+            AiBattlefield f={.positions=1,.hp={hp[target]}};
+            ai_offer(&f.options[0],hit(3,quick,4));
+            ai_offer(&f.options[0],hit(6,heavy,4));
+            AiPlan p=ai_search(&f,points,20,actor?1:4);
+            assert(p.first.kind==AI_HIT && p.first.cost<=points);
+            points-=p.first.cost;
+            hp[target]-=p.first.damage;
+            if(hp[target]<=0)return actor;
+        }
+    }
+    assert(0);
+    return -1;
+}
+
+int main(void)
+{
+    tied_targets();
+    realtime_scenarios();
+    scenarios();
+    int wins=0;
+    for(unsigned i=0;i<1000;i++){
+        for(int first=0;first<2;first++){
+            int result=duel(i,first);
+            assert(result==duel(i,first));
+            wins+=result==0;
+        }
+    }
+    assert(wins>1000);
+    printf("Expert planner: %d/2000 against one-step search in synthetic duels\n",wins);
+}
+'''
+with tempfile.TemporaryDirectory() as temp:
+    exe = Path(temp) / 'planner'
+    subprocess.run([*shlex.split(os.environ.get("CC", "cc")), "-std=c17", "-Wall",
+                    "-Wextra", "-Werror", "-I", str(root / 'source/src'), "-x", "c",
+                    "-", "-o", str(exe)], input=fixture, text=True, check=True)
+    subprocess.run([str(exe)], check=True)

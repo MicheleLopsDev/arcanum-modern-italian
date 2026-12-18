@@ -54,6 +54,13 @@ fn archive(extra: &[(&str, &[u8])], mutate: impl FnOnce(&mut Manifest)) -> Resul
     Ok(writer.finish()?.into_inner())
 }
 
+fn manifest_digest(reader: impl Read + Seek) -> Result<String> {
+    let mut zip = ZipArchive::new(reader)?;
+    let mut raw = Vec::new();
+    zip.by_name(MANIFEST)?.read_to_end(&mut raw)?;
+    Ok(hex::encode(Sha256::digest(raw)))
+}
+
 #[test]
 fn distributed_package() -> Result<()> {
     let Some(path) = std::env::var_os("RENAISSANCE_LAUNCHER_PACKAGE") else {
@@ -62,7 +69,12 @@ fn distributed_package() -> Result<()> {
     let mut zip = ZipArchive::new(File::open(&path)?)?;
     let m: Manifest = serde_json::from_reader(zip.by_name(MANIFEST)?)?;
     let dest = tempdir()?;
-    unpack(Path::new(&path), dest.path(), &m.version)?;
+    unpack(
+        Path::new(&path),
+        dest.path(),
+        &m.version,
+        &manifest_digest(File::open(&path)?)?,
+    )?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -89,13 +101,32 @@ fn verify_manifest_paths_and_hashes() -> Result<()> {
     let test = |bytes: Vec<u8>| -> Result<Manifest> {
         let dir = tempdir()?;
         let path = dir.path().join("package.zip");
+        let digest = manifest_digest(Cursor::new(&bytes))?;
         fs::write(&path, bytes)?;
-        unpack(&path, &dir.path().join("payload"), "v2.0.2")
+        unpack(&path, &dir.path().join("payload"), "v2.0.2", &digest)
     };
-    test(archive(&[], |_| {})?)?;
+    test(archive(&[("modern-ui/future/item.png", b"new")], |_| {})?)?;
+    let dir = tempdir()?;
+    let zip = dir.path().join("package.zip");
+    fs::write(&zip, archive(&[], |_| {})?)?;
+    assert!(unpack(&zip, dir.path(), "v2.0.2", &"0".repeat(64)).is_err());
+    assert!(!dir.path().join(GAME).exists());
     for name in [
         "modules/Arcanum/Save/SlotAuto.tfaf",
         "modern-ui/settings.ini",
+        "modern-ui/launcher.json",
+        "modern-ui/UAP-fr/marker",
+        "modern-ui/save-directory.txt",
+        "modern-ui/notebook-player.txt",
+        "modern-ui/background-effects.mes",
+        "modern-ui/hd-portraits/custom.bmp",
+        "modern-ui/tutorial/completed-v1",
+        "ArcanumModern/world-updates/index.mes",
+        "ArcanumModern/world-updates/user/file",
+        "ArcanumModern/docs/LPT1.txt",
+        "ArcanumModern/docs/nul .txt",
+        "ArcanumModern/launcher-history.json",
+        "arcanum.exe",
         "data/art/portrait/custom.bmp",
         "ArcanumModern/docs/../../escaped",
         "../x",
@@ -110,7 +141,7 @@ fn verify_manifest_paths_and_hashes() -> Result<()> {
         "modern-ui/local-maps/a.png",
         "ArcanumModern/uap/active/ready",
     ] {
-        assert!(!allowed(name), "{name}");
+        assert!(!safe_install_path(name), "{name}");
         assert!(test(archive(&[(name, b"bad")], |_| {})?).is_err());
     }
     let mut colliding = archive(
@@ -307,23 +338,32 @@ fn locked_file_rollback() -> Result<()> {
 }
 
 fn mock_release(app: &mut Arc<App>, data: Vec<u8>) {
-    let name = match TARGET {
-        "macos-arm64" => "ArcanumModern-macos-arm64.zip",
-        "macos-x86_64" => "ArcanumModern-macos-x86_64-experimental.zip",
-        "windows-x86_64" => "ArcanumModern-windows-x64.zip",
-        _ => "ArcanumModern-linux-x64.zip",
-    };
+    let name = "future-archive.zip";
     let api = "https://api.github.com/repos/adraenor/arcanum-modern/releases";
     let base = "https://github.com/adraenor/arcanum-modern/releases/download/v2.0.2";
-    let sums = format!("{}  {name}\n", hex::encode(Sha256::digest(&data)));
+    let digest = hex::encode(Sha256::digest(&data));
+    let index = serde_json::json!({"format":1,"tag":"v2.0.2","packages":[{
+        "target":TARGET, "archive":name, "size":data.len(), "sha256":digest,
+        "manifest_sha256":manifest_digest(Cursor::new(&data)).unwrap()
+    }]})
+    .to_string();
+    let sums = format!(
+        "{digest}  {name}\n{}  renaissance-update.json\n",
+        hex::encode(Sha256::digest(&index))
+    );
     let release = serde_json::json!({"tag_name":"v2.0.2","published_at":"today","body":"## Fixture",
         "assets":[{"name":name,"size":data.len(),"browser_download_url":format!("{base}/{name}")},
+                  {"name":"renaissance-update.json","size":index.len(),"browser_download_url":format!("{base}/renaissance-update.json")},
                   {"name":"SHA256SUMS.txt","size":sums.len(),"browser_download_url":format!("{base}/SHA256SUMS.txt")}]});
     let responses = &mut Arc::get_mut(app).unwrap().responses;
     responses.insert(format!("{api}/latest"), release.to_string().into_bytes());
     responses.insert(
         format!("{api}?per_page=30&page=1"),
         format!("[{release}]").into_bytes(),
+    );
+    responses.insert(
+        format!("{base}/renaissance-update.json"),
+        index.into_bytes(),
     );
     responses.insert(format!("{base}/{name}"), data);
     responses.insert(format!("{base}/SHA256SUMS.txt"), sums.into_bytes());
@@ -333,7 +373,15 @@ fn mock_release(app: &mut Arc<App>, data: Vec<u8>) {
 fn restart_only_after_verified_commit() -> Result<()> {
     let _labels = TEST_LABELS.lock().unwrap();
     let data = archive(&[("ArcanumModern/README.md", b"new")], |_| {})?;
-    for mode in ["install", "current", "conflict", "corruption", "resume"] {
+    for mode in [
+        "install",
+        "identical",
+        "current",
+        "conflict",
+        "corruption",
+        "resume",
+        "bad-index",
+    ] {
         let dir = tempdir()?;
         let root = dir.path();
         let ver = if matches!(mode, "current" | "resume") {
@@ -348,6 +396,9 @@ fn restart_only_after_verified_commit() -> Result<()> {
             "modern-ui/launcher.json",
             br#"{"language":"fr","auto_play":false}"#,
         );
+        if mode == "identical" {
+            put(root, "ArcanumModern/README.md", "new");
+        }
         if mode == "conflict" {
             put(root, "ArcanumModern/README.md", "unmanaged");
         }
@@ -357,6 +408,12 @@ fn restart_only_after_verified_commit() -> Result<()> {
         }
         let mut app = App::new(root.into(), args, false);
         mock_release(&mut app, data.clone());
+        if mode == "bad-index" {
+            Arc::get_mut(&mut app)
+                .unwrap()
+                .responses
+                .retain(|url, _| !url.ends_with("renaissance-update.json"));
+        }
         if mode == "corruption" {
             for (url, bytes) in &mut Arc::get_mut(&mut app).unwrap().responses {
                 if url.ends_with(".zip") {
@@ -368,7 +425,7 @@ fn restart_only_after_verified_commit() -> Result<()> {
         let v = app.snapshot();
         assert_eq!(
             v.phase == Phase::RestartPending,
-            mode == "install",
+            matches!(mode, "install" | "identical"),
             "{mode}: {v:?}"
         );
         assert_ne!(v.phase == Phase::RestartPending, v.ready);
@@ -378,14 +435,17 @@ fn restart_only_after_verified_commit() -> Result<()> {
         assert_eq!(
             v.phase,
             match mode {
-                "install" => Phase::RestartPending,
+                "install" | "identical" => Phase::RestartPending,
                 "resume" => Phase::Updated,
                 "current" => Phase::Current,
                 _ => Phase::UpdateFailed,
             }
         );
-        if mode == "install" {
+        if matches!(mode, "install" | "identical") {
             assert!(!root.join("uap-calls").exists());
+            assert!(read_manifest(root)?
+                .sha256
+                .contains_key("ArcanumModern/README.md"));
             assert_eq!(v.percent, 100);
             assert_eq!(read_manifest(root)?.version, "2.0.2");
         }
@@ -471,6 +531,8 @@ fn native_restart() -> Result<()> {
     }
     let log = fs::read_to_string(root.join("ArcanumModern/launcher.log"))?;
     for message in [
+        "verified download target=",
+        "verified manifest version=2.0.2 files=",
         "restart pending version=2.0.2 install_ms=",
         "restart resumed version=2.0.2",
     ] {
@@ -495,6 +557,13 @@ fn native_bootstrap() -> Result<()> {
     let dir = tempdir()?;
     let root = dir.path();
     fixture(root, "9999.0.0");
+    save_preferences(
+        root,
+        &Preferences {
+            auto_play: true,
+            ..Default::default()
+        },
+    );
     let exe = root.join(LAUNCHER);
     fs::copy(&binary, &exe)?;
     fs::copy(std::env::current_exe()?, root.join(GAME))?;

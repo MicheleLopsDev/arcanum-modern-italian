@@ -4,7 +4,8 @@ static SDL_Texture* pad_wheel_texture;
 
 static void pad_wheel_load(void)
 {
-    SDL_Surface* surface=SDL_LoadPNG("modern-ui/gamepad-wheel.png");
+    SDL_Surface* surface=modern_ui_image("modern-ui/gamepad-wheel.png",1536,2048,
+        modern_gamepad_wheel_png,modern_gamepad_wheel_png_size);
     if(!surface)return;
     if(surface->w==1536 && surface->h==2048)
         pad_wheel_texture=SDL_CreateTextureFromSurface(renderer,surface);

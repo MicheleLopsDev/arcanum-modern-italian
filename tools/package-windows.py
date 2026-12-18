@@ -14,7 +14,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ('Book.ttf', 'Heading.ttf', 'FONT-LICENSE.txt', 'menu-background.png', 'main-menu.png', 'single-player.png',
-          'death-background.png', 'inventory-actions.png', 'skill-icons.png', 'hud-atlas.png', 'gamepad-wheel.png', 'confirmation.png', 'top-bar.png', 'bottom-bar.png', 'play-panel.png',
+          'death-background.png', 'inventory-actions.png', 'skill-icons.png', 'hud-atlas.png', 'top-bar.png', 'bottom-bar.png', 'play-panel.png',
           'control-icons.png', 'splash/splash1.png', 'splash/splash2.png', 'splash/splash3.png')
 SYSTEM_DLLS = set('kernel32.dll user32.dll winmm.dll advapi32.dll ole32.dll setupapi.dll shell32.dll '
                  'gdi32.dll oleaut32.dll imm32.dll version.dll ws2_32.dll bcrypt.dll comdlg32.dll '
@@ -302,9 +302,11 @@ def package(exe, build_dir, output, include_game=None):
     toolchain = os.environ.get('LLVM_MINGW')
     if toolchain:
         tc = Path(toolchain)
-        files['ArcanumModern/licenses/llvm.txt'] = (tc/'LICENSE.TXT').read_bytes()
+        # Older local builds left untracked COPYING files in the parent directory.
+        notices = 'ArcanumModern/licenses/llvm-mingw/'
+        files[notices+'llvm.txt'] = (tc/'LICENSE.TXT').read_bytes()
         for p in (tc/'x86_64-w64-mingw32/share/mingw32').glob('COPYING*'):
-            files['ArcanumModern/licenses/'+p.name] = p.read_bytes()
+            files[notices+p.name] = p.read_bytes()
     git = ['git','-c',f'safe.directory={ROOT}','-C',str(ROOT)]
     revision = subprocess.check_output(git+['rev-parse','HEAD'],text=True).strip()
     dirty = bool(subprocess.check_output(git+['status','--porcelain'],text=True).strip())

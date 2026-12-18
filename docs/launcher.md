@@ -1,15 +1,16 @@
 # Renaissance launcher
 
 The launcher is included in the Windows setup and in the Windows x64, Linux x64
-and macOS ARM64 ZIPs. Shortcuts, the macOS application and the Play scripts open
+and macOS ZIPs. Shortcuts, the macOS application and the Play scripts open
 it. Starting the engine directly redirects to the launcher. A launch marker
 allows the engine to continue after an update, an explicit skip or an offline
 check; it is a routing convention, not authentication.
 
 The window supports English, French and Spanish. Release notes come from the published
-GitHub release and retain their original language. Players can scroll the notes,
-turn off automatic game startup, or play without updating. Checking the release
-service has a six-second timeout; loading release history has a separate
+GitHub release and retain their original language. By default, the launcher waits
+for **Play** so you can read the notes. Check **Launch the game automatically**
+to start the game after the countdown. The launcher remembers your choice for
+this installation. Checking the release service has a six-second timeout. Loading release history has a separate
 six-second timeout. The game has no separate update notification.
 
 The News tab shows the five latest stable releases, grouped by version. The notes remain available offline after loading once. Use “Older releases on GitHub” below the notes to open the complete release history.
@@ -37,8 +38,11 @@ starts and loads these overlays. HD map preparation remains in the game.
 ## Update boundaries
 
 Only newer stable releases from `adraenor/arcanum-modern` are eligible. The
-launcher selects its platform ZIP, checks its SHA-256 against `SHA256SUMS.txt`,
-then verifies the target, version and every file in the package manifest.
+launcher reads `renaissance-update.json` to find the ZIP for its operating system
+and processor. It checks the index and ZIP against `SHA256SUMS.txt`, then
+checks the archive size and the hash of `ArcanumModern/manifest.json` against
+the index. The manifest identifies the target, version and exact files to
+install, including the SHA-256 digest of each file.
 Extraction rejects traversal, duplicate paths, links, oversized payloads and
 paths outside the distributed mod resources. Downloads use HTTPS and a restricted
 set of GitHub asset hosts.
@@ -56,7 +60,9 @@ catalogue are left alone.
 
 Game archives, saves, preferences, generated maps, UAP installation state and
 custom portraits/backgrounds are outside the update paths. Existing files that
-were never owned by the installed manifest are not overwritten. An obsolete
+were never owned by the installed manifest are left in place. If one occupies
+a required path, the launcher accepts it only when its checksum matches the
+incoming file. A mismatch stops the update before installation. An obsolete
 distributed file is removed only if it still matches its previous package hash.
 
 A journal and complete file backups support rollback and recovery after an

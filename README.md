@@ -17,6 +17,8 @@ Download the [installer](https://github.com/adraenor/arcanum-modern/releases/lat
 
 - Turn-based combat with direct companion control, switching between allies
   with consecutive turns, action previews, a scrollable combat log, and floating HP feedback above actors
+- Optional Expert mode features a complete overhaul of combat AI, giving
+  allies and enemies meaningful tactical choices.
 - Redesigned HUD, character sheet, inventory, trading, dialogue, journal, maps,
   spell and skill panels, save/load menus, and display options.
 - Custom portraits imported during character creation or from your
@@ -127,13 +129,14 @@ If a launcher from version 2.3.2 or earlier stays offline, close the game and
 follow the [one-time launcher repair instructions](https://github.com/adraenor/arcanum-modern/releases/tag/v2.3.3).
 You can keep your existing game installation, saves and settings.
 
-The Windows setup and all three platform ZIPs include the Renaissance launcher.
+The Windows setup and all platform ZIPs include the Renaissance launcher.
 Desktop shortcuts, the macOS application and the Play scripts open it. It downloads
 and installs newer stable releases before starting the game. Release notes are
 displayed in a scrollable panel in their published language.
 
-Choose **Play without updating** to use the installed version, or turn off
-**Launch the game automatically** to keep reading. The launcher supports English, French and Spanish. An unavailable connection does not prevent playing. Updates preserve
+By default, the launcher waits for you to press **Play**. Check **Launch the game
+automatically** to start after the countdown. The launcher remembers your choice.
+Choose **Play without updating** to use the installed version. The launcher supports English, French and Spanish. An unavailable connection does not prevent playing. Updates preserve
 saves, settings, custom portraits and backgrounds; failed installations are rolled
 back. Opening the game executable directly also opens the launcher. The game
 itself does not check for updates.
@@ -212,15 +215,29 @@ Choose an AZERTY or QWERTY preset or customize controls in **Options → Key bin
 shortcuts reactivate when you restock. **Transfer all** moves bag contents to
 or from a companion or container, leaving equipped and immovable items in place.
 
-**Companions.** Outside combat, click a portrait to control a companion and
-right-click the world to return to your character. Use `=` or `/` on the portrait
+**Companions.** Click a portrait to control a companion during exploration or
+real-time combat. Click the same portrait again or choose **Player** to return
+to your character. Outside combat, you can also right-click the world to
+return to your character. Use `=` or `/` on the portrait
 to regroup or detach them. Right-click a familiar’s portrait to give orders
 or dismiss it permanently.
 
 **Combat** starts in turn-based mode. Use the initiative bar to switch between
 allies with consecutive turns and action points left. **End turn** affects only the
 selected character. Choose **Auto allies** or **Manual allies** beside the combat
-log. In real time, companions act on their own. Your save remembers both settings.
+log. In real time, the other companions act on their own. Press **Space** to
+switch modes. Returning to turn-based combat resumes the round with the same
+initiative order and remaining action points. You control the selected companion
+when their turn comes, even with **Auto allies** on. Your save remembers both settings.
+
+**Expert AI** is optional in single-player combat. It plans action sequences in
+turn-based mode and reassesses threats between actions in real time. The first launch
+offers to enable it for both sides. Press Escape to decide next time. In the
+gameplay options, change **Enemy AI** and **Ally AI** independently without
+changing game difficulty. Automatic companions can switch weapons and spend
+their own supplies, including rare consumables. Recognized quest items and
+scripted items are excluded from automatic consumption. Use manual control
+to save a particular item for later.
 
 **Maps and journal.** Drag to pan. Use **Note** to mark a spot by clicking or
 entering coordinates. In the journal, star a quest to mark it as a favorite

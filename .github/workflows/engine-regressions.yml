@@ -20,13 +20,23 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
+          sparse-checkout-cone-mode: false
           sparse-checkout: |
-            source/src
-            tests
-            tools/language-packs
-            tools/launcher/src
-            resources/aid
+            /source/src/
+            /source/third_party/stb/
+            /game/modern-ui/Book.ttf
+            /resources/aid/
+            /tools/generate-aid.py
+            /tools/language-packs/
+            /tools/launcher/src/
+            /tests/
+      - name: Check Expert turn-based and real-time planning
+        run: python3 tests/test_expert_ai.py
+      - name: Check bounded diagnostic logs
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_diagnostic_log_rotation.py
       - name: Check dialog shutdown
+        if: ${{ !cancelled() }}
         run: python3 tests/test_dialog_shutdown.py
       - name: Check movie audio synchronization
         if: ${{ !cancelled() }}
@@ -37,12 +47,29 @@ jobs:
       - name: Check optional replacement media and exported labels
         if: ${{ !cancelled() }}
         run: python3 tests/test_replacement_media.py
+      - name: Check UTF-8 gamebook text
+        if: ${{ !cancelled() }}
+        run: |
+          python3 tests/test_utf8_gamebook.py
+          python3 tests/test_mes_bounds.py
+          python3 tests/test_aid_descriptions.py
+      - name: Check UTF-8 floating combat text
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_floating_text_utf8.py
+      - name: Check party and shared-turn saves
+        if: ${{ !cancelled() }}
+        run: |
+          python3 tests/test_party_grouping.py
+          python3 tests/test_shared_turns.py
       - name: Check persistent quick slots and inventory references
         if: ${{ !cancelled() }}
         run: |
           python3 tests/test_party_hotkeys.py
           python3 tests/test_binding_drag.py
           python3 tests/test_quickslot_hints.py
+      - name: Check item targeting and consumable scrolls
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_item_direct_use.py
       - name: Check HD map pixels and worker completion
         if: ${{ !cancelled() }}
         run: |

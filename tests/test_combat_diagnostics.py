@@ -58,6 +58,11 @@ int main(void){
  CombatContext hit={.attacker_obj=1,.target_obj=2,.field_28=2,.flags=0x102,.dam={10,0,0,0,0}};
  errno=ERANGE;combat_dmg(&hit);assert(errno==EDOM&&calls==1&&hp[2]==80);
  assert(mkdir("ArcanumModern",0700)==0);
+ combat_log_control(1,2,"portrait");
+ char control[4096];read_log(control,sizeof(control));
+ assert(strstr(control,"event=party_control")&&strstr(control,"detail=portrait"));
+ assert(strstr(control," a={obj=1 valid=1")&&strstr(control," t={obj=2 valid=1"));
+ assert(unlink("ArcanumModern/combat-events.log")==0);
  errno=ERANGE;combat_dmg(&hit);assert(errno==EDOM&&calls==2&&hp[2]==70);
  char line[4096];read_log(line,sizeof(line));
  assert(line[4]=='-'&&line[10]=='T');

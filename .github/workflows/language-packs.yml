@@ -57,6 +57,7 @@ jobs:
       - name: Test launcher, UAP and HD map encoder
         env:
           RENAISSANCE_PACK_CANDIDATE: ../../dist/arcanum-de-1.0.0.zip
+          RUST_TEST_THREADS: '1'
         run: cargo test --locked --workspace --release
       - name: Install published Spanish release and migrate legacy Spanish
         if: github.event_name != 'pull_request'

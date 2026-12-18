@@ -22,9 +22,13 @@ pub struct Manifest {
     sha256: BTreeMap<String, String>,
 }
 
-// Keep this allowlist compatible with the paths recognized by installed launchers.
-fn allowed(name: &str) -> bool {
-    if name.len() > 220 || name.contains(['\\', ':', '$', '\0']) {
+// The release manifest supplies file names. Keep the same path boundaries for
+// extraction, installation, cleanup and recovery of a local journal.
+fn safe_install_path(name: &str) -> bool {
+    if name.len() > 220
+        || name.contains(['\\', ':', '$', '<', '>', '"', '|', '?', '*'])
+        || name.chars().any(char::is_control)
+    {
         return false;
     }
     for part in name.split('/') {
@@ -32,7 +36,7 @@ fn allowed(name: &str) -> bool {
             return false;
         }
         let upper = part.to_ascii_uppercase();
-        let base = upper.split('.').next().unwrap();
+        let base = upper.split('.').next().unwrap().trim_end();
         if matches!(base, "CON" | "PRN" | "AUX" | "NUL")
             || (base.len() == 4 && (base.starts_with("COM") || base.starts_with("LPT")))
             || matches!(
@@ -44,79 +48,49 @@ fn allowed(name: &str) -> bool {
                     | "BACKGROUNDS"
                     | "LOCAL-MAPS"
                     | "ACTIVE"
+                    | "USER"
+                    | "LANGUAGE-PACKS"
+                    | "SAVE-BACKUPS"
+                    | "LAUNCHER-RELEASE.JSON"
+                    | "LAUNCHER-HISTORY.JSON"
             )
         {
             return false;
         }
     }
-    matches!(
-        name,
-        MANIFEST
-            | "arcanum-modern"
-            | "renaissance-launcher"
-            | "Play Arcanum Renaissance.sh"
-            | "Play Arcanum Renaissance.command"
-            | "ArcanumModern/launcher/renaissance-launcher-ui"
-            | "ArcanumModern/launcher/background.png"
-            | "ArcanumModern/uap/uap-helper"
-            | "ArcanumModern/uap/7zz"
-            | "ArcanumModern/lib/libavformat.so.62"
-            | "ArcanumModern/lib/libavcodec.so.62"
-            | "ArcanumModern/lib/libavutil.so.60"
-            | "Arcanum Modern.app/Contents/Info.plist"
-            | "Arcanum Modern.app/Contents/PkgInfo"
-            | "Arcanum Modern.app/Contents/MacOS/Arcanum Community Edition"
-            | "Arcanum Modern.app/Contents/MacOS/renaissance-launcher"
-            | "Arcanum Modern.app/Contents/_CodeSignature/CodeResources"
-            | "Arcanum Modern.app/Contents/Frameworks/libavformat.62.dylib"
-            | "Arcanum Modern.app/Contents/Frameworks/libavcodec.62.dylib"
-            | "Arcanum Modern.app/Contents/Frameworks/libavutil.60.dylib"
-            | "arcanum-modern.exe"
-            | "renaissance-launcher.exe"
-            | "Play Arcanum Renaissance.bat"
-            | "avformat-62.dll"
-            | "avcodec-62.dll"
-            | "avutil-60.dll"
-            | "ArcanumModern/README.md"
-            | "ArcanumModern/INSTALL.txt"
-            | "ArcanumModern/uap/uap-helper.exe"
-            | "ArcanumModern/uap/7z.exe"
-            | "ArcanumModern/uap/7z.dll"
-            | "ArcanumModern/movies/train_leaving.bik"
-            | "ArcanumModern/world-updates/bundled.mes"
-            | "modern-ui/Book.ttf"
-            | "modern-ui/Heading.ttf"
-            | "modern-ui/FONT-LICENSE.txt"
-            | "modern-ui/menu-background.png"
-            | "modern-ui/main-menu.png"
-            | "modern-ui/single-player.png"
-            | "modern-ui/death-background.png"
-            | "modern-ui/inventory-actions.png"
-            | "modern-ui/skill-icons.png"
-            | "modern-ui/hud-atlas.png"
-            | "modern-ui/gamepad-wheel.png"
-            | "modern-ui/confirmation.png"
-            | "modern-ui/top-bar.png"
-            | "modern-ui/bottom-bar.png"
-            | "modern-ui/play-panel.png"
-            | "modern-ui/control-icons.png"
-            | "modern-ui/splash/splash1.png"
-            | "modern-ui/splash/splash2.png"
-            | "modern-ui/splash/splash3.png"
-    ) || [
-        "Arcanum Modern.app/Contents/Resources/",
-        "ArcanumModern/licenses/",
-        "ArcanumModern/docs/",
-        "ArcanumModern/house/base/",
-        "ArcanumModern/house/en/",
-        "ArcanumModern/house/fr/",
-        "ArcanumModern/tutorial/base/",
-        "ArcanumModern/tutorial/en/",
-        "ArcanumModern/tutorial/fr/",
-        "ArcanumModern/world-updates/housing.",
-    ]
-    .iter()
-    .any(|prefix| name.starts_with(prefix))
+    let lower = name.to_ascii_lowercase();
+    if matches!(
+        lower.rsplit('.').next(),
+        Some("ini" | "cfg" | "tfai" | "tfaf" | "gsi" | "sav" | "dat" | "log" | "tmp")
+    ) {
+        return false;
+    }
+    if name.starts_with("modern-ui/") {
+        let path = &lower["modern-ui/".len()..];
+        return !["uap-", "hd-", "tutorial/", "background-", "notebook-"]
+            .iter()
+            .any(|prefix| path.starts_with(prefix))
+            && !matches!(path, "save-directory.txt" | "launcher.json");
+    }
+    if lower == "arcanummodern/world-updates/index.mes" {
+        return false;
+    }
+    if name.contains('/') {
+        return name.starts_with("ArcanumModern/")
+            || name.starts_with("Arcanum Modern.app/Contents/");
+    }
+    // Shared game root. Only product entry points and versioned FFmpeg DLLs live here.
+    matches!(name, GAME | LAUNCHER | PLAY)
+        || (cfg!(windows)
+            && lower
+                .strip_suffix(".dll")
+                .and_then(|s| s.rsplit_once('-'))
+                .is_some_and(|(lib, version)| {
+                    lib.starts_with("av")
+                        && lib.bytes().all(|c| c.is_ascii_lowercase())
+                        && !version.is_empty()
+                        && version.bytes().all(|c| c.is_ascii_digit())
+                }))
 }
 
 pub fn file_hash(path: &Path) -> Result<String> {
@@ -158,7 +132,7 @@ fn directory(path: &Path) -> Result<bool> {
 }
 
 fn safe_path(root: &Path, name: &str) -> Result<PathBuf> {
-    ensure!(allowed(name), "protected path: {name}");
+    ensure!(safe_install_path(name), "protected path: {name}");
     directory(root)?;
     let mut current = root.to_owned();
     for part in name.split('/') {
@@ -202,7 +176,12 @@ pub fn open_zip<R: Read + Seek>(mut reader: R, max_files: usize) -> Result<ZipAr
     Ok(zip)
 }
 
-fn unpack(archive: &Path, destination: &Path, tag: &str) -> Result<Manifest> {
+fn unpack(
+    archive: &Path,
+    destination: &Path,
+    tag: &str,
+    manifest_sha256: &str,
+) -> Result<Manifest> {
     let mut zip = open_zip(File::open(archive)?, MAX_FILES)?;
     let mut names = HashSet::new();
     let mut total = 0;
@@ -210,7 +189,7 @@ fn unpack(archive: &Path, destination: &Path, tag: &str) -> Result<Manifest> {
         let f = zip.by_index_raw(i)?;
         let name = f.name();
         ensure!(
-            allowed(name)
+            safe_install_path(name)
                 && names.insert(name.to_lowercase())
                 && !f.is_dir()
                 && matches!(f.unix_mode().unwrap_or(0) & 0o170000, 0 | 0o100000),
@@ -228,6 +207,10 @@ fn unpack(archive: &Path, destination: &Path, tag: &str) -> Result<Manifest> {
         ensure!(buf.len() <= 4 << 20, "manifest too large");
         buf
     };
+    ensure!(
+        hex::encode(Sha256::digest(&raw)) == manifest_sha256,
+        "manifest checksum mismatch"
+    );
     let m: Manifest = serde_json::from_slice(&raw)?;
     ensure!(
         m.launcher_format == 1
@@ -331,7 +314,7 @@ pub fn recover_install(root: &Path) -> Result<()> {
     let mut seen = HashSet::new();
     for c in &changes {
         ensure!(
-            allowed(&c.name) && seen.insert(c.name.to_lowercase()),
+            safe_install_path(&c.name) && seen.insert(c.name.to_lowercase()),
             "invalid journal path"
         );
     }
@@ -377,10 +360,13 @@ fn install_with_step(
         let original = target.try_exists()?;
         if original {
             ensure!(target.is_file(), "destination is not a file: {name}");
-            ensure!(
-                name == MANIFEST || old.sha256.contains_key(name),
-                "unmanaged file would be replaced: {name}"
-            );
+            if name != MANIFEST && !old.sha256.contains_key(name) {
+                ensure!(
+                    file_hash(&target)?.eq_ignore_ascii_case(&next.sha256[name]),
+                    "unmanaged file would be replaced: {name}"
+                );
+                continue;
+            }
         }
         changes.push(Change {
             name: name.into(),
@@ -389,7 +375,7 @@ fn install_with_step(
         });
     }
     for (name, digest) in &old.sha256 {
-        if next.sha256.contains_key(name) || name == MANIFEST || !allowed(name) {
+        if next.sha256.contains_key(name) || name == MANIFEST || !safe_install_path(name) {
             continue;
         }
         if file_hash(&safe_path(root, name)?).is_ok_and(|hash| hash.eq_ignore_ascii_case(digest)) {
@@ -484,11 +470,22 @@ impl App {
         let work = workspace(&self.root)?;
         self.set_phase(Phase::Downloading);
         let archive = work.path().join("update.zip");
-        self.download(release, &archive)?;
+        let started = Instant::now();
+        let digest = self.download(release, &archive)?;
+        self.log(format!(
+            "verified download target={TARGET} elapsed_ms={}",
+            started.elapsed().as_millis()
+        ));
         ensure!(!self.cancelled(), "skipped");
         self.set_phase(Phase::Verifying);
         let payload = work.path().join("payload");
-        let m = unpack(&archive, &payload, &release.tag_name)?;
+        let m = unpack(&archive, &payload, &release.tag_name, &digest)?;
+        self.log(format!(
+            "verified manifest version={} files={} elapsed_ms={}",
+            m.version,
+            m.sha256.len(),
+            started.elapsed().as_millis()
+        ));
         ensure!(!self.cancelled(), "skipped");
         if game_running(&self.root) {
             self.set_phase(Phase::GameRunning);

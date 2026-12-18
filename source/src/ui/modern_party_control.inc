@@ -36,27 +36,32 @@ bool modern_party_set_grouped(int64_t obj,bool grouped)
     return true;
 }
 
+static bool party_can_control(int64_t obj)
+{
+    return party_control_member(obj) && critter_is_active(obj)
+        && !(obj_field_int32_get(obj,OBJ_F_CRITTER_FLAGS)&(OCF_FLEEING|OCF_SPELL_FLEE|OCF_SURRENDERED))
+        && (!(obj_field_int32_get(obj,OBJ_F_SPELL_FLAGS)&OSF_MIND_CONTROLLED) || critter_can_command_familiar(obj));
+}
+
 int64_t modern_party_selected(void)
 {
-    if(combat_turn_based_is_active() || combat_realtime_active() || !modern_party_detached(party_selected)
-        || !critter_is_active(party_selected)
-        || (obj_field_int32_get(party_selected,OBJ_F_CRITTER_FLAGS)&(OCF_FLEEING|OCF_SPELL_FLEE|OCF_SURRENDERED))
-        || ((obj_field_int32_get(party_selected,OBJ_F_SPELL_FLAGS)&OSF_MIND_CONTROLLED) && !critter_can_command_familiar(party_selected)))party_selected=OBJ_HANDLE_NULL;
+    if(party_selected && (combat_turn_based_is_active() || !party_can_control(party_selected)
+        || (!combat_realtime_active() && !modern_party_detached(party_selected))))party_selected=OBJ_HANDLE_NULL;
     return party_selected;
 }
 
 bool modern_party_select(int64_t obj)
 {
     if(dialog_ui_is_in_dialog(player_get_local_pc_obj()))return false;
+    if(obj && (combat_turn_based_is_active() || !party_can_control(obj)))return false;
     if(obj!=party_selected && (intgame_mode_get()==INTGAME_MODE_SKILL || intgame_mode_get()==INTGAME_MODE_SPELL || intgame_mode_get()==INTGAME_MODE_ITEM))intgame_mode_set(INTGAME_MODE_MAIN);
     if(obj!=party_selected)dialog_speaker_set(OBJ_HANDLE_NULL);
     int64_t previous=modern_party_selected();
-    if(obj==OBJ_HANDLE_NULL){party_selected=OBJ_HANDLE_NULL;if(previous)ai_follower_release(previous,party_selected);return true;}
-    if(!party_control_member(obj) || !critter_is_active(obj)
-        || ((obj_field_int32_get(obj,OBJ_F_SPELL_FLAGS)&OSF_MIND_CONTROLLED) && !critter_can_command_familiar(obj))
-        || !modern_party_set_grouped(obj,false))return false;
+    /* Combat control neither detaches followers nor recalls them across the battlefield. */
+    bool realtime=combat_realtime_active();
+    if(obj && !realtime && !modern_party_set_grouped(obj,false))return false;
     party_selected=obj;
-    if(previous && previous!=obj)ai_follower_release(previous,party_selected);
+    if(!realtime && previous && previous!=obj)ai_follower_release(previous,party_selected);
     return modern_party_selected()==obj;
 }
 
@@ -72,17 +77,34 @@ static bool party_control_save(void)
     return ok;
 }
 
+static bool party_control_read_required(void* value, size_t size, TigFile* file, const char** refusal)
+{
+    if (tig_file_fread(value, size, 1, file) == 1) {
+        return true;
+    }
+    *refusal = gamelib_save_read_refusal_detail(file, "modern-party.dat:unreadable", "modern-party.dat:truncated");
+    return false;
+}
+
 static bool party_control_load(void)
 {
     party_detached_count=0;party_selected=OBJ_HANDLE_NULL;
     TigFile* file=tig_file_fopen("Save\\Current\\modern-party.dat","rb");
     if(!file)return true;
     int version,count;
-    bool ok=tig_file_fread(&version,sizeof(version),1,file)==1 && version==1
-        && tig_file_fread(&count,sizeof(count),1,file)==1 && count>=0 && count<=PARTY_DETACHED_LIMIT;
+    const char* refusal = "modern-party.dat:content";
+    bool ok = party_control_read_required(&version, sizeof(version), file, &refusal);
+    if (ok && version != 1) {
+        refusal = "modern-party.dat:version";
+        ok = false;
+    }
+    ok = ok && party_control_read_required(&count, sizeof(count), file, &refusal) && count>=0 && count<=PARTY_DETACHED_LIMIT;
     for(int i=0;ok && i<count;i++){
-        ok=tig_file_fread(&party_detached[i],sizeof(ObjectID),1,file)==1;
+        ok=party_control_read_required(&party_detached[i], sizeof(ObjectID), file, &refusal);
         for(int j=0;ok && j<i;j++)if(objid_is_equal(party_detached[i],party_detached[j]))ok=false;
+    }
+    if (!ok && refusal != NULL) {
+        gamelib_save_log("load_refused", refusal);
     }
     tig_file_fclose(file);
     if(ok)party_detached_count=count;

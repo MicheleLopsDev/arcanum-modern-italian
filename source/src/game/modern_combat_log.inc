@@ -88,6 +88,14 @@ static void combat_diagnostic_event(const char* event, const CombatContext* comb
     errno = saved_errno;
 }
 
+void combat_log_control(int64_t previous, int64_t actor, const char* reason)
+{
+    CombatContext control = {0};
+    control.attacker_obj = previous;
+    control.target_obj = actor;
+    combat_diagnostic_event("party_control", &control, reason, NULL, NULL);
+}
+
 static void combat_dmg_impl(CombatContext* combat);
 
 void combat_dmg(CombatContext* combat)

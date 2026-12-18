@@ -29,7 +29,23 @@ enum {OBJ_F_TYPE,OBJ_F_ITEM_SPELL_MANA_STORE,OBJ_F_CRITTER_INVENTORY_NUM,OBJ_F_D
 #define MT_SPELL_COUNT 256
 typedef FILE TigFile;
 #define tig_file_fwrite fwrite
-#define tig_file_fread fread
+static bool simulate_short_read;
+static int simulated_read_number, read_count;
+static size_t tig_file_fread(void* value,size_t size,size_t count,TigFile* file){
+    read_count++;
+    return simulate_short_read || read_count == simulated_read_number ? 0 : fread(value,size,count,file);
+}
+static const char* gamelib_save_read_refusal_detail(TigFile* stream,const char* unreadable,const char* truncated){
+    assert(stream);assert(!strcmp(unreadable,"modern-hotkeys.dat:unreadable"));
+    assert(!strcmp(truncated,"modern-hotkeys.dat:truncated"));
+    return simulate_short_read || read_count == simulated_read_number ? truncated : NULL;
+}
+static unsigned refusal_count;
+static void gamelib_save_log(const char* event,const char* detail){
+    assert(!strcmp(event,"load_refused"));
+    assert(!strcmp(detail,"modern-hotkeys.dat:truncated"));
+    refusal_count++;
+}
 #define tig_file_fclose fclose
 static int64_t actor=1,item_owner=2;
 static int generation,activated,activated_data,item_type;
@@ -121,8 +137,10 @@ int main(void){
  assert(!modern_hotkey_get(-1) && !modern_hotkey_get(20));
  actor=0;assert(!modern_hotkey_get(0));
  remove("hotkeys.dat");assert(companion_hotkeys_load() && companion_hotkey_count==0);
- FILE* file=fopen("hotkeys.dat","wb");fputs("broken",file);fclose(file);
- assert(!companion_hotkeys_load() && companion_hotkey_count==0);
+ assert(refusal_count==0);assert(companion_hotkeys_save());
+ simulate_short_read=true;
+ assert(!companion_hotkeys_load()&&companion_hotkey_count==0&&refusal_count==1);
+ simulate_short_read=false;
  /* Equipment is an exact reference even if native activation clears its argument. */
  actor=item_owner=1;generation=0;
  hero[6].type=HOTKEY_ITEM;sub_4440E0(40,&hero[6].item_obj);
@@ -161,6 +179,12 @@ int main(void){
  inventory[0]=45;length=1;assert(modern_hotkey_get(0)->item_obj.obj==45);
  assert(companion_hotkey_assign(2,0,HOTKEY_SKILL,3,0));
  assert(modern_hotkey_get(0)->type==HOTKEY_SKILL && modern_hotkey_get(0)->count==-1);
+ assert(refusal_count==1 && companion_hotkeys_save());
+ const int first_stock_read=7; /* version, count, owner, type, data, object, then stock */
+ simulated_read_number=first_stock_read;read_count=0;
+ assert(!companion_hotkeys_load()&&companion_hotkey_count==0&&refusal_count==2);
+ simulated_read_number=0;
+ assert(companion_hotkeys_load()&&refusal_count==2);
  puts("PASS: separate hero/companion banks, actor activation, persistent bindings, changed handles, removed items/spells and old saves");
 }
 '''

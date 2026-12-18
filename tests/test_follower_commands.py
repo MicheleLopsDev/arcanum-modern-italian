@@ -26,6 +26,7 @@ static bool player_is_local_pc_obj(int64_t obj){return obj==1;}
 static int64_t critter_pc_leader_get(int64_t obj){return obj==2||obj==4?1:0;}
 static bool dialog_ui_is_in_dialog(int64_t obj){(void)obj;return dialog;}
 static bool combat_turn_based_is_active(void){return combat;}
+static bool combat_realtime_active(void){return false;}
 static int64_t combat_input_actor(void){return actor;}
 static bool combat_input_ready(int64_t obj){return ready&&obj==actor;}
 static bool inven_ui_can_open_inven_preview(int64_t pc,int64_t obj){assert(pc==1&&obj==2);return barter;}

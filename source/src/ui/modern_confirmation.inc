@@ -2,7 +2,8 @@
  * The crest and footer keep their proportions when a translation wraps. */
 static void confirmation_load(void)
 {
-    SDL_Surface* surface=SDL_LoadPNG("modern-ui/confirmation.png");
+    SDL_Surface* surface=modern_ui_image("modern-ui/confirmation.png",1472,864,
+        modern_confirmation_png,modern_confirmation_png_size);
     if(!surface)return;
     if(surface->w==1472 && surface->h==864)
         confirmation_texture=SDL_CreateTextureFromSurface(renderer,surface);

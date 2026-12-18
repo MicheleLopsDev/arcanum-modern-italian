@@ -34,6 +34,7 @@ static int pad_screen(void)
 {
     int screen=mainmenu_ui_is_active()?100+mainmenu_ui_window_type_get():native_panel();
     if(journal)screen=20;
+    if(expert_invite)screen=311;
     if(tutorial_choosing)screen=310;
     if(confirming_menu)screen=300;
     if(album.pages)screen=301;
@@ -142,7 +143,8 @@ static int pad_value_pair(int action)
             if(action==412 || action==413)return 412;
             if(action==426 || action==427)return 426;
             if(action==474 || action==475)return 474;
-        } else if(options_tab==0 && action>=476 && action<=479) {
+        } else if(options_tab==0 && action>=684 && action<=687)return action&~1;
+        else if(options_tab==0 && action>=476 && action<=479) {
             return action<=477?476:478;
         } else if(options_tab<3 && action>=430 && action<446)return 430+(action-430)/2*2;
         else if(options_tab==3 && key_gamepad) {

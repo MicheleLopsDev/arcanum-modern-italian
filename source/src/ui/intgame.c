@@ -3278,7 +3278,7 @@ void sub_54ECD0(void)
 static bool intgame_attack_mode(int64_t actor)
 {
     return combat_critter_is_combat_mode_active(actor)
-        || (combat_turn_based_is_active() && combat_player_controls(actor));
+        || ((combat_turn_based_is_active() || combat_realtime_active()) && combat_player_controls(actor));
 }
 
 /* Original held-key targeting, shared by commands, cursor and hit previews. */

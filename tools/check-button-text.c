@@ -16,6 +16,11 @@
 #endif
 #include <tig/tig.h>
 #include "game/descriptions.h"
+#include "game/ai.h"
+#include "game/tile.h"
+#include "game/trap.h"
+#include "game/obj_pool.h"
+#include "game/spell.h"
 #include "game/gamelib.h"
 #include "game/gsound.h"
 #include "game/highres_config.h"
@@ -263,8 +268,14 @@ static void check_stat_colors(void)
     puts("PASS: external bonuses/penalties, innate effects excluded, cancellation/removal, companion sheet, 75-150%");
 }
 
+#include "check-expert-ai.inc"
+
 static void create_party_fixture(void)
 {
+    if(SDL_getenv("ARCANUM_CHECK_EXPERT_COMBAT")) {
+        create_expert_fixture();
+        return;
+    }
     /* English installations need their own objects, not a French UAP save. */
     assert(map_preprocess_mobile("ShopMap"));
     assert(map_open("maps\\ShopMap","party-hint-fixture",false));
@@ -356,6 +367,7 @@ static void check_confirmation(void)
     assert(SDL_SetWindowSize(window,1600,900));
     button_scale=text_scale=100;
     capture_frame("confirmation-world");
+    expert_checked=true;expert_invite=false;
     tutorial_checked=true;tutorial_invite=false;
     mainmenu_ui_start(MM_TYPE_IN_PLAY);
     capture_frame("confirmation-pause");
@@ -465,6 +477,9 @@ int main(int argc,char** argv)
     int64_t pc=player_get_local_pc_obj();object_flags_unset(pc,OF_OFF);
     location_origin_set(obj_field_int64_get(pc,OBJ_F_LOCATION));iso_interface_refresh();
 
+    if(SDL_getenv("ARCANUM_CHECK_EXPERT_COMBAT")){check_expert_combat(pc);return 0;}
+    if(SDL_getenv("ARCANUM_CHECK_EXPERT")){check_expert_invitation();return 0;}
+    expert_checked=true;expert_invite=false;
     if(SDL_getenv("ARCANUM_CHECK_TUTORIAL_GAMEPAD")){check_tutorial_gamepad();return 0;}
     if(SDL_getenv("ARCANUM_CHECK_WORLD_EDGES")){check_world_edges();return 0;}
     if(SDL_getenv("ARCANUM_CHECK_CONFIRMATION")){check_confirmation();return 0;}
@@ -579,7 +594,8 @@ int main(int argc,char** argv)
     logbook_ui_open(pc);capture_frame("journal-800x600-150");logbook_ui_close();
     assert(inven_ui_create(pc,OBJ_HANDLE_NULL,INVEN_UI_MODE_INVENTORY));
     capture_frame("inventory-800x600-150");inven_ui_destroy();
-    /* Skip the optional first-run invitation in the disposable fixture. */
+    /* Skip the optional first-run invitations in the disposable fixture. */
+    expert_checked=true;expert_invite=false;
     tutorial_checked=true;tutorial_invite=false;
     mainmenu_ui_start(MM_TYPE_DEFAULT);
     mainmenu_ui_close(false);

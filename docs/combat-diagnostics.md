@@ -27,6 +27,7 @@ loads can replace objects. `tb` indicates turn-based combat.
 
 | Event | Meaning |
 | --- | --- |
+| `party_control` | `a` is the previous input actor and `t` is the new one. `detail` identifies a portrait click, a mode change or a rejected request. A zero handle means no player command was available. |
 | `attack` | Hit/dodge resolution before critical-miss retargeting. `detail` includes the existing hit chance/roll, armor penalty, dodge chance/roll and dodge outcome. No new random rolls are made for logging. A zero roll can mean a forced or otherwise non-rolled result. |
 | `critical_miss` | The engine is about to redirect this attack to the attacker. `t` still identifies the intended victim. This is not evidence of shield retaliation. |
 | `body_of_fire` | The melee branch explicitly requests 5 fire damage in retaliation. Attacker and target are reversed compared with the incoming hit. The following damage result determines actual HP loss after resistance. |
@@ -69,6 +70,41 @@ with Body of Fire as a positive control. A separate native fate-forced critical
 miss verifies that the journal records the intended victim before retargeting
 and the attacker's HP loss afterwards. This does not resolve every symptom in
 [CE #128](https://github.com/alexbatalov/arcanum-ce/issues/128).
+
+## Expert decisions
+
+Set `ARCANUM_EXPERT_TRACE=1` before starting the game to record decisions in
+`ArcanumModern/expert-ai.log`. At 1 MiB the log rolls over to
+`expert-ai.previous.log`. Turn-based records include the round and remaining
+action points. Real-time records include simulation time in milliseconds.
+Use `actor_slot` to follow one combatant across decisions. Slots can be reused
+after 128 actors and reset when combat ends or a game loads. The trace omits
+names, coordinates and save contents. Each entry includes the side, search
+depth, visible enemy count, candidate positions, selected action, estimated
+cost, score and up to three options at the current position. A started action
+can still miss or be interrupted.
+
+`sequences` counts the legal action sequences evaluated, including shorter
+prefixes. The planner aims for 16 ms per turn-based decision and 4 ms per
+real-time decision. `flood_limited=1` means it stopped exploring movement
+early to leave time for scoring. `outcome=budget` means the planner reached
+its threshold without selecting an action. Compare `planning_ms` with `ms`,
+which also includes submitting the action. Both can exceed the target because
+the planner checks elapsed time between operations.
+
+Set `ARCANUM_TACTICAL_TRACE=1` to compare turn-based decisions with the
+engine's action point deductions in the debug output. A shot's projected
+difficulty uses the same range, light and obstruction rules as the actual
+shot. The planner estimates hidden armor.
+
+Run `python3 tests/test_expert_ai.py` for deterministic planning checks and
+paired synthetic duels. With a Linux Ninja build and a disposable installation
+marked by `.map-export-sandbox`, run
+`python3 tools/build-companion-ai-check.py --run-expert /path/to/disposable-game`.
+The harness writes preferences and a combat save in the disposable copy.
+It reloads that save with Classic AI and compares the first Expert decision
+at 100% and 150% zoom. Screenshots and logs go in `$ARCANUM_BUILD_DIR/expert`
+(default `build/expert`).
 
 ## Limits and verification
 

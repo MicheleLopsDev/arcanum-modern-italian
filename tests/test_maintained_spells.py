@@ -16,7 +16,7 @@ code=r'''
 #define MAGICTECH_RUN_ACTIVE 1
 #define MAGICTECH_ACTION_END 9
 #define INTGAME_MODE_DIALOG 8
-typedef struct {int flags;struct{int64_t obj;} source_obj;int spell,action,id;} MagicTechRunInfo;
+typedef struct {int flags;struct{int64_t obj;} parent_obj;int spell,action,id;} MagicTechRunInfo;
 static MagicTechRunInfo runs[512],*magictech_run_info=runs;
 static struct Spell {struct {int period;} maintenance;} spells[80],*magictech_spells=spells;
 static int64_t actor=1,maintained_pressed_actor=1;

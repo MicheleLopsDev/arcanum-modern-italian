@@ -1,6 +1,7 @@
 #include "game/modern_companions.h"
 #include "ui/follower_ui.h"
 #include "game/ai.h"
+#include "game/modern_combat_ai.h"
 #include "game/gamelib.h"
 #include "ui/iso.h"
 
@@ -17,6 +18,7 @@
 #include "game/mt_ai.h"
 #include "game/mt_item.h"
 #include "game/obj.h"
+#include "game/obj_pool.h"
 #include "game/object.h"
 #include "game/object_node.h"
 #include "game/path.h"
@@ -90,7 +92,7 @@ static bool ai_heal(Ai* ai);
 static bool ai_heal_func(Ai* ai, int64_t obj, bool a3);
 static bool ai_look_for_item(Ai* ai);
 static bool ai_look_for_item_func(int64_t obj, unsigned int flags);
-static void sub_4A92D0(Ai* ai);
+static void sub_4A92D0(Ai* ai, bool expert);
 static void ai_redirect_func(int64_t source_obj, int64_t target_obj);
 static void sub_4A9B80(int64_t a1, int64_t a2, int a3, int a4);
 static void sub_4A9C00(int64_t a1, int64_t a2, int64_t a3, int a4, int a5, int a6);
@@ -290,6 +292,20 @@ void ai_set_callbacks(Func5F848C a1, AiFloatLineFunc float_line_func)
     ai_float_line_func = float_line_func;
 }
 
+static bool ai_expert_enabled(const Ai* ai)
+{
+    int64_t obj = ai->obj;
+    if ((!combat_turn_based_is_active() && !combat_realtime_active()) || tig_net_is_active() || gamelib_in_load()
+        || obj_field_int32_get(obj, OBJ_F_TYPE) != OBJ_TYPE_NPC
+        || (obj_field_int32_get(obj, OBJ_F_CRITTER_FLAGS) & (OCF_FLEEING | OCF_SPELL_FLEE | OCF_SURRENDERED))
+        || combat_player_controls(obj) || !ai_npc_fighting_enabled
+        || ai->danger_type > AI_DANGER_SOURCE_TYPE_COMBAT_FOCUS || critter_is_sleeping(obj)
+        || (obj_field_int32_get(obj, OBJ_F_NPC_FLAGS) & (ONF_NO_ATTACK | ONF_AI_WAIT_HERE))
+        || (obj_field_int32_get(obj, OBJ_F_SPELL_FLAGS) & OSF_MIND_CONTROLLED)) return false;
+    bool ally = expert_ai_in_party(obj);
+    return settings_get_value(&settings, ally ? MODERN_ALLY_AI_KEY : MODERN_ENEMY_AI_KEY) == 1;
+}
+
 // 0x4A84F0
 void ai_process(int64_t obj)
 {
@@ -306,9 +322,40 @@ void ai_process(int64_t obj)
     }
 
     if (combat_turn_based_is_active() && combat_player_controls(obj)) return;
+    if (combat_realtime_active() && obj == modern_party_selected()) return;
+
+    bool expert = ai_expert_enabled(&ai);
+    /* Keep ambient routines for idle bystanders. If a heartbeat acquires
+     * a combat focus, let Expert choose even the opening attack. */
+    if (expert && combat_realtime_active() && ai.danger_type == AI_DANGER_SOURCE_TYPE_NONE
+        && !combat_critter_is_combat_mode_active(obj) && !expert_ai_in_party(obj)
+        && (ai_heal(&ai) || ai_look_for_item(&ai))) {
+        ai_action_perform(&ai);
+        return;
+    }
+    if (expert) {
+        bool ally = expert_ai_in_party(obj);
+        /* Acquire a legal focus and perform native script/reaction transitions once.
+         * The planner must not run those callbacks for hypothetical attacks. */
+        sub_4A92D0(&ai, true);
+        if (ai.danger_type == AI_DANGER_SOURCE_TYPE_COMBAT_FOCUS
+            && ai.danger_source && obj_handle_is_valid(ai.danger_source)
+            && obj_type_is_critter(obj_field_int32_get(ai.danger_source, OBJ_F_TYPE))) {
+            AiParams params;
+            ai_copy_params(obj, &params);
+            AiActorProfile profile = {obj, ai.danger_source, ai.sound_id, params.field_3C,
+                params.field_34, params.field_38, ally,
+                (obj_field_int32_get(obj, OBJ_F_CRITTER_FLAGS2) & OCF2_TARGET_LOCK) != 0,
+                modern_party_detached(obj)};
+            expert_ai_act(&profile);
+        } else {
+            ai_action_perform(&ai);
+        }
+        return;
+    }
 
     if (modern_party_detached(obj) || (!ai_heal(&ai) && !ai_look_for_item(&ai))) {
-        sub_4A92D0(&ai);
+        sub_4A92D0(&ai, false);
     }
 
     ai_action_perform(&ai);
@@ -399,7 +446,23 @@ bool sub_4A8570(Ai* ai)
         return false;
     }
 
-    if ((npc_flags & ONF_CHECK_WIELD) != 0) {
+    if (combat_realtime_active() && ai->obj == modern_party_selected()
+        && settings_get_value(&settings, MODERN_ALLY_AI_KEY) == 1) return false;
+    if (combat_realtime_active() && ai->danger_type == AI_DANGER_SOURCE_TYPE_COMBAT_FOCUS
+        && ai_expert_enabled(ai)
+        && !expert_ai_realtime_ready(ai->obj)) return false;
+
+    if ((npc_flags & (ONF_CHECK_WIELD | ONF_CHECK_WEAPON)) && ai_expert_enabled(ai)
+        && (combat_turn_based_is_active() || ai->danger_type == AI_DANGER_SOURCE_TYPE_COMBAT_FOCUS)) {
+        /* Preserve native armor selection. The planner handles weapons. */
+        if (npc_flags & ONF_CHECK_WIELD) {
+            for (int slot = FIRST_WEAR_INV_LOC; slot <= LAST_WEAR_INV_LOC; slot++)
+                if (slot != ITEM_INV_LOC_WEAPON) item_wield_best(ai->obj, slot, ai->danger_source);
+            npc_flags = obj_field_int32_get(ai->obj, OBJ_F_NPC_FLAGS);
+        }
+        npc_flags &= ~(ONF_CHECK_WIELD | ONF_CHECK_WEAPON);
+        obj_field_int32_set(ai->obj, OBJ_F_NPC_FLAGS, npc_flags);
+    } else if ((npc_flags & ONF_CHECK_WIELD) != 0) {
         item_wield_best_all(ai->obj, ai->danger_source);
 
         npc_flags = obj_field_int32_get(ai->obj, OBJ_F_NPC_FLAGS);
@@ -790,7 +853,7 @@ bool ai_look_for_item_func(int64_t obj, unsigned int flags)
 }
 
 // 0x4A92D0
-void sub_4A92D0(Ai* ai)
+void sub_4A92D0(Ai* ai, bool expert)
 {
     int64_t danger_source_obj;
 
@@ -803,7 +866,7 @@ void sub_4A92D0(Ai* ai)
         danger_source_obj = ai_find_target(ai->obj);
         if (danger_source_obj != OBJ_HANDLE_NULL) {
             ai->danger_source = danger_source_obj;
-            sub_4ABC20(ai);
+            if (!expert) sub_4ABC20(ai);
             ai->danger_type = sub_4AABE0(ai->obj,
                 AI_DANGER_SOURCE_TYPE_COMBAT_FOCUS,
                 danger_source_obj,
@@ -814,7 +877,7 @@ void sub_4A92D0(Ai* ai)
         danger_source_obj = sub_4ABBC0(ai->obj);
         if (danger_source_obj != OBJ_HANDLE_NULL) {
             ai->danger_source = danger_source_obj;
-            sub_4ABC20(ai);
+            if (!expert) sub_4ABC20(ai);
             ai->danger_type = sub_4AABE0(ai->obj,
                 AI_DANGER_SOURCE_TYPE_COMBAT_FOCUS,
                 danger_source_obj,
@@ -825,7 +888,7 @@ void sub_4A92D0(Ai* ai)
         obj_field_obj_get(ai->obj, OBJ_F_NPC_WHO_HIT_ME_LAST, &danger_source_obj);
         ai->danger_source = danger_source_obj;
         if (sub_4AB990(ai->obj, ai->danger_source)) {
-            sub_4ABC20(ai);
+            if (!expert) sub_4ABC20(ai);
             ai->danger_type = sub_4AABE0(ai->obj,
                 AI_DANGER_SOURCE_TYPE_COMBAT_FOCUS,
                 danger_source_obj,
@@ -836,7 +899,7 @@ void sub_4A92D0(Ai* ai)
         danger_source_obj = ai_shitlist_get(ai->obj);
         ai->danger_source = danger_source_obj;
         if (ai->danger_source != OBJ_HANDLE_NULL) {
-            sub_4ABC20(ai);
+            if (!expert) sub_4ABC20(ai);
             ai->danger_type = sub_4AABE0(ai->obj,
                 AI_DANGER_SOURCE_TYPE_COMBAT_FOCUS,
                 danger_source_obj,
@@ -3404,7 +3467,11 @@ int ai_check_upset_attacking(int64_t source_obj, int64_t target_obj, int64_t lea
 // 0x4ADE00
 int sub_4ADE00(int64_t source_obj, int64_t target_loc, int64_t* block_obj_ptr)
 {
-    int64_t source_loc;
+    return expert_ai_line(source_obj, obj_field_int64_get(source_obj, OBJ_F_LOCATION), target_loc, block_obj_ptr);
+}
+
+int expert_ai_line(int64_t source_obj, int64_t source_loc, int64_t target_loc, int64_t* block_obj_ptr)
+{
     int64_t source_loc_x;
     int64_t source_loc_y;
     int cnt;
@@ -3423,7 +3490,6 @@ int sub_4ADE00(int64_t source_obj, int64_t target_loc, int64_t* block_obj_ptr)
         *block_obj_ptr = OBJ_HANDLE_NULL;
     }
 
-    source_loc = obj_field_int64_get(source_obj, OBJ_F_LOCATION);
     if (source_loc == target_loc) {
         return 0;
     }
@@ -3434,8 +3500,9 @@ int sub_4ADE00(int64_t source_obj, int64_t target_loc, int64_t* block_obj_ptr)
     }
 
     flags = OBJ_TRAVERSAL_IGNORE_CRITTERS | OBJ_TRAVERSAL_PROJECTILE;
-    offset_x = obj_field_int32_get(source_obj, OBJ_F_OFFSET_X);
-    offset_y = obj_field_int32_get(source_obj, OBJ_F_OFFSET_Y);
+    bool current = source_loc == obj_field_int64_get(source_obj, OBJ_F_LOCATION);
+    offset_x = current ? obj_field_int32_get(source_obj, OBJ_F_OFFSET_X) : 0;
+    offset_y = current ? obj_field_int32_get(source_obj, OBJ_F_OFFSET_Y) : 0;
     location_xy(source_loc, &source_loc_x, &source_loc_y);
 
     for (idx = 0; idx < cnt; idx += 2) {
@@ -4432,6 +4499,23 @@ bool ai_shitlist_has(int64_t npc_obj, int64_t shit_obj)
 int ai_max_dialog_distance(int64_t obj)
 {
     return player_is_pc_obj(obj) ? 5 : 10;
+}
+
+bool expert_ai_protects(int64_t actor, int64_t other)
+{
+    return ai_check_protect(actor, other) != AI_PROTECT_NO;
+}
+
+bool expert_ai_hostile(int64_t actor, int64_t other)
+{
+    if (critter_is_unconscious(other) || !sub_4AB990(actor, other)) return false;
+    if (player_is_pc_obj(other)) return ai_shitlist_has(actor, other);
+    int type;
+    int64_t target;
+    ai_danger_source(other, &type, &target);
+    return ai_shitlist_has(actor, other)
+        || (type == AI_DANGER_SOURCE_TYPE_COMBAT_FOCUS && target
+            && obj_handle_is_valid(target) && expert_ai_protects(actor, target));
 }
 
 // 0x4AFBD0

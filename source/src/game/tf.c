@@ -573,10 +573,30 @@ void tf_add(int64_t obj, int type, const char* str)
     // Reset video buffer with the background color.
     tig_video_buffer_fill(entry->video_buffer, &tf_entry_content_rect, tf_background_color);
 
-    // Render text to the video buffer.
-    tig_font_push(tf_fonts[type]);
-    tig_font_write(entry->video_buffer, str, &tf_entry_content_rect, &(entry->rect));
-    tig_font_pop();
+    // Render text to the video buffer. The bitmap font selects a glyph per
+    // byte; a UTF-8 line it cannot show is drawn with the native face.
+    char bitmap_text[1024];
+    const char* text = modern_ui_bitmap_text(str, bitmap_text, sizeof(bitmap_text));
+    int width;
+    if (text == NULL
+        && modern_ui_floating_text(entry->video_buffer,
+               str,
+               tf_entry_content_rect.x,
+               tf_entry_content_rect.y,
+               tf_entry_content_rect.width,
+               tf_line_height - 2,
+               tig_color_make(tf_colors[type][0], tf_colors[type][1], tf_colors[type][2]),
+               &width)
+            > 0) {
+        entry->rect.x = tf_entry_content_rect.x;
+        entry->rect.y = tf_entry_content_rect.y;
+        entry->rect.width = width;
+        entry->rect.height = tf_line_height;
+    } else {
+        tig_font_push(tf_fonts[type]);
+        tig_font_write(entry->video_buffer, text != NULL ? text : str, &tf_entry_content_rect, &(entry->rect));
+        tig_font_pop();
+    }
 
     // Mark the object as having a text floater.
     object_flags_set(obj, OF_TEXT_FLOATER);

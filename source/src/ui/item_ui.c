@@ -14,7 +14,6 @@
 #include "ui/dialog_ui.h"
 #include "ui/intgame.h"
 #include "ui/inven_ui.h"
-#include "ui/spell_ui.h"
 
 static void sub_5719F0(int64_t item_obj, uint64_t** tgt_ptr);
 
@@ -100,17 +99,16 @@ void item_ui_activate(int64_t owner_obj, int64_t item_obj)
         }
     }
 
-    // TODO: Check, probably wrong.
-    if (*tgt_ptr == TGT_NONE
-        || ((*tgt_ptr & TGT_SELF) != 0
-            && (*tgt_ptr & TGT_TILE) == 0)
-        || *tgt_ptr == TGT_OBJ_RADIUS) {
-        target_descriptor_set_loc(&td, obj_field_int64_get(owner_obj, OBJ_F_LOCATION));
-        spell_ui_apply(&td);
-        return;
-    }
-
     if (combat_check_action_points(owner_obj, 4)) {
+        if (*tgt_ptr == TGT_NONE
+            || ((*tgt_ptr & TGT_SELF) != 0
+                && (*tgt_ptr & TGT_TILE) == 0)
+            || *tgt_ptr == TGT_OBJ_RADIUS) {
+            target_descriptor_set_loc(&td, obj_field_int64_get(owner_obj, OBJ_F_LOCATION));
+            item_ui_apply(&td);
+            return;
+        }
+
         target_flags_set(*tgt_ptr);
         if (intgame_mode_set(INTGAME_MODE_ITEM)) {
             target_flags_set(*tgt_ptr);

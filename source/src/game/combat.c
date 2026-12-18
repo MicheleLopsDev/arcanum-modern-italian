@@ -13,6 +13,7 @@
 #include "game/anim_private.h"
 
 #include "game/ai.h"
+#include "game/modern_combat_ai.h"
 #include "game/anim.h"
 #include "game/animfx.h"
 #include "game/ci.h"
@@ -209,6 +210,8 @@ static CombatCallbacks combat_callbacks;
 /* Tactical control preserves the PC identity used by quests and scripts. */
 static bool tactical_enabled;
 static bool companion_ai_enabled,companion_ai_requested;
+/* Explicit control when the selected ally's own turn arrives. */
+static int64_t combat_mode_actor;
 
 void combat_tactical_enable(void)
 {
@@ -265,7 +268,8 @@ static bool combat_party_control_eligible(int64_t obj)
 bool combat_player_controls(int64_t obj)
 {
     return combat_party_control_eligible(obj)
-        && (!combat_turn_based_active || !companion_ai_enabled || player_is_local_pc_obj(obj));
+        && (!combat_turn_based_active || !companion_ai_enabled || player_is_local_pc_obj(obj)
+            || obj == combat_mode_actor);
 }
 
 int64_t combat_input_actor(void)
@@ -415,6 +419,7 @@ bool combat_save(TigFile* stream)
 // 0x4B2020
 bool combat_load(GameLoadInfo* load_info)
 {
+    expert_ai_reset();
     int saved_action_points, saved_turn;
     ObjectID oid;
     int64_t obj;
@@ -1555,6 +1560,9 @@ void combat_critter_toggle_combat_mode(int64_t obj)
         art_id = tig_art_critter_id_shield_set(art_id, 0);
 
         if (is_pc) {
+            expert_ai_reset();
+            paused_turn.count = 0;
+            shared_turn_count = 0;
             if (is_tb) {
                 combat_callbacks.field_8();
                 combat_turn_based_end();
@@ -2036,6 +2044,13 @@ static void combat_dmg_impl(CombatContext* combat)
         snprintf(str, sizeof(str), "%s %d", mes_file_entry.str, dam);
 
         combat->total_dam = dam;
+        if (combat->attacker_obj && combat->attacker_obj != combat->target_obj
+            && (combat_turn_based_active || combat_realtime_active())) {
+            int primary = DAMAGE_TYPE_NORMAL;
+            for (int type = 1; type < DAMAGE_TYPE_COUNT; type++)
+                if (combat->dam[type] > combat->dam[primary]) primary = type;
+            expert_ai_observe(combat->attacker_obj, combat->target_obj, dam, primary);
+        }
 
         int hp_dam = object_hp_damage_get(combat->target_obj) + dam;
         if (hp_dam < 0) {
@@ -3164,7 +3179,22 @@ void combat_turn_based_toggle(void)
     if (tactical_enabled) {
         int64_t pc = player_get_local_pc_obj();
         if (pc && !tig_net_is_active() && combat_critter_is_combat_mode_active(pc)) {
-            sub_4B6C90(!combat_turn_based);
+            int64_t actor = combat_input_actor();
+            bool to_turns = !combat_turn_based;
+            if (!to_turns && combat_turn_based_active && !shared_turn_pause()) {
+                combat_log_control(actor, actor, "mode_rejected");
+                return;
+            }
+            if (!actor) actor = combat_mode_actor;
+            combat_mode_actor = to_turns ? actor : OBJ_HANDLE_NULL;
+            bool switched = sub_4B6C90(to_turns);
+            if (!switched) {
+                combat_mode_actor = OBJ_HANDLE_NULL;
+            } else if (!to_turns) {
+                modern_party_select(actor == pc ? OBJ_HANDLE_NULL : actor);
+            }
+            combat_log_control(actor, combat_input_actor(),
+                !switched ? "mode_rejected" : to_turns ? "to_turns" : "to_realtime");
         }
         return;
     }
@@ -3407,7 +3437,8 @@ bool combat_turn_based_start(void)
         return true;
     }
 
-    combat_turn_based_turn = 0;
+    expert_ai_reset();
+    if (!paused_turn.count) combat_turn_based_turn = 0;
 
     if (!anim_goal_interrupt_all_for_tb_combat()) {
         tig_debug_printf("Combat: TB_Start: Anim-Goal-Interrupt FAILED!\n");
@@ -3452,10 +3483,13 @@ void combat_turn_based_end(void)
 {
     ObjectNode* node;
 
+    combat_mode_actor = OBJ_HANDLE_NULL;
+    expert_ai_reset();
     /* Carry the last requested mode into the next combat, including a pending handoff. */
     companion_ai_enabled=companion_ai_requested;
 
-    shared_turn_count = 0;
+    if (in_combat_reset || combat_turn_based || !combat_turn_based_active) paused_turn.count = 0;
+    if (!paused_turn.count) shared_turn_count = 0;
     combat_debug(OBJ_HANDLE_NULL, "TB End");
 
     if (combat_turn_based_active) {
@@ -3488,8 +3522,10 @@ bool combat_turn_based_begin_turn(void)
 
     dword_5FC250 = 0;
     pc_obj = player_get_local_pc_obj();
-    shared_turn_count = 0;
-    combat_turn_based_turn++;
+    if (!paused_turn.count) {
+        shared_turn_count = 0;
+        combat_turn_based_turn++;
+    }
     pc_loc = obj_field_int64_get(pc_obj, OBJ_F_LOCATION);
     combat_recalc_perception_range();
 
@@ -3504,12 +3540,20 @@ bool combat_turn_based_begin_turn(void)
     sort_combat_list();
 
     dword_5FC250 = 0;
-    dword_5FC240 = combat_critter_list.head;
+    dword_5FC240 = paused_turn.count
+        ? shared_turn_order(paused_turn.order, paused_turn.count, paused_turn.first)
+        : combat_critter_list.head;
     while (dword_5FC240 != NULL && sub_4B7580(dword_5FC240)) {
         dword_5FC250++;
         dword_5FC240 = dword_5FC240->next;
     }
 
+    if (dword_5FC240 == NULL && paused_turn.count) {
+        /* All remaining combatants left or became unable to act. */
+        paused_turn.count = 0;
+        combat_turn_based_end_turn();
+        return combat_turn_based_active;
+    }
     if (dword_5FC240 == NULL) {
         if (critter_is_active(pc_obj)) {
             dword_5FC250 = 0;
@@ -3527,6 +3571,7 @@ bool combat_turn_based_begin_turn(void)
         }
     }
 
+    if (paused_turn.count) shared_turn_prefer(paused_turn.order[paused_turn.current]);
     combat_debug(dword_5FC240 != NULL ? dword_5FC240->obj : OBJ_HANDLE_NULL, "TB Begin Turn");
     qword_5FC258 = OBJ_HANDLE_NULL;
     dword_5FC260 = 0;
@@ -3562,9 +3607,11 @@ bool sub_4B7580(ObjectNode* object_node)
 void combat_turn_based_subturn_start(void)
 {
     if (dword_5FC240 != NULL) {
+        shared_turn_prefer(combat_mode_actor);
         combat_debug(dword_5FC240->obj, "SubTurn Start");
         combat_turn_based_whos_turn_set(dword_5FC240->obj);
         combat_check_action_points(dword_5FC240->obj, 0);
+        if (combat_action_points <= 0 && combat_player_controls(dword_5FC240->obj)) sub_4B7080();
     } else {
         tig_debug_printf("Combat: combat_turn_based_subturn_start: ERROR: Couldn't start TB Combat Turn due to no Active Critters!\n");
         combat_turn_based_end();
@@ -3587,6 +3634,7 @@ void combat_turn_based_next_subturn(void)
 {
     combat_debug(dword_5FC240->obj, "Next SubTurn");
 
+    if (combat_mode_actor == dword_5FC240->obj) combat_mode_actor = OBJ_HANDLE_NULL;
     dword_5FC250++;
     combat_turn_based_subturn_end();
     if (shared_turn_next()) return;
@@ -3820,11 +3868,14 @@ int combat_required_action_points_get(void)
 // 0x4B7C30
 int combat_attack_cost(int64_t obj)
 {
-    int64_t weapon_obj;
+    return combat_weapon_cost(obj, item_wield_get(obj, ITEM_INV_LOC_WEAPON));
+}
+
+int combat_weapon_cost(int64_t obj, int64_t weapon_obj)
+{
     int speed;
     int action_points;
 
-    weapon_obj = item_wield_get(obj, ITEM_INV_LOC_WEAPON);
     speed = item_weapon_magic_speed(weapon_obj, obj);
     if (speed > 24) {
         action_points = 1;
