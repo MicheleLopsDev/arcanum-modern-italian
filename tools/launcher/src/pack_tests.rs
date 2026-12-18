@@ -692,3 +692,32 @@ fn published_pack() -> Result<()> {
     assert!(root.path().join("modern-ui/uap-en/active/ready").is_file());
     Ok(())
 }
+
+#[test]
+fn aid_literal_percentage() -> Result<()> {
+    let labels = interface(
+        b"Casts any random spell:30% chance you will be the target\tChance to target you: 30%\n",
+    )?;
+    assert!(labels.is_empty());
+    let aid_6100 = "@i43@:1-12 @i44@:3-9 (5% Chance of Fear) @i46@:20 @i28@:10 MC:20";
+    let prose = "@i43@:1-12 @i44@:3-9 (5% chance of fear) @i46@:20 @i28@:10 MC:20";
+    let valid = format!("{aid_6100}\t{prose}\nPlay\tStart\n");
+    let labels = interface(valid.as_bytes())?;
+    assert_eq!(labels.len(), 1);
+    assert_eq!(labels["Play"], "Start");
+    let (_root, store) = fixture("en", true);
+    let meta = custom(&store);
+    store.install(&archive(&meta, &[("interface.tsv", &valid)]), None)?;
+
+    assert!(interface(valid.replace("5% chance", "5 chance").as_bytes()).is_err());
+    assert!(interface(valid.replace("5% chance of fear) @i46@", "5% chance of fear) @i47@")
+        .as_bytes()).is_err());
+    assert!(interface(b"30% Chance\t30% chance\n").is_err());
+    let aid_15159 = "Casts any random spell:30% chance you will be the target";
+    for prose in ["30% no chance", "30% ne risque rien", "30% немає шансу"] {
+        let row = format!("{aid_15159}\t{prose}\n");
+        assert!(interface(row.as_bytes())?.is_empty());
+        store.install(&archive(&meta, &[("interface.tsv", &row)]), None)?;
+    }
+    Ok(())
+}

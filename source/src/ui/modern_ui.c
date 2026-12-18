@@ -282,6 +282,43 @@ static bool ui_translation_format_matches(const char* english, const char* local
     return SDL_strchr(localized, '%') == NULL;
 }
 
+static bool ui_aid_literal_key(const char* english)
+{
+    static const char* const keys[] = {
+#define AID_LITERAL(key) key,
+#include "modern_aid_literal_keys.inc"
+#undef AID_LITERAL
+    };
+    for (size_t i = 0; i < SDL_arraysize(keys); i++) {
+        if (SDL_strcmp(english, keys[i]) == 0) return true;
+    }
+    return false;
+}
+
+static bool ui_aid_literal_matches(const char* english, const char* localized)
+{
+    size_t english_percents = 0, localized_percents = 0;
+    for (const char* p = english; *p; p++) {
+        if (*p == '%') english_percents++;
+    }
+    for (const char* p = localized; *p; p++) {
+        if (*p == '%') localized_percents++;
+    }
+    if (english_percents != localized_percents) return false;
+
+    // AID text expands the original ordered @ tokens, never printf arguments.
+    while ((english = SDL_strchr(english, '@')) != NULL) {
+        localized = SDL_strchr(localized, '@');
+        const char* end = SDL_strchr(english + 1, '@');
+        if (!localized || !end) return false;
+        size_t length = (size_t)(end - english + 1);
+        if (SDL_strncmp(english, localized, length) != 0) return false;
+        english += length;
+        localized += length;
+    }
+    return SDL_strchr(localized, '@') == NULL;
+}
+
 static void ui_translation_load(void)
 {
     ui_translation_loaded = true;
@@ -323,7 +360,12 @@ static void ui_translation_load(void)
         char* value = SDL_strchr(line, '\t');
         if (!value || value == line) continue;
         *value++ = '\0';
-        if (!*value || SDL_strchr(value, '\t') || !ui_translation_format_matches(line, value)) continue;
+        if (!*value || SDL_strchr(value, '\t')) continue;
+        if (ui_aid_literal_key(line)) {
+            if (!ui_aid_literal_matches(line, value)) continue;
+        } else if (!ui_translation_format_matches(line, value)) {
+            continue;
+        }
 
         ui_translations[ui_translation_count++] = (UiTranslation){line, value};
     }
@@ -333,14 +375,19 @@ static void ui_translation_load(void)
         (int)ui_translation_count, path);
 }
 
-const char* modern_ui_translate(const char* fr, const char* en)
+static const char* ui_translation_for(const char* fr, const char* en, bool aid_literal)
 {
     if (!ui_translation_loaded) ui_translation_load();
     UiTranslation key = {en, NULL};
     const UiTranslation* match = SDL_bsearch(&key, ui_translations, ui_translation_count,
         sizeof(ui_translations[0]), ui_translation_compare);
-    if (match) return match->localized;
+    if (match && (aid_literal || !ui_aid_literal_key(en))) return match->localized;
     return strcmp(modern_intgame_text(0),"Niveau")==0?fr:en;
+}
+
+const char* modern_ui_translate(const char* fr, const char* en)
+{
+    return ui_translation_for(fr, en, false);
 }
 
 #include "modern_encoding.h"

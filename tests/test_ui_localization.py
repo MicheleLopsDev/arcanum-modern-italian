@@ -10,6 +10,17 @@ source=(ui/'modern_ui.c').read_text()
 start=source.index('typedef struct UiTranslation')
 translate=source.index('const char* modern_ui_translate(',start)
 catalogue=source[start:source.index('\n}',translate)+2]
+# Compile the production AID selector used by modern_ui_item_description, not
+# a test call to the internal catalogue lookup with a hard-coded selector.
+aid=(ui/'modern_aid.inc').read_text()
+aid_type=aid[aid.index('typedef struct ModernAidEntry'):].splitlines()[0]
+aid_start=aid.index('static const char* aid_translation(')
+aid_lookup=aid[aid_start:aid.index('\n}',aid_start)+2]
+item_start=aid.index('bool modern_ui_item_description(')
+item=aid[item_start:aid.index('\n}',item_start)+2]
+assert re.search(r'\baid_expand\(\s*aid_translation\(\s*entry\s*\)',item)
+
+
 literal=r'"(?:[^"\\]|\\.)*"'
 pair=re.compile(r'\b(?:tr|modern_ui_translate)\(\s*('+literal+r')\s*,\s*('+literal+r')\s*\)',re.S)
 formats=re.compile(r'%(?:[-+ #0]*\d*(?:\.\d+)?(?:hh|ll|[hljztL])?[diuoxXfFeEgGaAcsp]|%)')
@@ -67,7 +78,7 @@ static void* SDL_LoadFile(const char* path, size_t* size)
     memcpy(copy,fixture,*size+1);
     return copy;
 }
-'''+catalogue+r'''
+'''+catalogue+'\n'+aid_type+'\n'+aid_lookup+r'''
 static void reset_catalogue(void)
 {
     SDL_free(ui_translation_data);
@@ -111,6 +122,44 @@ fixture="S\tЮ\nFollow the plotted route\tСледовать маршруту\n"
 assert(!strcmp(modern_ui_translate("S","S"),"Ю"));
 assert(!strcmp(modern_ui_translate("route","Follow the plotted route"),"Следовать маршруту"));
 reset_catalogue();
+'''
+code+=r'''
+fixture="Casts any random spell:30% chance you will be the target\tChance to target you: 30%\n";
+assert(ui_translation_count==0);
+const char* aid_key="Casts any random spell:30% chance you will be the target";
+(void)modern_ui_translate("fallback",aid_key);
+assert(ui_translation_count==1);
+const ModernAidEntry effect={15159,"fallback",aid_key};
+assert(!strcmp(aid_translation(&effect),"Chance to target you: 30%"));
+assert(!strcmp(modern_ui_translate("fallback",aid_key),aid_key));
+reset_catalogue();
+fixture="@i43@:1-12 @i44@:3-9 (5% Chance of Fear) @i46@:20 @i28@:10 MC:20\t"
+        "@i43@:1-12 @i44@:3-9 (5% chance of fear) @i46@:20 @i28@:10 MC:20\n";
+const char* aid_6100="@i43@:1-12 @i44@:3-9 (5% Chance of Fear) @i46@:20 @i28@:10 MC:20";
+const ModernAidEntry fear={6100,"fallback",aid_6100};
+assert(!strcmp(aid_translation(&fear),
+               "@i43@:1-12 @i44@:3-9 (5% chance of fear) @i46@:20 @i28@:10 MC:20"));
+assert(!strcmp(modern_ui_translate("fallback",aid_6100),aid_6100));
+reset_catalogue();
+// This prose was accepted by the old generic matcher: both sides match "% c".
+fixture="Casts any random spell:30% chance you will be the target\t"
+        "A random spell has a 30% chance to target you\n";
+assert(ui_translation_format_matches(aid_key,"A random spell has a 30% chance to target you"));
+assert(!strcmp(aid_translation(&effect),"A random spell has a 30% chance to target you"));
+assert(!strcmp(modern_ui_translate("fallback",aid_key),aid_key));
+assert(ui_translation_count==1);
+reset_catalogue();
+const char* examples[]={"30% no chance","30% ne risque rien","30% немає шансу"};
+for (size_t i=0;i<SDL_arraysize(examples);i++) {
+    char row[256];
+    SDL_snprintf(row,sizeof(row),"%s\t%s\n",aid_key,examples[i]);
+    fixture=row;
+    assert(!strcmp(aid_translation(&effect),examples[i]));
+    assert(!strcmp(modern_ui_translate("fallback",aid_key),aid_key));
+    assert(ui_translation_count==1);
+    reset_catalogue();
+}
+
 '''
 code+=f'puts("PASS: {len(pairs)} built-in UI strings, external catalogue, format validation and fallback");\n}}\n'
 with tempfile.TemporaryDirectory(prefix='arcanum-localization-') as directory:
