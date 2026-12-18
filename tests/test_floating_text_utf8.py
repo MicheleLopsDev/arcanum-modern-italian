@@ -1,0 +1,199 @@
+#!/usr/bin/env python3
+"""Check floating combat text in UTF-8 and the legacy encodings.
+
+The classic bitmap font selects one glyph per byte, so UTF-8 "Удар" used to
+reach it as eight glyph requests. The test drives the real text selection and
+native line renderer with the shipped Book.ttf and synthetic strings."""
+from pathlib import Path
+import os, shlex, subprocess, tempfile
+
+root = Path(__file__).resolve().parents[1]
+ui = root / 'source/src/ui'
+floating = (ui / 'modern_floating_text.inc').read_text(encoding='utf-8')
+tf = (root / 'source/src/game/tf.c').read_text(encoding='utf-8')
+
+# The floater keeps one path: selection first, the bitmap font only for the
+# text that selection returns, the native face only for what it rejects.
+add = tf[tf.index('void tf_add('):tf.index('\n}\n', tf.index('void tf_add('))]
+assert 'modern_ui_bitmap_text(str,' in add
+assert 'tig_font_write(entry->video_buffer, text != NULL ? text : str,' in add
+assert add.index('modern_ui_bitmap_text(') < add.index('modern_ui_floating_text(') < add.index('tig_font_write(')
+assert 'modern_ui_floating_text_exit();' in tf
+
+font = root / 'game/modern-ui/Book.ttf'
+work = Path(tempfile.mkdtemp(prefix='arcanum-floating-text-'))
+if not font.is_file():
+    # CI checks out sources sparsely; read the committed face from Git.
+    data = subprocess.run(['git', '-C', str(root), 'cat-file', 'blob', 'HEAD:game/modern-ui/Book.ttf'],
+                          check=True, capture_output=True).stdout
+    font = work / 'Book.ttf'
+    font.write_bytes(data)
+
+encoding = (ui / 'modern_encoding.h').read_text(encoding='utf-8').replace('#include <SDL3/SDL.h>', '')
+
+code = r'''
+#include <assert.h>
+#include <math.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include "stb_truetype.h"
+typedef uint16_t Uint16;
+typedef uint32_t Uint32;
+#define SDL_arraysize(a) (sizeof(a)/sizeof((a)[0]))
+#define SDL_strcasecmp strcasecmp
+static Uint32 SDL_StepUTF8(const char** s, size_t* n){(void)n;return (unsigned char)*(*s)++;}
+static char* SDL_UCS4ToUTF8(Uint32 c, char* d){*d++=(char)c;return d;}
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
+#pragma GCC diagnostic ignored "-Wunused-variable"
+''' + encoding + r'''
+#pragma GCC diagnostic pop
+
+#define TIG_OK 0
+typedef uint32_t tig_color_t;
+typedef struct TigVideoBuffer { int width, height, pitch, locks; uint32_t* pixels; } TigVideoBuffer;
+typedef struct { int flags, width, height, pitch, background_color, color_key, bpp; void* pixels; } TigVideoBufferData;
+static tig_color_t tig_color_make(int r, int g, int b){return 0xFF000000u|(uint32_t)(r<<16|g<<8|b);}
+static int tig_video_buffer_lock(TigVideoBuffer* b){b->locks++;return TIG_OK;}
+static int tig_video_buffer_unlock(TigVideoBuffer* b){b->locks--;return TIG_OK;}
+static int tig_video_buffer_data(TigVideoBuffer* b, TigVideoBufferData* d)
+{
+    memset(d,0,sizeof(*d));
+    d->width=b->width;d->height=b->height;d->pitch=b->pitch;d->bpp=32;d->pixels=b->pixels;
+    return TIG_OK;
+}
+
+static const char* font_path = FONT_PATH;
+static int font_loads;
+static bool settings_loaded = true;
+static void load_settings(void){settings_loaded=true;}
+static void* SDL_LoadFile(const char* path, size_t* size)
+{
+    assert(!strcmp(path,"modern-ui/Book.ttf"));
+    font_loads++;
+    FILE* f=fopen(font_path,"rb");
+    if(!f)return NULL;
+    fseek(f,0,SEEK_END);long n=ftell(f);fseek(f,0,SEEK_SET);
+    void* data=malloc((size_t)n);
+    assert(data && fread(data,1,(size_t)n,f)==(size_t)n);
+    fclose(f);*size=(size_t)n;
+    return data;
+}
+static void SDL_free(void* p){free(p);}
+
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmissing-prototypes"
+''' + floating + r'''
+#pragma GCC diagnostic pop
+
+#define BG 0xFF0000FFu
+#define W 200
+#define GLYPH 12
+#define H (GLYPH + 2)
+static uint32_t pixels[(H + 4) * W];
+static TigVideoBuffer buffer = { W, H + 4, W * 4, 0, pixels };
+
+static int render(const char* text, uint32_t color, int* width, int* ink, int* shadow)
+{
+    for (size_t i = 0; i < SDL_arraysize(pixels); i++) pixels[i] = BG;
+    int glyphs = modern_ui_floating_text(&buffer, text, 0, 0, W, GLYPH, color, width);
+    assert(buffer.locks == 0);
+    *ink = *shadow = 0;
+    for (int y = 0; y < H + 4; y++)
+        for (int x = 0; x < W; x++) {
+            uint32_t p = pixels[y * W + x];
+            if (p == BG) continue;
+            /* Nothing outside the entry, nor right of the reported width. */
+            assert(y < H && x < *width);
+            if (p == color) (*ink)++;
+            else if (p == tig_color_make(10, 10, 10)) (*shadow)++;
+            else assert(!"unexpected colour");
+        }
+    return glyphs;
+}
+
+int main(void)
+{
+    char out[64];
+    const char* hit = "Удар";
+    const char* hedgehog = "Їжак";
+    assert(strlen(hit) == 8 && strlen(hedgehog) == 8);
+
+    /* Legacy encodings are passed through unchanged, byte for byte. */
+    const char* legacy[] = { "Hit", "Esquiv\xe9", "\xd3\xe4\xe0\xf0", hit };
+    GameTextEncoding old[] = { GAME_TEXT_CP1252, GAME_TEXT_CP1250, GAME_TEXT_CP1251 };
+    for (size_t e = 0; e < SDL_arraysize(old); e++) {
+        game_encoding = old[e];
+        for (size_t i = 0; i < SDL_arraysize(legacy); i++)
+            assert(modern_ui_bitmap_text(legacy[i], out, sizeof(out)) == legacy[i]);
+    }
+
+    game_encoding = GAME_TEXT_UTF8;
+    /* ASCII and malformed (old) bytes keep the bitmap font as before. */
+    const char* ascii = "Critical hit!";
+    assert(modern_ui_bitmap_text(ascii, out, sizeof(out)) == ascii);
+    const char* old_french = "Esquiv\xe9";
+    assert(modern_ui_bitmap_text(old_french, out, sizeof(out)) == old_french);
+    const char* surrogate = "\xed\xa0\x80";
+    assert(modern_ui_bitmap_text(surrogate, out, sizeof(out)) == surrogate);
+    assert(modern_ui_bitmap_text(NULL, out, sizeof(out)) == NULL);
+
+    /* French in UTF-8 becomes the bitmap's own Windows-1252 bytes. */
+    assert(modern_ui_bitmap_text("Esquivé", out, sizeof(out)) == out && !strcmp(out, "Esquiv\xe9"));
+    assert(modern_ui_bitmap_text("\xef\xbb\xbf" "Cœur à l’œuvre", out, sizeof(out)) == out
+        && !strcmp(out, "C\x9c" "ur \xe0 l\x92\x9c" "uvre"));
+    assert(modern_ui_bitmap_text("Esquivé", out, 7) == NULL);
+
+    /* Characters outside Windows-1252 never reach the bitmap font. */
+    const char* native[] = { hit, hedgehog, "Łódź", "Příliš žluťoučký kůň", "Ёж 5%", "\xc2\x81" };
+    for (size_t i = 0; i < SDL_arraysize(native); i++)
+        assert(modern_ui_bitmap_text(native[i], out, sizeof(out)) == NULL);
+
+    /* The native face draws one glyph per character: four, not eight. */
+    int width, ink, shadow;
+    uint32_t red = tig_color_make(255, 0, 0);
+    assert(render(hit, red, &width, &ink, &shadow) == 4 && width > 4 && width < W && ink > 10 && shadow > 10);
+    assert(render(hedgehog, red, &width, &ink, &shadow) == 4 && ink > 10 && shadow > 10);
+    assert(font_loads == 1);
+    for (const char* c = "УдарЇжакŁódźPříliš"; *c;) {
+        int code = floating_text_step(&c);
+        assert(code > 0 && stbtt_FindGlyphIndex(&floating_font, code) != 0);
+    }
+    assert(render("Łódź", tig_color_make(0, 255, 0), &width, &ink, &shadow) == 4 && ink > 10);
+
+    /* One line, wrapped at the last space that fits; nothing past the entry. */
+    int line = render("Уклонение уклонение уклонение уклонение уклонение уклонение", red, &width, &ink, &shadow);
+    assert(line > 0 && line < 60 && width <= W);
+    int word = render("Ууууууууууууууууууууууууууууууууууууууууууууууууууууууу", red, &width, &ink, &shadow);
+    assert(word > 0 && word < 55 && width <= W);
+
+    /* Malformed input or no room draws nothing and leaves the bitmap path. */
+    assert(render("\xd0", red, &width, &ink, &shadow) == 0 && width == 0 && ink == 0);
+    for (size_t i = 0; i < SDL_arraysize(pixels); i++) pixels[i] = BG;
+    assert(modern_ui_floating_text(&buffer, hit, 0, 0, 1, GLYPH, red, &width) == 0);
+
+    modern_ui_floating_text_exit();
+    assert(floating_font_data == NULL);
+    font_path = "missing.ttf";
+    assert(modern_ui_floating_text(&buffer, hit, 0, 0, W, GLYPH, red, &width) == 0);
+    assert(modern_ui_floating_text(&buffer, hit, 0, 0, W, GLYPH, red, &width) == 0 && font_loads == 2);
+    modern_ui_floating_text_exit();
+    puts("PASS: floating text keeps legacy bytes, maps French, draws RU/UK/CS/PL natively");
+    return 0;
+}
+'''
+
+stb = root / 'source/third_party/stb'
+(work / 'test.c').write_text(code, encoding='utf-8')
+(work / 'stb.c').write_text('#define STB_TRUETYPE_IMPLEMENTATION\n#include "stb_truetype.h"\n')
+compiler = shlex.split(os.environ.get('CC', 'cc'))
+common = [*compiler, '-std=c17', '-I' + str(stb)]
+subprocess.run([*common, '-w', '-c', str(work / 'stb.c'), '-o', str(work / 'stb.o')], check=True)
+subprocess.run([*common, '-Wall', '-Wextra', '-Werror', '-DFONT_PATH=' + '"' + font.as_posix() + '"',
+                '-c', str(work / 'test.c'), '-o', str(work / 'test.o')], check=True)
+subprocess.run([*compiler, str(work / 'test.o'), str(work / 'stb.o'), '-lm', '-o', str(work / 'test')], check=True)
+subprocess.run([str(work / 'test')], check=True)
