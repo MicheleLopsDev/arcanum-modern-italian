@@ -30,6 +30,12 @@ jobs:
             /tests/
       - name: Check Expert turn-based and real-time planning
         run: python3 tests/test_expert_ai.py
+      - name: Check combat clicks, movement and diagnostics
+        if: ${{ !cancelled() }}
+        run: |
+          python3 tests/test_combat_click.py
+          python3 tests/test_companion_movement.py
+          python3 tests/test_combat_diagnostics.py
       - name: Check bounded diagnostic logs
         if: ${{ !cancelled() }}
         run: python3 tests/test_diagnostic_log_rotation.py

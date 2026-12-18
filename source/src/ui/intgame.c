@@ -3329,11 +3329,6 @@ void sub_54ED30(TargetDescriptor* td)
         return;
     }
 
-    // Scenery remains usable while weapons are drawn; Alt explicitly attacks it.
-    bool scenery = target_type == OBJ_TYPE_WALL || target_type == OBJ_TYPE_PORTAL
-        || target_type == OBJ_TYPE_CONTAINER || target_type == OBJ_TYPE_SCENERY;
-    bool attack = scenery ? tig_kb_get_modifier(SDL_KMOD_ALT) : intgame_attack_mode(pc_obj);
-
     if (inven_ui_drag_item_obj_get() != OBJ_HANDLE_NULL) {
         if ((spell_flags & OSF_POLYMORPHED) != 0) {
             return;
@@ -3359,10 +3354,28 @@ void sub_54ED30(TargetDescriptor* td)
 
         anim = AG_THROW_ITEM;
     } else {
-        if (!combat_critter_is_combat_mode_active(pc_obj)) {
-            if (anim_is_attacking(td->obj, 0, pc_obj)) {
-                combat_critter_activate_combat_mode(pc_obj);
-            }
+        // Entering combat interrupts the attacker's animation. Remember the
+        // intent first, then resolve the click against the new combat state.
+        bool engage = obj_type_is_critter(target_type)
+            && !combat_critter_is_combat_mode_active(pc_obj)
+            && combat_attacks_party(td->obj, pc_obj);
+        if (engage) {
+            combat_critter_activate_combat_mode(pc_obj);
+        }
+
+        // Scenery remains usable while weapons are drawn; Alt explicitly attacks it.
+        bool scenery = target_type == OBJ_TYPE_WALL || target_type == OBJ_TYPE_PORTAL
+            || target_type == OBJ_TYPE_CONTAINER || target_type == OBJ_TYPE_SCENERY;
+        bool attack = scenery ? tig_kb_get_modifier(SDL_KMOD_ALT) : intgame_attack_mode(pc_obj);
+        if (engage) {
+            // The camera can block new input while it focuses the first turn.
+            // Finish this click only if the same actor still has the turn.
+            bool ready = attack && obj_handle_is_valid(td->obj)
+                && !(obj_field_int32_get(td->obj, OBJ_F_FLAGS) & (OF_DESTROYED | OF_OFF))
+                && !critter_is_dead(td->obj)
+                && (!combat_turn_based_is_active() || combat_input_actor() == pc_obj);
+            combat_log_engagement(pc_obj, td->obj, ready ? "attack" : "cancelled");
+            if (!ready) return;
         }
 
         if (attack) {

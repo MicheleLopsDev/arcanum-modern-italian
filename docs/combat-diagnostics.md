@@ -28,6 +28,8 @@ loads can replace objects. `tb` indicates turn-based combat.
 | Event | Meaning |
 | --- | --- |
 | `party_control` | `a` is the previous input actor and `t` is the new one. `detail` identifies a portrait click, a mode change or a rejected request. A zero handle means no player command was available. |
+| `movement` | A turn-based move of at least two tiles has started. `a` identifies the actor. `detail` records the round, available AP, planned steps, player control and animation choice. Only Classic fast turns use `motion=instant`. Obstacles or AP limits can shorten the route. |
+| `engagement` | `a` is the acting character and `t` the target. `attack` routes a click on an attacker to combat, `cancelled` stops it, and `dialog_interrupted` means the target was attacking the party when the speaker reached it. Hit resolution is logged separately. |
 | `attack` | Hit/dodge resolution before critical-miss retargeting. `detail` includes the existing hit chance/roll, armor penalty, dodge chance/roll and dodge outcome. No new random rolls are made for logging. A zero roll can mean a forced or otherwise non-rolled result. |
 | `critical_miss` | The engine is about to redirect this attack to the attacker. `t` still identifies the intended victim. This is not evidence of shield retaliation. |
 | `body_of_fire` | The melee branch explicitly requests 5 fire damage in retaliation. Attacker and target are reversed compared with the incoming hit. The following damage result determines actual HP loss after resistance. |

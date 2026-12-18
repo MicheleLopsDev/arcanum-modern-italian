@@ -7,6 +7,7 @@
 #include "game/ai.h"
 #include "game/modern_combat_ai.h"
 #include "game/animfx.h"
+#include "game/combat.h"
 #include "game/critter.h"
 #include "game/descriptions.h"
 #include "game/gamelib.h"
@@ -8130,6 +8131,12 @@ bool sub_42AF00(AnimRunInfo* run_info)
 
     if (!tig_net_is_active()
         || tig_net_is_host()) {
+        // A neutral NPC can start attacking while the speaker walks into range.
+        // Let that attack proceed without running the queued dialogue script.
+        if (combat_attacks_party(target_obj, source_obj)) {
+            combat_log_engagement(source_obj, target_obj, "dialog_interrupted");
+            return false;
+        }
         sub_460410(source_obj, target_obj);
     }
 
@@ -10510,7 +10517,9 @@ bool sub_42E9B0(AnimRunInfo* run_info)
         return false;
     }
 
-    if (sub_4B8040(obj)) {
+    bool instant = sub_4B8040(obj);
+    combat_log_movement(obj, run_info->path.max, instant);
+    if (instant) {
         loc = obj_field_int64_get(obj, OBJ_F_LOCATION);
         while (combat_action_points_get() > 0) {
             if (!sub_430FC0(run_info)) {

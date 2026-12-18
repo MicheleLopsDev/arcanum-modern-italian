@@ -282,6 +282,18 @@ int64_t combat_input_actor(void)
     return combat_player_controls(actor) ? actor : OBJ_HANDLE_NULL;
 }
 
+bool combat_attacks_party(int64_t target, int64_t actor)
+{
+    bool npc = obj_field_int32_get(target, OBJ_F_TYPE) == OBJ_TYPE_NPC;
+    if (critter_is_dead(target) || (npc && ai_surrendered(target, NULL))) return false;
+    if (anim_is_attacking(target, NULL, actor)) return true;
+
+    // A turn transition can interrupt the attack animation without ending hostility.
+    if (!npc || !ai_is_fighting(target)) return false;
+    int64_t focus = obj_field_handle_get(target, OBJ_F_NPC_COMBAT_FOCUS);
+    return focus == actor || (focus && obj_handle_is_valid(focus) && critter_party_same(focus, actor));
+}
+
 bool combat_input_ready(int64_t obj)
 {
     AnimID current, fidget;
@@ -4102,41 +4114,10 @@ void sort_combat_list(void)
 // 0x4B8040
 bool sub_4B8040(int64_t obj)
 {
-    if (!combat_turn_based_active) {
-        return false;
-    }
-
-    if (combat_turn_based_whos_turn_get() != obj) {
-        return false;
-    }
-
-    /* The NPC shortcut consumes a whole path without rendering its frames.
-     * Manually controlled allies need the same visible movement as the PC. */
-    if (tactical_enabled && combat_player_controls(obj)) {
-        return false;
-    }
-
-    if (combat_fast_turn_based) {
-        return true;
-    }
-
-    if (player_is_pc_obj(obj)) {
-        return false;
-    }
-
-    if (combat_critter_is_combat_mode_active(obj)) {
-        return false;
-    }
-
-    if (anim_is_current_goal_type(obj, AG_ATTACK, NULL)) {
-        return false;
-    }
-
-    if ((obj_field_int32_get(obj, OBJ_F_NPC_FLAGS) & ONF_BACKING_OFF) != 0) {
-        return false;
-    }
-
-    return true;
+    /* Only Classic's explicit fast turns may consume a whole path at once.
+     * AI turns can start moving before the actor draws a weapon. */
+    return combat_turn_based_active && !tactical_enabled && combat_fast_turn_based
+        && combat_turn_based_whos_turn_get() == obj;
 }
 
 // 0x4B80D0

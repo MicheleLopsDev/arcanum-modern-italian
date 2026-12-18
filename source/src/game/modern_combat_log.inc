@@ -96,6 +96,27 @@ void combat_log_control(int64_t previous, int64_t actor, const char* reason)
     combat_diagnostic_event("party_control", &control, reason, NULL, NULL);
 }
 
+void combat_log_movement(int64_t actor, int steps, bool instant)
+{
+    if (steps < 2 || !combat_turn_based_is_active()) return;
+
+    CombatContext move = {0};
+    move.attacker_obj = actor;
+    char detail[128];
+    snprintf(detail, sizeof(detail), "round=%d ap=%d steps=%d controlled=%d motion=%s",
+        combat_turn_based_turn_get(), combat_action_points_get(), steps,
+        combat_player_controls(actor), instant ? "instant" : "animated");
+    combat_diagnostic_event("movement", &move, detail, NULL, NULL);
+}
+
+void combat_log_engagement(int64_t actor, int64_t target, const char* outcome)
+{
+    CombatContext click = {0};
+    click.attacker_obj = actor;
+    click.target_obj = target;
+    combat_diagnostic_event("engagement", &click, outcome, NULL, NULL);
+}
+
 static void combat_dmg_impl(CombatContext* combat);
 
 void combat_dmg(CombatContext* combat)
