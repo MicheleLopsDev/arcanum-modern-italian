@@ -5,6 +5,7 @@ import os,re,shlex,subprocess,tempfile
 root=Path(__file__).resolve().parents[1]
 s=(root/'source/src/game/mes.c').read_text()
 f=re.search(r'^bool parse_field\([^\n]+\)\n\{.*?^\}',s,re.M|re.S).group()
+view=re.search(r'^typedef enum MesTextView \{.*?^\} MesTextView;',s,re.M|re.S).group()
 code=r'''
 #include <assert.h>
 #include <stdbool.h>
@@ -16,7 +17,7 @@ static int mes_file_parse_line=1;
 static const char* current_mes_file_path="test.mes";
 static int consume_next_char(TigFile* f){return f->text[f->index]?(unsigned char)f->text[f->index++]:EOF;}
 #define tig_debug_printf(...) ((void)0)
-'''+f+r'''
+'''+view+'\n'+f+r'''
 int main(void){
     char input[5010];
     for(int size=0;size<=5000;size++){
@@ -24,18 +25,18 @@ int main(void){
         TigFile stream={input,0};
         struct{char before;char text[MAX_STRING];char after;} out;
         memset(&out,'!',sizeof(out));
-        assert(parse_field(&stream,out.text,sizeof(out.text),false));
+        assert(parse_field(&stream,out.text,sizeof(out.text),false,MES_TEXT_DEFAULT));
         assert(out.before=='!'&&out.after=='!');
         assert(strlen(out.text)==(size_t)(size<MAX_STRING?size:MAX_STRING-1));
-        assert(parse_field(&stream,out.text,sizeof(out.text),false)&&!strcmp(out.text,"next"));
-        assert(!parse_field(&stream,out.text,sizeof(out.text),false));
+        assert(parse_field(&stream,out.text,sizeof(out.text),false,MES_TEXT_DEFAULT)&&!strcmp(out.text,"next"));
+        assert(!parse_field(&stream,out.text,sizeof(out.text),false,MES_TEXT_DEFAULT));
     }
     TigFile malformed={"{unterminated",0};char text[MAX_STRING];
-    assert(!parse_field(&malformed,text,sizeof(text),false));
+    assert(!parse_field(&malformed,text,sizeof(text),false,MES_TEXT_DEFAULT));
     char book[4096];
     TigFile large={input,0};
-    assert(parse_field(&large,book,sizeof(book),false)&&strlen(book)==sizeof(book)-1);
-    assert(parse_field(&large,book,sizeof(book),false)&&!strcmp(book,"next"));
+    assert(parse_field(&large,book,sizeof(book),false,MES_TEXT_DEFAULT)&&strlen(book)==sizeof(book)-1);
+    assert(parse_field(&large,book,sizeof(book),false,MES_TEXT_DEFAULT)&&!strcmp(book,"next"));
     puts("PASS: empty, exact-capacity, oversized and malformed MES fields; terminator and next entry preserved");
 }
 '''
