@@ -642,16 +642,19 @@ static void draw_written(void)
     if(modern_written_is_book()){draw_written_book();return;}
     if(modern_written_kind()!=WRITTEN_TYPE_NOTE){draw_written_document();return;}
     written_step=3;
-    const char* text=game_text(modern_written_text());
+    bool long_text=modern_written_has_long_text();
+    const char* text=long_text?NULL:game_text(modern_written_text());
     float w=fminf(880,canvas_w-80),h=canvas_h-90,x=(canvas_w-w)/2,y=30;
     fill((SDL_FRect){0,0,canvas_w,canvas_h},(SDL_Color){10,8,6,150});
     frame((SDL_FRect){x-12,y-12,w+24,h+24});
     material(paper_texture,(SDL_FRect){x,y,w,h-66});
     SDL_FRect content={x+55,y+38,w-110,h-145};
-    int rows=menu_paragraph(text,(SDL_FRect){0,0,content.w,0},0,INK);
+    SDL_FRect measure={0,0,content.w,0};
+    int rows=long_text?written_document_page(measure,0,INK):menu_paragraph(text,measure,0,INK);
     written_max=rows-(int)(content.h/text_line_height());if(written_max<0)written_max=0;
     if(written_scroll>written_max)written_scroll=written_max;
-    menu_paragraph(text,content,written_scroll,INK);
+    if(long_text)written_document_page(content,written_scroll,INK);
+    else menu_paragraph(text,content,written_scroll,INK);
     if(written_max) {
         menu_button((SDL_FRect){x+w-48,y+20,36,42},991,"^",written_scroll>0);
         menu_button((SDL_FRect){x+w-48,y+h-120,36,42},992,"v",written_scroll<written_max);

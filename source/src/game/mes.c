@@ -18,10 +18,18 @@ typedef struct MesFile {
     /* 0118 */ size_t size;
 } MesFile;
 
+typedef enum MesTextView {
+    MES_TEXT_DEFAULT,
+    MES_TEXT_MODERN_WRITTEN,
+    MES_TEXT_CLASSIC_WRITTEN,
+} MesTextView;
+
+static bool mes_load_view(const char* repository, const char* resource, const char* path,
+    mes_file_handle_t* handle, MesTextView view);
 static bool find_mes_file(const char* path, int* index_ptr);
-static void mes_load_internal(MesFile* mes_file, const char* repository, const char* resource);
-static bool parse_entry(TigFile* stream, MesFileEntry* mes_file_entry, int capacity);
-static bool parse_field(TigFile* stream, char* buffer, int capacity, bool utf8_book);
+static void mes_load_internal(MesFile* mes_file, const char* repository, const char* resource, MesTextView view);
+static bool parse_entry(TigFile* stream, MesFileEntry* mes_file_entry, int capacity, MesTextView view);
+static bool parse_field(TigFile* stream, char* buffer, int capacity, bool utf8_text, MesTextView view);
 static TigFile* mes_file_open(const char* path, const char* mode);
 static void mes_file_close(TigFile* stream);
 static int consume_next_char(TigFile* stream);
@@ -107,6 +115,32 @@ bool mes_load(const char* path, mes_file_handle_t* mes_file_handle_ptr)
 
 bool mes_load_repository(const char* repository, const char* resource, const char* path, mes_file_handle_t* mes_file_handle_ptr)
 {
+    return mes_load_view(repository, resource, path, mes_file_handle_ptr, MES_TEXT_DEFAULT);
+}
+
+bool mes_load_written_document(const char* path, bool utf8, mes_file_handle_t* classic, mes_file_handle_t* modern)
+{
+    *modern = MES_FILE_HANDLE_INVALID;
+    if (utf8 && (SDL_strcasecmp(path, "mes\\gamenote.mes") == 0
+            || SDL_strcasecmp(path, "mes\\gamenewspaper.mes") == 0
+            || SDL_strcasecmp(path, "mes\\gametelegram.mes") == 0
+            || SDL_strcasecmp(path, "mes\\gameplaque.mes") == 0)) {
+        // A distinct cache key keeps the longer text out of every legacy caller.
+        char key[TIG_MAX_PATH];
+        snprintf(key, sizeof(key), "modern-written:%s", path);
+        if (mes_load_view(NULL, path, key, modern, MES_TEXT_MODERN_WRITTEN)) {
+            if (mes_load_view(NULL, path, path, classic, MES_TEXT_CLASSIC_WRITTEN)) return true;
+            mes_unload(*modern);
+            *modern = MES_FILE_HANDLE_INVALID;
+            return false;
+        }
+    }
+    return mes_load(path, classic);
+}
+
+static bool mes_load_view(const char* repository, const char* resource, const char* path,
+    mes_file_handle_t* mes_file_handle_ptr, MesTextView view)
+{
     int index;
     MesFile mes_file;
 
@@ -126,8 +160,8 @@ bool mes_load_repository(const char* repository, const char* resource, const cha
     mes_file.entries = NULL;
 
     // Keep current path for error reporting.
-    current_mes_file_path = path;
-    mes_load_internal(&mes_file, repository, resource);
+    current_mes_file_path = view == MES_TEXT_MODERN_WRITTEN ? resource : path;
+    mes_load_internal(&mes_file, repository, resource, view);
 
     // Check if any entries were loaded.
     if (mes_file.num_entries == 0) {
@@ -459,7 +493,7 @@ bool find_mes_file(const char* path, int* index_ptr)
  *
  * 0x4D4920
  */
-void mes_load_internal(MesFile* mes_file, const char* repository, const char* resource)
+void mes_load_internal(MesFile* mes_file, const char* repository, const char* resource, MesTextView view)
 {
     TigFile* stream;
     MesFileEntry mes_file_entry;
@@ -487,7 +521,7 @@ void mes_load_internal(MesFile* mes_file, const char* repository, const char* re
     // Books are consumed by the written UI, not MAX_STRING-sized callers.
     // Books load before the modern UI. Read only the setting needed here,
     // with the same environment precedence and parser as the modern UI.
-    int capacity = MAX_STRING;
+    int capacity = view == MES_TEXT_MODERN_WRITTEN ? GAME_TEXT_PRESENTATION_CAPACITY : MAX_STRING;
     if (SDL_strcasecmp(current_mes_file_path, "mes\\gamebook.mes") == 0) {
         const char* env = SDL_getenv(GAME_TEXT_ENCODING_ENV);
         char configured[GAME_TEXT_ENCODING_NAME_CAPACITY] = "";
@@ -504,7 +538,7 @@ void mes_load_internal(MesFile* mes_file, const char* repository, const char* re
     mes_file_parse_line = 1;
 
     // Parse entries until the end of the file.
-    while (parse_entry(stream, &mes_file_entry, capacity)) {
+    while (parse_entry(stream, &mes_file_entry, capacity, view)) {
         // Expand the entries array if necessary.
         if (mes_file->num_entries == mes_file->max_entries) {
             mes_file->max_entries += 10;
@@ -541,12 +575,12 @@ void mes_load_internal(MesFile* mes_file, const char* repository, const char* re
  *
  * 0x4D4A60
  */
-bool parse_entry(TigFile* stream, MesFileEntry* mes_file_entry, int capacity)
+bool parse_entry(TigFile* stream, MesFileEntry* mes_file_entry, int capacity, MesTextView view)
 {
     char* buffer = mes_file_entry->str;
 
     // Parse the number field.
-    if (!parse_field(stream, buffer, MAX_STRING, false)) {
+    if (!parse_field(stream, buffer, MAX_STRING, false, MES_TEXT_DEFAULT)) {
         return false;
     }
 
@@ -559,7 +593,7 @@ bool parse_entry(TigFile* stream, MesFileEntry* mes_file_entry, int capacity)
 
     mes_file_entry->num = atoi(buffer);
 
-    if (!parse_field(stream, buffer, capacity, capacity == GAME_TEXT_PRESENTATION_CAPACITY)) {
+    if (!parse_field(stream, buffer, capacity, capacity == GAME_TEXT_PRESENTATION_CAPACITY, view)) {
         tig_debug_printf("Warning! Missing text on line: %d (%s)\n",
             mes_file_parse_line,
             current_mes_file_path);
@@ -574,7 +608,7 @@ bool parse_entry(TigFile* stream, MesFileEntry* mes_file_entry, int capacity)
  *
  * 0x4D4B50
  */
-bool parse_field(TigFile* stream, char* buffer, int capacity, bool utf8_book)
+bool parse_field(TigFile* stream, char* buffer, int capacity, bool utf8_text, MesTextView view)
 {
     int ch;
     int pos;
@@ -625,7 +659,7 @@ bool parse_field(TigFile* stream, char* buffer, int capacity, bool utf8_book)
         if (pos < capacity - 1) {
             buffer[pos++] = (char)ch;
         } else {
-            if (utf8_book && !too_long && (ch & 0xC0) == 0x80) {
+            if (utf8_text && !too_long && (ch & 0xC0) == 0x80) {
                 // The first omitted byte continues a character in the prefix.
                 last_complete = pos - 1;
                 while (last_complete > 0 && ((unsigned char)buffer[last_complete] & 0xC0) == 0x80) {
@@ -641,10 +675,11 @@ bool parse_field(TigFile* stream, char* buffer, int capacity, bool utf8_book)
     buffer[last_complete >= 0 ? last_complete : pos] = '\0';
 
     // Log a warning if the string was too long.
-    if (too_long && utf8_book) {
-        tig_debug_printf("Warning! UTF-8 book paragraph exceeds %d bytes; text omitted at end of line %d (%s)\n",
-            capacity - 1, mes_file_parse_line, current_mes_file_path);
-    } else if (too_long) {
+    if (too_long && utf8_text) {
+        const char* description = view == MES_TEXT_MODERN_WRITTEN ? "written document entry" : "book paragraph";
+        tig_debug_printf("Warning! UTF-8 %s exceeds %d bytes; text omitted at end of line %d (%s)\n",
+            description, capacity - 1, mes_file_parse_line, current_mes_file_path);
+    } else if (too_long && view != MES_TEXT_CLASSIC_WRITTEN) {
         tig_debug_printf("Warning! String too long on line: %d (%s)\n",
             mes_file_parse_line, current_mes_file_path);
     }

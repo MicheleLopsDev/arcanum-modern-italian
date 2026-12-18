@@ -49,6 +49,7 @@ bool modern_ui_open_selector(bool spells);
 const char* modern_written_text(void);
 void modern_written_sync(bool enabled);
 bool modern_written_is_book(void);
+bool modern_written_has_long_text(void);
 int modern_written_kind(void);
 int modern_written_paragraph_count(void);
 const char* modern_written_heading(int index);
