@@ -8,9 +8,10 @@
  * other UTF-8 line is drawn with the native face into the same buffer, so the
  * caller keeps position, colour, clipping, timing and fade. */
 
-static unsigned char* floating_font_data;
+static const unsigned char* floating_font_source;
 static stbtt_fontinfo floating_font;
-static bool floating_font_failed;
+static bool floating_encoding_read;
+static GameTextEncoding floating_encoding_value;
 
 /* Strict decoder: returns -1 for anything that is not well-formed UTF-8. */
 static int floating_text_step(const char** text)
@@ -52,13 +53,29 @@ static int floating_text_cp1252(int c)
     return -1;
 }
 
+/* Only the text encoding: loading every setting here would replace the
+ * progression rules a save has already applied. */
+static GameTextEncoding floating_text_encoding(void)
+{
+    if (settings_loaded) return game_encoding;
+    if (!floating_encoding_read) {
+        char configured[GAME_TEXT_ENCODING_NAME_CAPACITY] = "";
+        const char* env = SDL_getenv(GAME_TEXT_ENCODING_ENV);
+        if (!env || !*env) {
+            game_text_read_configured_encoding(configured);
+        }
+        floating_encoding_value = parse_game_encoding(game_text_select_encoding(env, configured));
+        floating_encoding_read = true;
+    }
+    return floating_encoding_value;
+}
+
 const char* modern_ui_bitmap_text(const char* text, char* buffer, size_t capacity)
 {
-    if (!settings_loaded) load_settings();
-    if (!text || game_encoding != GAME_TEXT_UTF8) return text;
+    if (!text) return text;
     const char* p = text;
     while (*p && !((unsigned char)*p & 0x80)) p++;
-    if (!*p) return text;
+    if (!*p || floating_text_encoding() != GAME_TEXT_UTF8) return text;
 
     size_t used = 0;
     p = text;
@@ -76,27 +93,18 @@ const char* modern_ui_bitmap_text(const char* text, char* buffer, size_t capacit
     return buffer;
 }
 
+/* Reuses the face modern_ui_init loaded; without it the caller keeps the
+ * bitmap font. The file is never read again during play. */
 static bool floating_font_ready(void)
 {
-    if (floating_font_data) return true;
-    if (floating_font_failed) return false;
-    size_t size;
-    floating_font_data = (unsigned char*)SDL_LoadFile("modern-ui/Book.ttf", &size);
-    if (!floating_font_data
-        || !stbtt_InitFont(&floating_font, floating_font_data, stbtt_GetFontOffsetForIndex(floating_font_data, 0))) {
-        SDL_free(floating_font_data);
-        floating_font_data = NULL;
-        floating_font_failed = true;
+    if (!book_font_data || book_font_size < 12) return false;
+    if (floating_font_source == book_font_data) return true;
+    floating_font_source = NULL;
+    if (stbtt_GetNumberOfFonts(book_font_data) < 1
+        || !stbtt_InitFont(&floating_font, book_font_data, stbtt_GetFontOffsetForIndex(book_font_data, 0)))
         return false;
-    }
+    floating_font_source = book_font_data;
     return true;
-}
-
-void modern_ui_floating_text_exit(void)
-{
-    SDL_free(floating_font_data);
-    floating_font_data = NULL;
-    floating_font_failed = false;
 }
 
 #define FLOATING_TEXT_GLYPHS 256
