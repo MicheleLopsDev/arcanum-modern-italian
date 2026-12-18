@@ -431,7 +431,7 @@ jobs:
       - name: Test direct updates from 2.3.3, 2.4.0, 2.5.0 and 2.5.1
         run: |
           git fetch --no-tags --depth=1 origin $(python3 tests/test_legacy_updates.py --revisions)
-          CARGO_TARGET_DIR="$PWD/target" python3 tests/test_legacy_updates.py dist "$(jq -r .tag dist/renaissance-update.json)"
+          python3 tests/test_legacy_updates.py dist "$(jq -r .tag dist/renaissance-update.json)"
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: update-index-release

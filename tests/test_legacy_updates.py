@@ -34,7 +34,9 @@ def check_rust(dist, work):
                     "source/src/ui/modern_version.h", "source/src/ui/map_tiles.rs",
                     "shared", "tools/launcher", "tools/uap"], check=True)
     subprocess.run(["tar", "xf", "launcher.tar"], cwd=work, check=True)
-    env = dict(os.environ, RENAISSANCE_LAUNCHER_PACKAGE=str(dist / "ArcanumModern-linux-x64.zip"))
+    # Both launchers use the same Cargo package version. Never reuse the candidate's binary.
+    env = dict(os.environ, CARGO_TARGET_DIR=str(work / "target"),
+               RENAISSANCE_LAUNCHER_PACKAGE=str(dist / "ArcanumModern-linux-x64.zip"))
     subprocess.run(["cargo", "test", "--locked", "--release", "-p", "renaissance-launcher",
                     "distributed_package"], cwd=work, env=env, check=True)
 
