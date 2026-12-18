@@ -36,6 +36,9 @@ jobs:
       - name: Check dialog shutdown
         if: ${{ !cancelled() }}
         run: python3 tests/test_dialog_shutdown.py
+      - name: Check random encounter save counters
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_wmap_encounter_save.py
       - name: Check movie audio synchronization
         if: ${{ !cancelled() }}
         run: python3 tests/test_movie_audio_sync.py
