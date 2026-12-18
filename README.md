@@ -17,6 +17,8 @@ Download the [installer](https://github.com/adraenor/arcanum-modern/releases/lat
 
 - Turn-based combat with direct companion control, switching between allies
   with consecutive turns, action previews, a scrollable combat log, and floating HP feedback above actors
+- Optional Expert mode features a complete overhaul of combat AI, giving
+  allies and enemies meaningful tactical choices.
 - Redesigned HUD, character sheet, inventory, trading, dialogue, journal, maps,
   spell and skill panels, save/load menus, and display options.
 - Custom portraits imported during character creation or from your
