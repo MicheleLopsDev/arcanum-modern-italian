@@ -21,9 +21,12 @@ static bool cyrillic_present[CYRILLIC_COUNT];
 static char *state, *status_text, *version_text, *heading, *play_text, *auto_text, *notes;
 static int percent, automatic, playable, closable = 1, offer, scroll_line, focus_item;
 static int packs_tab, feedback_tab, community_available, community_busy, language;
+static int picker_tab, picker_index, picker_scroll, picker_enabled, picker_pending;
+static char picker_caption[256] = "Game language";
+static char picker_status[512], picker_cancel[64] = "Cancel";
 static char feedback_text[8001];
 static SDL_FRect news_tab={82,303,130,30}, feedback_tab_button={222,303,140,30}, feedback_field={82,343,736,102}, send_button={608,489,210,26}, privacy_button={82,489,150,26}, github_button={244,489,350,26};
-static SDL_FRect play_button = {562,525,256,42}, auto_button = {82,530,430,32}, language_button = {669,33,148,28}, install_button = {82,525,210,42};
+static SDL_FRect play_button = {562,525,256,42}, auto_button = {82,530,430,32}, language_button = {486,33,331,28}, install_button = {82,525,210,42};
 
 static unsigned codepoint(const char** p)
 {
@@ -84,8 +87,36 @@ static void button(SDL_FRect r,const char* label,int focused,int enabled)
 }
 static void action(const char* name){puts(name);fflush(stdout);}
 static int inside(SDL_FRect r,float x,float y){return x>=r.x&&x<r.x+r.w&&y>=r.y&&y<r.y+r.h;}
+static void read_picker(const char* path)
+{
+    char sidecar[4096];
+    if (snprintf(sidecar, sizeof(sidecar), "%s.language", path) >= (int)sizeof(sidecar)) return;
+    size_t size;
+    char* data = SDL_LoadFile(sidecar, &size);
+    if (!data || size >= 4096) { SDL_free(data); return; }
+    char* header = data;
+    char* title = strchr(header, '\n');
+    char* status = title ? strchr(title + 1, '\n') : NULL;
+    char* cancel = status ? strchr(status + 1, '\n') : NULL;
+    if (title && status && cancel) {
+        *title++ = 0;
+        *status++ = 0;
+        *cancel++ = 0;
+        int enabled, pending;
+        if (sscanf(header, "%d %d", &enabled, &pending) == 2) {
+            picker_enabled = enabled;
+            picker_pending = pending;
+            SDL_strlcpy(picker_caption, title, sizeof(picker_caption));
+            SDL_strlcpy(picker_status, status, sizeof(picker_status));
+            SDL_strlcpy(picker_cancel, cancel, sizeof(picker_cancel));
+        }
+    }
+    SDL_free(data);
+}
+
 static void read_state(const char* path)
 {
+    read_picker(path);
     size_t length=0;char* data=SDL_LoadFile(path,&length);if(!data||length>4*1024*1024){SDL_free(data);return;}
     if(state && strcmp(state,data)==0){SDL_free(data);return;}
     /* Keep an untouched copy for change detection; pointers refer into a second copy. */
@@ -94,8 +125,10 @@ static void read_state(const char* path)
     char* fields[7];char* cursor=parsed;
     for(int i=0;i<6;i++){fields[i]=cursor;char* newline=strchr(cursor,'\n');if(!newline)return;*newline=0;cursor=newline+1;}fields[6]=cursor;
     char a[8],p[8],c[8];int old_offer=offer;offer=0;if(sscanf(fields[0],"%d %7s %7s %7s %d %d %d %d %d",&percent,a,p,c,&offer,&feedback_tab,&community_available,&community_busy,&language)<4)return;
-    int old_packs=packs_tab;packs_tab=feedback_tab==2;feedback_tab=feedback_tab==1;
+    int old_packs=packs_tab, old_picker=picker_tab;
+    packs_tab=feedback_tab==2;picker_tab=feedback_tab==3;feedback_tab=feedback_tab==1;
     if(old_offer!=offer || old_packs!=packs_tab){scroll_line=0;focus_item=0;}
+    if(old_picker!=picker_tab){picker_scroll=picker_index=0;focus_item=2;}
     automatic=strcmp(a,"true")==0;playable=strcmp(p,"true")==0;closable=strcmp(c,"true")==0;
     status_text=fields[1];version_text=fields[2];heading=fields[3];play_text=fields[4];auto_text=fields[5];notes=fields[6];
 }
@@ -117,6 +150,83 @@ static void draw_notes(void)
     SDL_SetRenderClipRect(renderer,NULL);int maximum=line-4;if(maximum<0)maximum=0;if(scroll_line>maximum)scroll_line=maximum;if(scroll_line<0)scroll_line=0;
     if(maximum){fill((SDL_FRect){809,349,3,124},(SDL_Color){63,51,33,255});float thumb=124*5.0f/(line+1);if(thumb<12)thumb=12;fill((SDL_FRect){809,349+(124-thumb)*scroll_line/maximum,3,thumb},(SDL_Color){170,139,91,255});}
 }
+enum { PICKER_VISIBLE = 11 };
+static SDL_FRect picker_row(int row)
+{
+    return (SDL_FRect){412, 63 + 27 * row, 405, 27};
+}
+
+static const char* picker_line(int index)
+{
+    const char* line = notes;
+    while (line && *line && index-- > 0) {
+        line = strchr(line, '\n');
+        if (line) ++line;
+    }
+    return line && *line ? line : NULL;
+}
+
+static int picker_count(void)
+{
+    int n = 0;
+    for (const char* row = notes; row && *row; ++n) {
+        row = strchr(row, '\n');
+        if (row) ++row;
+    }
+    return n;
+}
+
+static void picker_move(int offset)
+{
+    int n = picker_count();
+    picker_index = SDL_clamp(picker_index + offset, 0, n > 0 ? n - 1 : 0);
+    if (picker_index < picker_scroll) picker_scroll = picker_index;
+    if (picker_index >= picker_scroll + PICKER_VISIBLE) picker_scroll = picker_index - PICKER_VISIBLE + 1;
+}
+
+static void picker_choose(int index)
+{
+    const char* line = picker_line(index);
+    if (!line) return;
+    const char* end = strchr(line, '\n');
+    const char* tab = strchr(line, '\t');
+    char cmd[48];
+    if (!tab || (end && tab > end) || tab - line >= (int)sizeof(cmd)) return;
+    memcpy(cmd, line, (size_t)(tab - line));
+    cmd[tab - line] = 0;
+    if (strcmp(cmd, "language") == 0 || SDL_strncmp(cmd, "pick:local:", 11) == 0
+        || SDL_strncmp(cmd, "pick:download:", 14) == 0) action(cmd);
+}
+
+static void draw_picker(void)
+{
+    if (!picker_tab) return;
+    if (!notes || !*notes) {
+        button(picker_row(0), heading && *heading ? heading : "Checking languages...", 0, 0);
+        return;
+    }
+    picker_move(0);
+    for (int i = 0; i < PICKER_VISIBLE; ++i) {
+        const char* line = picker_line(i + picker_scroll);
+        if (!line) break;
+        const char* end = strchr(line, '\n');
+        const char* tab = strchr(line, '\t');
+        if (!tab || (end && tab > end)) continue;
+        ++tab;
+        if (!end) end = line + strlen(line);
+        char label[256];
+        size_t length = SDL_min((size_t)(end - tab), sizeof(label) - 1);
+        while (length && ((unsigned char)tab[length] & 0xc0) == 0x80) --length;
+        memcpy(label, tab, length);
+        label[length] = 0;
+        SDL_FRect row = picker_row(i);
+        SDL_Rect clip = {(int)row.x, (int)row.y, (int)row.w, (int)row.h};
+        SDL_SetRenderClipRect(renderer, &clip);
+        button(row, label, i + picker_scroll == picker_index, 1);
+        SDL_SetRenderClipRect(renderer, NULL);
+    }
+}
+
 static void draw(void)
 {
     SDL_SetRenderDrawColor(renderer,0,0,0,255);SDL_RenderClear(renderer);SDL_RenderTexture(renderer,background,NULL,NULL);
@@ -124,7 +234,9 @@ static void draw(void)
     if(status_text)text(status_text,450-width(status_text)/2,242,gold);
     fill((SDL_FRect){80,282,740,5},(SDL_Color){60,48,38,255});if(percent>0)fill((SDL_FRect){80,282,740*(percent>100?100:percent)/100.0f,5},(SDL_Color){193,153,97,255});
     button(news_tab,language==2?"Noticias":language?"Actualités":"News",focus_item==3,1);button(feedback_tab_button,language==2?"Opiniones":"Feedbacks",focus_item==4,1);
-    if(packs_tab){
+    if(picker_tab) {
+        fill((SDL_FRect){82,343,736,138},(SDL_Color){23,17,12,255});
+    } else if(packs_tab){
         draw_notes();
         const char* labels[]={"<",">",heading,language==2?"Quitar":language?"Retirer":"Remove",language==2?"Actualizar lista":language?"Actualiser":"Refresh"};
         for(int i=0;i<5;i++)button(pack_buttons[i],labels[i],focus_item==5+i,closable);
@@ -139,7 +251,12 @@ static void draw(void)
         button(privacy_button,language==2?"Privacidad":language?"Confidentialité":"Privacy",focus_item==7,1);
         button(github_button,language==2?"¿Te gusta? ¡Dale una estrella en GitHub!":language?"Ça vous plaît ? Une étoile sur GitHub !":"You like it? Star it on GitHub!",focus_item==8,1);
     }
-    button(play_button,play_text?play_text:"Play",focus_item==0,playable);button(language_button,language==2?"Idiomas":language?"Langues":"Languages",focus_item==2,1);
+    button(play_button,play_text?play_text:"Play",focus_item==0,playable);button(language_button,picker_pending?picker_cancel:picker_caption,focus_item==2,picker_pending||picker_enabled);
+    if(*picker_status && !picker_tab) {
+        SDL_Rect clip={325,66,492,30};SDL_SetRenderClipRect(renderer,&clip);
+        text(picker_status,325,67,muted);SDL_SetRenderClipRect(renderer,NULL);
+    }
+    draw_picker();
     if(offer)button(install_button,auto_text?auto_text:"Install",focus_item==1,1);else {
     fill((SDL_FRect){82,540,14,14},(SDL_Color){50,41,28,255});SDL_SetRenderDrawColor(renderer,193,153,97,255);SDL_FRect box={82,540,14,14};SDL_RenderRect(renderer,&box);if(automatic)text("x",84,535,gold);
     if(auto_text)text(auto_text,104,535,focus_item==1?gold:muted);}if(version_text)text(version_text,80,578,muted);
@@ -162,6 +279,105 @@ static bool report_render(void)
     printf("PASS: launcher background, UTF-8 text, notes and controls rendered (%08x), status width %.2f\n", (unsigned)hash, width(status_text));
     return true;
 }
+static bool picker_event(const SDL_Event* event)
+{
+    if (!picker_tab) return false;
+    switch (event->type) {
+    case SDL_EVENT_MOUSE_WHEEL:
+        picker_move(event->wheel.y > 0 ? -3 : 3);
+        return true;
+    case SDL_EVENT_MOUSE_BUTTON_UP:
+        if (event->button.button == SDL_BUTTON_LEFT) {
+            for (int i = 0; i < PICKER_VISIBLE && picker_line(i + picker_scroll); ++i) {
+                if (inside(picker_row(i), event->button.x, event->button.y)) {
+                    picker_choose(i + picker_scroll);
+                    return true;
+                }
+            }
+            action("close-picker");
+        }
+        return true;
+    case SDL_EVENT_KEY_DOWN:
+        switch (event->key.key) {
+        case SDLK_ESCAPE: action("close-picker"); break;
+        case SDLK_UP: picker_move(-1); break;
+        case SDLK_DOWN: picker_move(1); break;
+        case SDLK_PAGEUP: picker_move(-PICKER_VISIBLE); break;
+        case SDLK_PAGEDOWN: picker_move(PICKER_VISIBLE); break;
+        case SDLK_TAB: picker_move(event->key.mod & SDL_KMOD_SHIFT ? -1 : 1); break;
+        case SDLK_RETURN: case SDLK_SPACE: picker_choose(picker_index); break;
+        }
+        return true;
+    default: return false;
+    }
+}
+
+static void activate_language(void)
+{
+    if (picker_pending) action("cancel-picker");
+    else if (picker_enabled) action("game-language");
+}
+
+static bool language_event(const SDL_Event* event)
+{
+    if (event->type == SDL_EVENT_KEY_DOWN && event->key.repeat) {
+        SDL_Keycode key = event->key.key;
+        /* A rendered state change does not turn a held key into a new
+         * activation or dismissal. Keep navigation autorepeat. */
+        if (key == SDLK_ESCAPE || ((picker_tab || focus_item == 2) &&
+            (key == SDLK_RETURN || key == SDLK_SPACE))) return true;
+    }
+    if (picker_event(event)) return true;
+    if (event->type == SDL_EVENT_KEY_DOWN && focus_item == 2 &&
+        (event->key.key == SDLK_RETURN || event->key.key == SDLK_SPACE)) {
+        activate_language();
+        return true;
+    }
+    return false;
+}
+
+/* Headless input probe uses the same event handler as the displayed launcher. */
+static bool probe_picker_input(void)
+{
+    if (!picker_tab || picker_count() != 5 || !picker_enabled) return false;
+    focus_item = 2;
+    picker_tab = 0;
+    SDL_Event e = {.type = SDL_EVENT_KEY_DOWN};
+    e.key.key = SDLK_RETURN;
+    if (!language_event(&e)) return false; /* Open with a fresh press. */
+    picker_tab = 1;
+    e.key.repeat = true;
+    if (!language_event(&e)) return false; /* Still holding Return: do not choose Automatic. */
+    e.key.key = SDLK_SPACE;
+    if (!language_event(&e)) return false;
+    e.key.key = SDLK_DOWN;
+    for (int i = 0; i < 3; ++i) if (!language_event(&e)) return false; /* Navigation repeats. */
+    e.key.key = SDLK_RETURN;
+    e.key.repeat = false;
+    if (!language_event(&e)) return false;
+    e = (SDL_Event){.type = SDL_EVENT_MOUSE_BUTTON_UP};
+    e.button.button = SDL_BUTTON_LEFT;
+    SDL_FRect ru = picker_row(2);
+    e.button.x = ru.x + ru.w / 2;
+    e.button.y = ru.y + ru.h / 2;
+    if (!language_event(&e)) return false;
+    e = (SDL_Event){.type = SDL_EVENT_KEY_DOWN};
+    e.key.key = SDLK_ESCAPE;
+    if (!language_event(&e)) return false;
+    picker_tab = 0;
+    e.key.repeat = true;
+    if (!language_event(&e)) { /* Main loop would interpret this as Quit. */
+        action("unexpected-held-escape");
+    }
+    e.key.key = SDLK_RETURN;
+    if (!language_event(&e)) return false; /* Do not reopen from held activation. */
+    picker_pending = 1;
+    e.key.key = SDLK_SPACE;
+    if (!language_event(&e)) return false; /* Do not cancel from held activation. */
+    e.key.repeat = false;
+    return language_event(&e); /* A fresh press can still cancel. */
+}
+
 static void community_action(int item,const char* path,SDL_Window* window)
 {
     if(item==3){action("news");return;}if(item==4){action("feedback");return;}
@@ -199,7 +415,8 @@ static SDL_Texture* font_atlas(const void* data, int first, int count, stbtt_bak
 
 int main(int argc,char** argv)
 {
-    bool check = argc==5 && strcmp(argv[4],"--check-render")==0;
+    bool check_picker = argc==5 && strcmp(argv[4],"--check-picker")==0;
+    bool check = check_picker || (argc==5 && strcmp(argv[4],"--check-render")==0);
     if(argc!=4 && !check)return 2;
     if(!SDL_Init(SDL_INIT_VIDEO)){fprintf(stderr,"%s\n",SDL_GetError());return 1;}
     SDL_Rect usable={0,0,1000,760};SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(),&usable);
@@ -222,15 +439,16 @@ int main(int argc,char** argv)
     SDL_StartTextInput(window);
     bool running=true;while(running){read_state(argv[1]);SDL_Event event;
         while(SDL_PollEvent(&event)){SDL_ConvertEventToRenderCoordinates(renderer,&event);
+            if(language_event(&event)) continue;
             if(event.type==SDL_EVENT_QUIT){if(closable){action("quit");running=false;}}
             else if(event.type==SDL_EVENT_MOUSE_WHEEL){scroll_line-=(int)(event.wheel.y*3);if(scroll_line<0)scroll_line=0;}
             else if(event.type==SDL_EVENT_TEXT_INPUT && feedback_tab && focus_item==5){size_t n=strlen(feedback_text),add=strlen(event.text.text);if(n+add<sizeof(feedback_text))memcpy(feedback_text+n,event.text.text,add+1);}
-            else if(event.type==SDL_EVENT_MOUSE_BUTTON_UP&&event.button.button==SDL_BUTTON_LEFT){float x=event.button.x,y=event.button.y;if(inside(play_button,x,y)&&playable)action("play");else if(inside(offer?install_button:auto_button,x,y))action("auto");else if(inside(language_button,x,y))action("language");else {int item=-1;if(inside(news_tab,x,y))item=3;else if(inside(feedback_tab_button,x,y))item=4;else if(packs_tab){for(int i=0;i<5;i++)if(inside(pack_buttons[i],x,y))item=5+i;}else if(!feedback_tab&&inside(releases_button,x,y))item=5;else if(feedback_tab){if(inside(feedback_field,x,y))item=5;else if(inside(send_button,x,y))item=6;else if(inside(privacy_button,x,y))item=7;else if(inside(github_button,x,y))item=8;}if(item>=0){focus_item=item;community_action(item,argv[1],window);}}}
+            else if(event.type==SDL_EVENT_MOUSE_BUTTON_UP&&event.button.button==SDL_BUTTON_LEFT){float x=event.button.x,y=event.button.y;if(inside(play_button,x,y)&&playable)action("play");else if(inside(offer?install_button:auto_button,x,y))action("auto");else if(inside(language_button,x,y))activate_language();else {int item=-1;if(inside(news_tab,x,y))item=3;else if(inside(feedback_tab_button,x,y))item=4;else if(packs_tab){for(int i=0;i<5;i++)if(inside(pack_buttons[i],x,y))item=5+i;}else if(!feedback_tab&&inside(releases_button,x,y))item=5;else if(feedback_tab){if(inside(feedback_field,x,y))item=5;else if(inside(send_button,x,y))item=6;else if(inside(privacy_button,x,y))item=7;else if(inside(github_button,x,y))item=8;}if(item>=0){focus_item=item;community_action(item,argv[1],window);}}}
             else if(event.type==SDL_EVENT_KEY_DOWN){
                 if(feedback_tab&&focus_item==5){size_t n=strlen(feedback_text);if(event.key.key==SDLK_V&&(event.key.mod&(SDL_KMOD_CTRL|SDL_KMOD_GUI))){char* pasted=SDL_GetClipboardText();if(pasted){size_t add=strlen(pasted);if(n+add<sizeof(feedback_text))memcpy(feedback_text+n,pasted,add+1);SDL_free(pasted);}continue;}if(event.key.key==SDLK_BACKSPACE&&n){do{n--;}while(n&&((unsigned char)feedback_text[n]&0xc0)==0x80);feedback_text[n]=0;continue;}if(event.key.key==SDLK_RETURN&&n+1<sizeof(feedback_text)){feedback_text[n]='\n';feedback_text[n+1]=0;continue;}if(event.key.key==SDLK_SPACE)continue;}
-                switch(event.key.key){case SDLK_ESCAPE:if(closable){action("quit");running=false;}break;case SDLK_TAB:focus_item=(focus_item+1)%(packs_tab?10:feedback_tab?9:6);break;case SDLK_RETURN:case SDLK_SPACE:if(focus_item==0){if(playable)action("play");}else if(focus_item<3)action(focus_item==1?"auto":"language");else community_action(focus_item,argv[1],window);break;case SDLK_DOWN:scroll_line++;break;case SDLK_UP:if(scroll_line>0)scroll_line--;break;case SDLK_PAGEDOWN:scroll_line+=6;break;case SDLK_PAGEUP:scroll_line-=6;if(scroll_line<0)scroll_line=0;break;}}
+                switch(event.key.key){case SDLK_ESCAPE:if(closable){action("quit");running=false;}break;case SDLK_TAB:focus_item=(focus_item+1)%(packs_tab?10:feedback_tab?9:6);break;case SDLK_RETURN:case SDLK_SPACE:if(focus_item==0){if(playable)action("play");}else if(focus_item==1)action("auto");else community_action(focus_item,argv[1],window);break;case SDLK_DOWN:scroll_line++;break;case SDLK_UP:if(scroll_line>0)scroll_line--;break;case SDLK_PAGEDOWN:scroll_line+=6;break;case SDLK_PAGEUP:scroll_line-=6;if(scroll_line<0)scroll_line=0;break;}}
         }
-        draw();if(check){if(!status_text||!notes||!report_render())return 1;running=false;}SDL_RenderPresent(renderer);SDL_Delay(33);
+        draw();if(check){if(!status_text||!notes||!report_render()||(check_picker&&!probe_picker_input()))return 1;running=false;}SDL_RenderPresent(renderer);SDL_Delay(33);
     }
     SDL_DestroyTexture(cyrillic_font);SDL_DestroyTexture(font);SDL_DestroyTexture(background);SDL_DestroyRenderer(renderer);SDL_DestroyWindow(window);SDL_Quit();return 0;
 }

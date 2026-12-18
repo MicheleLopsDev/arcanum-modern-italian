@@ -121,6 +121,19 @@ impl Controls {
     fn action(&mut self, action: &str) {
         let v = self.app.snapshot();
         match action {
+            "game-language" | "cancel-picker" | "close-picker" => {
+                self.app.game_language_command(action);
+                self.feedback = false;
+                self.play = false;
+                self.ready_at = Some(Instant::now());
+                return;
+            }
+            command if command.starts_with("pick:") => {
+                self.app.game_language_command(command);
+                self.play = false;
+                self.ready_at = Some(Instant::now());
+                return;
+            }
             "news" | "feedback" | "language" if !v.pack.working => {
                 self.app.pack_command(if action == "language" {
                     "open"
@@ -168,7 +181,7 @@ impl Controls {
                 self.feedback_status.clear();
             }
         }
-        if v.pack.open {
+        if v.pack.open || v.pack.picker_open {
             self.feedback = false;
         }
         if let Some(rx) = &self.sending {
@@ -183,6 +196,9 @@ impl Controls {
             self.play = false;
         }
         if v.ready {
+            if self.view.pack.picker_pending && !v.pack.picker_pending {
+                self.ready_at = Some(Instant::now());
+            }
             self.ready_at.get_or_insert_with(Instant::now);
         } else {
             self.ready_at = None;
@@ -242,6 +258,50 @@ mod tests {
             assert_eq!(ui.tick() == Next::Launch, enabled);
             ui.action("auto");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn main_game_language_picker_and_advanced_management() -> Result<()> {
+        let _labels = crate::TEST_LABELS.lock().unwrap();
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path();
+        std::fs::create_dir(root.join("modern-ui"))?;
+        let preferences = root.join("modern-ui/launcher.json");
+        let unchanged = br#"{ "language": "en", "auto_play": true }"#;
+        std::fs::write(&preferences, unchanged)?;
+        let mut ui = controls(root);
+        ui.app.set(|v| v.ready = true);
+        let wait = |ui: &mut Controls| {
+            let start = Instant::now();
+            while ui.app.snapshot().pack.working {
+                assert!(start.elapsed() < Duration::from_secs(3));
+                thread::sleep(Duration::from_millis(10));
+            }
+            assert!(ui.tick() == Next::Wait);
+        };
+
+        ui.action("game-language");
+        wait(&mut ui);
+        assert!(ui.view.pack.picker_open && !ui.view.pack.open);
+        assert!(ui.view.pack.picker_choices.iter().any(|entry| entry.command() == "language"));
+        ui.ready_at = Some(Instant::now() - Duration::from_secs(8));
+        assert!(ui.tick() == Next::Wait);
+
+        ui.action("pick:download:off"); // not the advertised action
+        assert!(ui.view.pack.picker_open);
+        ui.action("pick:local:off");
+        wait(&mut ui);
+        assert!(!ui.view.pack.picker_open);
+        assert_eq!(std::fs::read(root.join("modern-ui/language-packs/selected"))?, b"off\n");
+        assert_eq!(std::fs::read(&preferences)?, unchanged);
+        assert!(ui.seconds_left() > 0);
+
+        ui.action("language");
+        wait(&mut ui);
+        assert!(ui.view.pack.open && !ui.view.pack.picker_open);
+        ui.action("news");
+        assert!(ui.tick() == Next::Wait && !ui.view.pack.open);
         Ok(())
     }
 

@@ -168,6 +168,7 @@ struct App {
     language: String,
     state: Mutex<View>,
     cancel_update: AtomicBool,
+    language_selection: std::sync::atomic::AtomicU8,
     shutdown: AtomicBool,
     changed: Condvar,
     #[cfg(test)]
@@ -221,6 +222,7 @@ impl App {
             language,
             state: Mutex::new(v),
             cancel_update: AtomicBool::new(false),
+            language_selection: 0.into(),
             shutdown: AtomicBool::new(false),
             changed: Condvar::new(),
             #[cfg(test)]
