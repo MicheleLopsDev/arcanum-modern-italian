@@ -1,3 +1,4 @@
+#include "game/modern_diagnostic_log.h"
 #include "game/modern_world_updates_internal.h"
 #include "../../../shared/world_updates_codec.h"
 #include <stdio.h>
@@ -18,7 +19,16 @@ static unsigned catalog_count;
 static bool initialized;
 static bool awaiting_new_game;
 static char last_error[512];
-void rw_error(const char* format,...){va_list args;va_start(args,format);vsnprintf(last_error,sizeof(last_error),format,args);va_end(args);tig_debug_printf("Renaissance world updates: %s\n",last_error);FILE* file=fopen("ArcanumModern/world-updates/errors.log","ab");if(file){fprintf(file,"%s\n",last_error);fclose(file);}}
+void rw_error(const char* format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    vsnprintf(last_error, sizeof(last_error), format, args);
+    va_end(args);
+    tig_debug_printf("Renaissance world updates: %s\n", last_error);
+    modern_diagnostic_log_append("ArcanumModern/world-updates/errors.log",
+        "ArcanumModern/world-updates/errors.previous.log", last_error);
+}
 const char* modern_world_updates_error(void){return last_error;}
 bool rw_hash_stream(TigFile* stream,uint8_t digest[32]){int position=tig_file_ftell(stream),size=tig_file_filelength(stream);if(position<0 || size<0 || (unsigned)size>RW_MAX_PACKAGE_BYTES)return false;uint8_t* data=(uint8_t*)malloc(size?size:1);if(!data)return false;bool ok=tig_file_fseek(stream,0,SEEK_SET)==0 && tig_file_fread(data,1,size,stream)==(size_t)size;if(tig_file_fseek(stream,position,SEEK_SET)!=0)ok=false;if(ok)rw_sha256(data,size,digest);free(data);return ok;}
 bool rw_hash_resource(const char* path,uint8_t digest[32]){TigFile* stream=tig_file_fopen(path,"rb");if(!stream)return false;bool ok=rw_hash_stream(stream,digest);if(tig_file_fclose(stream)!=0)ok=false;return ok;}

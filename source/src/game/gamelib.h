@@ -111,6 +111,7 @@ void gamelib_clear_screen(void);
 const char* gamelib_current_module_name_get(void);
 void gamelib_current_mode_name_set(const char* name);
 void gamelib_save_log(const char* event, const char* detail);
+const char* gamelib_save_read_refusal_detail(TigFile* stream, const char* unreadable_detail, const char* truncated_detail);
 bool gamelib_save(const char* name, const char* description);
 bool gamelib_load(const char* name);
 bool gamelib_delete(const char* name);
