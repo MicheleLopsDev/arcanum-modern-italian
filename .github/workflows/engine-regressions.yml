@@ -66,6 +66,9 @@ jobs:
           python3 tests/test_party_hotkeys.py
           python3 tests/test_binding_drag.py
           python3 tests/test_quickslot_hints.py
+      - name: Check unavailable Modern inventory icons
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_inventory_icon_fallback.py
       - name: Check item targeting and consumable scrolls
         if: ${{ !cancelled() }}
         run: python3 tests/test_item_direct_use.py
