@@ -397,6 +397,7 @@ add_custom_command(TARGET arcanum-ce POST_BUILD
 add_executable(check-utf8-files EXCLUDE_FROM_ALL "../tools/check-utf8-files.c")
 target_link_libraries(check-utf8-files PRIVATE ${TIG_LIBRARY})
 add_executable(check-name-input EXCLUDE_FROM_ALL "../tools/check-name-input.c")
+target_include_directories(check-name-input PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(check-name-input PRIVATE ${TIG_LIBRARY})
 # Native housing checks operate only on a marked disposable game copy.
 set(HOUSE_CHECK_SRCS ${SRCS})
