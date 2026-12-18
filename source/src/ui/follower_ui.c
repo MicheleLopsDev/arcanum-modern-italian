@@ -10,6 +10,7 @@
 #include "game/combat.h"
 #include "game/critter.h"
 #include "game/dialog.h"
+#include "game/gamelib.h"
 #include "game/hrp.h"
 #include "game/mes.h"
 #include "game/obj.h"

@@ -5,6 +5,9 @@ import tempfile
 import os
 root=Path(__file__).resolve().parents[1]
 source=(root/'source/src/game/modern_save_log.inc').read_text()
+gamelib=(root/'source/src/game/gamelib.c').read_text()
+classifier=gamelib.index('const char* gamelib_save_read_refusal_detail(')
+source+=gamelib[classifier:gamelib.index('\n}',classifier)+2]
 code=r'''
 #include <stdio.h>
 #include <stdbool.h>
@@ -13,6 +16,9 @@ code=r'''
 #include <assert.h>
 #include <string.h>
 #include <sys/stat.h>
+typedef struct { int error; int eof; } TigFile;
+static int tig_file_ferror(TigFile* file){ errno=EIO; return file->error; }
+static int tig_file_feof(TigFile* file){ errno=EIO; return file->eof; }
 static bool failed;
 static bool sector_save_failed(void){return failed;}
 '''+source+r'''
@@ -28,7 +34,20 @@ int main(void){
  failed=false;gamelib_save_log("save_success","SlotTest");
  f=fopen("ArcanumModern/save-events.previous.log","rb");assert(f);fseek(f,0,SEEK_END);assert(ftell(f)>=1024*1024);fclose(f);
  f=fopen("ArcanumModern/save-events.log","rb");assert(f);assert(fgets(line,sizeof(line),f));assert(strstr(line,"save_success")&&strstr(line,"sector_failed=0"));assert(fgetc(f)==EOF);fclose(f);
- puts("PASS: timestamps, save context, errno preservation, bounded rotation, missing directory");
+ const char* unreadable="modern-party.dat:unreadable";
+ const char* truncated="modern-party.dat:truncated";
+ TigFile stream={1,1};
+ errno=EDOM;assert(gamelib_save_read_refusal_detail(&stream,unreadable,truncated)==unreadable);assert(errno==EDOM);
+ stream.error=0;
+ const char* detail=gamelib_save_read_refusal_detail(&stream,unreadable,truncated);
+ assert(detail==truncated&&errno==EDOM);
+ save_diagnostic_phase="extra_load";
+ gamelib_save_log("load_refused",detail);assert(errno==EDOM);
+ stream.eof=0;assert(gamelib_save_read_refusal_detail(&stream,unreadable,truncated)==NULL);assert(errno==EDOM);
+ f=fopen("ArcanumModern/save-events.log","rb");assert(f);assert(fgets(line,sizeof(line),f));assert(fgets(line,sizeof(line),f));
+ assert(strstr(line,"event=load_refused detail=modern-party.dat:truncated phase=extra_load sector_failed=0"));
+ assert(fgetc(f)==EOF);fclose(f);
+ puts("PASS: timestamps, save context, errno preservation, bounded rotation, missing directory, fixed refusal detail");
 }
 '''
 with tempfile.TemporaryDirectory(prefix='save-log-') as folder:
