@@ -18,7 +18,9 @@ add = tf[tf.index('void tf_add('):tf.index('\n}\n', tf.index('void tf_add('))]
 assert 'modern_ui_bitmap_text(str,' in add
 assert 'tig_font_write(entry->video_buffer, text != NULL ? text : str,' in add
 assert add.index('modern_ui_bitmap_text(') < add.index('modern_ui_floating_text(') < add.index('tig_font_write(')
-assert 'modern_ui_floating_text_exit();' in tf
+# Classic play must not reload every setting (progression rules) or read the
+# face again: the floater reads only the encoding and reuses the loaded face.
+assert 'load_settings' not in floating and 'SDL_LoadFile' not in floating
 
 font = root / 'game/modern-ui/Book.ttf'
 work = Path(tempfile.mkdtemp(prefix='arcanum-floating-text-'))
@@ -67,23 +69,27 @@ static int tig_video_buffer_data(TigVideoBuffer* b, TigVideoBufferData* d)
     return TIG_OK;
 }
 
-static const char* font_path = FONT_PATH;
-static int font_loads;
+/* What modern_ui_init loaded and decided; the floater only reads them. */
+static unsigned char* book_font_data;
+static size_t book_font_size;
 static bool settings_loaded = true;
-static void load_settings(void){settings_loaded=true;}
-static void* SDL_LoadFile(const char* path, size_t* size)
+static const char* environment_encoding;
+static int environment_reads;
+static const char* SDL_getenv(const char* name)
 {
-    assert(!strcmp(path,"modern-ui/Book.ttf"));
-    font_loads++;
-    FILE* f=fopen(font_path,"rb");
-    if(!f)return NULL;
-    fseek(f,0,SEEK_END);long n=ftell(f);fseek(f,0,SEEK_SET);
-    void* data=malloc((size_t)n);
-    assert(data && fread(data,1,(size_t)n,f)==(size_t)n);
-    fclose(f);*size=(size_t)n;
-    return data;
+    assert(!strcmp(name,"ARCANUM_GAME_ENCODING"));
+    environment_reads++;
+    return environment_encoding;
 }
-static void SDL_free(void* p){free(p);}
+static void load_book(void)
+{
+    FILE* f=fopen(FONT_PATH,"rb");
+    assert(f);
+    fseek(f,0,SEEK_END);long n=ftell(f);fseek(f,0,SEEK_SET);
+    book_font_data=malloc((size_t)n);
+    assert(book_font_data && fread(book_font_data,1,(size_t)n,f)==(size_t)n);
+    fclose(f);book_font_size=(size_t)n;
+}
 
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wmissing-prototypes"
@@ -132,6 +138,17 @@ int main(void)
             assert(modern_ui_bitmap_text(legacy[i], out, sizeof(out)) == legacy[i]);
     }
 
+    /* Before settings are loaded (Classic): only the encoding is read, once,
+     * and never for ASCII; game settings stay untouched. */
+    settings_loaded = false;
+    game_encoding = GAME_TEXT_CP1251;
+    assert(modern_ui_bitmap_text("Hit", out, sizeof(out)) != NULL && environment_reads == 0);
+    environment_encoding = "utf-8";
+    assert(modern_ui_bitmap_text(hit, out, sizeof(out)) == NULL && environment_reads == 1);
+    assert(modern_ui_bitmap_text(hedgehog, out, sizeof(out)) == NULL && environment_reads == 1);
+    assert(!settings_loaded && game_encoding == GAME_TEXT_CP1251);
+    settings_loaded = true;
+
     game_encoding = GAME_TEXT_UTF8;
     /* ASCII and malformed (old) bytes keep the bitmap font as before. */
     const char* ascii = "Critical hit!";
@@ -153,12 +170,20 @@ int main(void)
     for (size_t i = 0; i < SDL_arraysize(native); i++)
         assert(modern_ui_bitmap_text(native[i], out, sizeof(out)) == NULL);
 
-    /* The native face draws one glyph per character: four, not eight. */
+    /* Without the loaded face nothing is drawn: the caller keeps the bitmap. */
     int width, ink, shadow;
     uint32_t red = tig_color_make(255, 0, 0);
+    assert(render(hit, red, &width, &ink, &shadow) == 0 && ink == 0);
+    unsigned char junk[8] = {0};
+    book_font_data = junk;
+    book_font_size = sizeof(junk);
+    assert(render(hit, red, &width, &ink, &shadow) == 0 && floating_font_source == NULL);
+
+    /* The native face draws one glyph per character: four, not eight. */
+    load_book();
     assert(render(hit, red, &width, &ink, &shadow) == 4 && width > 4 && width < W && ink > 10 && shadow > 10);
     assert(render(hedgehog, red, &width, &ink, &shadow) == 4 && ink > 10 && shadow > 10);
-    assert(font_loads == 1);
+    assert(floating_font_source == book_font_data);
     for (const char* c = "УдарЇжакŁódźPříliš"; *c;) {
         int code = floating_text_step(&c);
         assert(code > 0 && stbtt_FindGlyphIndex(&floating_font, code) != 0);
@@ -176,12 +201,9 @@ int main(void)
     for (size_t i = 0; i < SDL_arraysize(pixels); i++) pixels[i] = BG;
     assert(modern_ui_floating_text(&buffer, hit, 0, 0, 1, GLYPH, red, &width) == 0);
 
-    modern_ui_floating_text_exit();
-    assert(floating_font_data == NULL);
-    font_path = "missing.ttf";
+    free(book_font_data);
+    book_font_data = NULL;
     assert(modern_ui_floating_text(&buffer, hit, 0, 0, W, GLYPH, red, &width) == 0);
-    assert(modern_ui_floating_text(&buffer, hit, 0, 0, W, GLYPH, red, &width) == 0 && font_loads == 2);
-    modern_ui_floating_text_exit();
     puts("PASS: floating text keeps legacy bytes, maps French, draws RU/UK/CS/PL natively");
     return 0;
 }

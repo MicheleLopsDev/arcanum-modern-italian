@@ -3735,6 +3735,7 @@ void modern_ui_exit(void)
     wood_texture=paper_texture=NULL;
     SDL_free(book_font_data);
     book_font_data=NULL;
+    floating_font_source=NULL;
     free(lines);lines=NULL;line_count=line_capacity=0;
     enabled=false;
 }

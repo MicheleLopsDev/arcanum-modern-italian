@@ -276,7 +276,6 @@ void tf_exit(void)
     for (index = 0; index < TF_TYPE_COUNT; index++) {
         tig_font_destroy(tf_fonts[index]);
     }
-    modern_ui_floating_text_exit();
 
     // Free all entries in the free pool.
     while (tf_free_entries_head != NULL) {

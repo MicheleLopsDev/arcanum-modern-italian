@@ -112,7 +112,6 @@ const char* modern_ui_bitmap_text(const char* text,char* buffer,size_t capacity)
 struct TigVideoBuffer;
 int modern_ui_floating_text(struct TigVideoBuffer* video_buffer,const char* text,
     int x,int y,int width,int glyph_height,uint32_t color,int* drawn_width);
-void modern_ui_floating_text_exit(void);
 void modern_intgame_hud_hide(bool hide);
 void modern_intgame_action(int action);
 void modern_intgame_gamepad_point(int x,int y);
