@@ -83,9 +83,9 @@ static ButtonTextLayout button_text_layout(int font_id,const char* text,float wi
     return layout;
 }
 
-static void button_label(int font_id,const char* text,SDL_FRect rect,bool center,SDL_Color color)
+static bool button_label(int font_id,const char* text,SDL_FRect rect,bool center,SDL_Color color)
 {
-    if(!text || !*text || rect.w<=0 || rect.h<=0)return;
+    if(!text || !*text || rect.w<=0 || rect.h<=0)return false;
     ButtonTextLayout layout=button_text_layout(font_id,text,rect.w,rect.h);
     bool clipped=SDL_RenderClipEnabled(renderer);SDL_Rect old_clip,clip;
     SDL_GetRenderClipRect(renderer,&old_clip);
@@ -103,4 +103,5 @@ static void button_label(int font_id,const char* text,SDL_FRect rect,bool center
     SDL_SetRenderClipRect(renderer,clipped?&old_clip:NULL);
     if(layout.shortened && inside(rect,mouse_x,mouse_y))
         SDL_strlcpy(button_overflow_hint,text,sizeof(button_overflow_hint));
+    return layout.shortened;
 }

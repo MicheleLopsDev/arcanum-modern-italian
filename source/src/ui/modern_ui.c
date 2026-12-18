@@ -54,6 +54,7 @@
 #include "game/object.h"
 #include "game/obj_pool.h"
 #include "game/item.h"
+#include "game/mes.h"
 #include "game/mt_item.h"
 #include "game/stat.h"
 #include "game/effect.h"
@@ -1592,6 +1593,34 @@ static const char* game_text(const char* source)
     return result;
 }
 
+/* Keep the original text alive for the body. The ordinary MES reader already
+ * caps the whole record at MAX_STRING, not the Classic name buffer size. */
+static const char* modern_background_name(const char* record)
+{
+    if (!record) return "";
+    const char* separator = strchr(record, '\n');
+    size_t length = separator ? (size_t)(separator - record) : strlen(record);
+    if (separator && length && record[length - 1] == '\r') length--;
+    char name[MAX_STRING];
+    length = SDL_min(length, sizeof(name) - 1);
+    memcpy(name, record, length);
+    name[length] = 0;
+    return game_text(name);
+}
+
+static const char* modern_background_description(const ModernCharacter* character,
+    bool name_shortened, char* full_text, size_t capacity)
+{
+    const char* body = game_text(character->description);
+    if (!name_shortened || character->description_kind != 2) return body;
+
+    // The full label is also available without hovering with a pointer.
+    const char* name = modern_background_name(character->background_text);
+    if (character->description == character->background_text || !*body) return name;
+    snprintf(full_text, capacity, "%s\n%s", name, body);
+    return full_text;
+}
+
 #include "modern_aid.inc"
 
 static const char* menu_text(int number)
@@ -1879,10 +1908,10 @@ static void description_panel(const char* text,SDL_FRect rect)
     menu_button((SDL_FRect){rect.x+rect.w-49,rect.y+rect.h-58,36,46},541,"v",description_scroll<description_max);
 }
 
-static void text_in_button(SDL_FRect rect,int action,const char* label,bool selected,bool available)
+static bool text_in_button(SDL_FRect rect,int action,const char* label,bool selected,bool available)
 {
     button(rect,action,"",-1,selected,available);
-    button_label(MENU_BUTTON_FONT,label,(SDL_FRect){rect.x+12,rect.y+3,rect.w-24,rect.h-6},true,
+    return button_label(MENU_BUTTON_FONT,label,(SDL_FRect){rect.x+12,rect.y+3,rect.w-24,rect.h-6},true,
         menu_control_color(rect,selected,available));
 }
 
@@ -1979,7 +2008,8 @@ static void draw_character_menu(void)
     text_draw(0,menu_text(800),left,y+570,MUTED);
     char personal_title[96],personal_story[1024];
     bool personal=background_profile_read(c.object,personal_title,sizeof(personal_title),personal_story,sizeof(personal_story));
-    text_in_button((SDL_FRect){left+48,y+596,lw-96,72},532,personal?personal_title:game_text(c.background),description_tab==2,true);
+    bool background_shortened=text_in_button((SDL_FRect){left+48,y+596,lw-96,72},532,
+        personal?personal_title:modern_background_name(c.background_text),description_tab==2,true);
     if(c.editable) {
         menu_button((SDL_FRect){left,y+606,42,52},506,"<",true);
         menu_button((SDL_FRect){left+lw-42,y+606,42,52},507,">",true);
@@ -1998,9 +2028,15 @@ static void draw_character_menu(void)
     }
     const char* heading=personal && description_tab==2?menu_text(800):c.description_kind==0?character_text(5):c.description_kind==1?menu_text(745):menu_text(800);
     text_draw(2,heading,right,y+325,GOLD);
-    char personal_description[8192];
-    if(personal && description_tab==2)snprintf(personal_description,sizeof(personal_description),"%s\n%s",personal_title,personal_story);
-    description_panel(personal && description_tab==2?personal_description:game_text(c.description),(SDL_FRect){right,y+368,rw,300});
+    char full_description[GAME_TEXT_PRESENTATION_CAPACITY];
+    const char* detail;
+    if(personal && description_tab==2) {
+        snprintf(full_description,sizeof(full_description),"%s\n%s",personal_title,personal_story);
+        detail=full_description;
+    } else {
+        detail=modern_background_description(&c,background_shortened,full_description,sizeof(full_description));
+    }
+    description_panel(detail,(SDL_FRect){right,y+368,rw,300});
     if(background_pending_profile.active && background_pending_profile.object==c.object)
         text_draw(0,tr("Texte non enregistré : vérifiez le dossier modern-ui et réessayez.",
             "Text not saved: check the modern-ui folder and try again."),right,y+683,GOLD);
