@@ -8,6 +8,8 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('renderer', type=Path)
+parser.add_argument('--font', type=Path, default=ROOT/'game/modern-ui/Book.ttf')
+parser.add_argument('--background', type=Path, default=ROOT/'tools/launcher/assets/background.png')
 args = parser.parse_args()
 with tempfile.TemporaryDirectory(prefix='renaissance-ui-test-') as directory:
     state = Path(directory)/'state.txt'
@@ -21,21 +23,43 @@ with tempfile.TemporaryDirectory(prefix='renaissance-ui-test-') as directory:
         locale = {'en': 0, 'fr': 1, 'es': 2}[language]
         state.write_text(f'64 true true true {offer} 0 0 0 {locale}\n'+status+'\nVersion: 2.0.1\nRELEASE NOTES · v2.0.2\n'+play+'\n'+auto+'\n'
                          + ('Portraits personnalisés, compétences et antécédents. A long release note wraps across the panel.\n'*25), encoding='utf-8')
-        subprocess.run([str(args.renderer.resolve()), str(state), str(ROOT/'tools/launcher/assets/background.png'),
-                        str(ROOT/'game/modern-ui/Book.ttf'), '--check-render'], check=True,
+        subprocess.run([str(args.renderer.resolve()), str(state), str(args.background.resolve()),
+                        str(args.font.resolve()), '--check-render'], check=True,
                        env=dict(os.environ, SDL_VIDEODRIVER='dummy', SDL_VIDEO_DRIVER='dummy', SDL_RENDER_DRIVER='software'))
         print('PASS:', language, 'launcher rendering')
     for language, action in enumerate(("Install", "Installer", "Actualizar")):
         state.write_text(f'100 false true true 0 2 0 0 {language}\nReady\nVersion 2.5.0\n{action}\nPlay\nLaunch automatically\n'
                          '3 / 3    Español    ·    Activo: es (auto)\nInstalado 1.0.0 · Disponible 1.1.0\n'
                          'Para importar, coloca el ZIP en modern-ui/language-packs/', encoding='utf-8')
-        subprocess.run([str(args.renderer.resolve()), str(state), str(ROOT/'tools/launcher/assets/background.png'),
-                        str(ROOT/'game/modern-ui/Book.ttf'), '--check-render'], check=True,
+        subprocess.run([str(args.renderer.resolve()), str(state), str(args.background.resolve()),
+                        str(args.font.resolve()), '--check-render'], check=True,
                        env=dict(os.environ, SDL_VIDEO_DRIVER='dummy', SDL_RENDER_DRIVER='software'))
     for french in (0, 1):
         state.write_text(f'100 false true true 0 1 1 0 {french}\nReady\nVersion: 2.2.0\nFeedbacks\nPlay\nLaunch automatically\n'
                          + ('10–2000 caractères. Message et version envoyés au développeur.' if french else '10–2000 characters. Message and version sent to the developer.'), encoding='utf-8')
-        subprocess.run([str(args.renderer.resolve()), str(state), str(ROOT/'tools/launcher/assets/background.png'),
-                        str(ROOT/'game/modern-ui/Book.ttf'), '--check-render'], check=True,
+        subprocess.run([str(args.renderer.resolve()), str(state), str(args.background.resolve()),
+                        str(args.font.resolve()), '--check-render'], check=True,
                        env=dict(os.environ, SDL_VIDEODRIVER='dummy', SDL_VIDEO_DRIVER='dummy', SDL_RENDER_DRIVER='software'))
         print('PASS: feedback tab', 'fr' if french else 'en')
+    def glyph_frame(label):
+        # Exercise button centering, status centering and word wrapping in notes.
+        state.write_text(f'100 false true true 0 0 0 0 0\n{label}\nVersion 2.5.0\nNotes\n{label}\nAutomatic\n{label} {label}\n', encoding='utf-8')
+        output = subprocess.check_output(
+            [str(args.renderer.resolve()), str(state), str(args.background.resolve()),
+             str(args.font.resolve()), '--check-render'],
+            env=dict(os.environ, SDL_VIDEO_DRIVER='dummy', SDL_RENDER_DRIVER='software'),
+            text=True,
+        )
+        pixels, advance = output.strip().rsplit(', status width ', 1)
+        return pixels, float(advance)
+
+    fallback = glyph_frame('?')
+    for letter in 'ЯяЁёҐґЄєІіЇї':
+        assert glyph_frame(letter)[0] != fallback[0], f'{letter} rendered as the fallback glyph'
+    assert glyph_frame('🐈') == fallback
+    for word in ('Русский', 'Українська'):
+        frame, width = glyph_frame(word)
+        missing_frame, missing_width = glyph_frame('?' * len(word))
+        assert frame != missing_frame, (word, 'paint')
+        assert width != missing_width, (word, 'measure')
+    print('PASS: Russian and Ukrainian glyphs measure and paint, and unsupported text falls back')
