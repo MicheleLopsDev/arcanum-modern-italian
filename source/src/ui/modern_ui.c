@@ -115,6 +115,7 @@ typedef struct BookLine {
 } BookLine;
 
 static const SDL_Color GOLD = {210, 178, 105, 255};
+static const SDL_Color MENU_IVORY = {236, 216, 177, 255};
 static const SDL_Color INK = {47, 35, 25, 255};
 static const SDL_Color MUTED = {163, 145, 111, 255};
 static const SDL_Color UI_RED = {240, 55, 40, 255};
@@ -649,7 +650,7 @@ static SDL_Color menu_control_color(SDL_FRect rect,bool selected,bool available)
 {
     if(!available)return MUTED;
     if(selected || inside(rect,mouse_x,mouse_y))return UI_RED;
-    if(drawing_play_panel || drawing_hud || ornate_menu_style())return (SDL_Color){236,216,177,255};
+    if(drawing_play_panel || drawing_hud || ornate_menu_style())return MENU_IVORY;
     return GOLD;
 }
 
@@ -889,14 +890,19 @@ static bool control_symbol(SDL_FRect rect,const char* label,bool available,bool 
     return true;
 }
 
+static void menu_button_surface(SDL_FRect rect,bool available,bool pressed,bool highlighted)
+{
+    menu_plaque(rect,available,pressed);
+    if(highlighted)outline((SDL_FRect){rect.x+3,rect.y+3,rect.w-6,rect.h-6},UI_RED_BORDER);
+}
+
 static void button(SDL_FRect rect, int action, const char* label, int icon, bool active, bool available)
 {
     bool hover=available && inside(rect,mouse_x,mouse_y);
     if((drawing_hud || drawing_play_panel) && hud_atlas) {
         hud_button_surface(rect,active,available,hover && pressed_action==action);
     } else if(ornate_menu_style()) {
-        menu_plaque(rect,available,hover && pressed_action==action);
-        if(active || hover)outline((SDL_FRect){rect.x+3,rect.y+3,rect.w-6,rect.h-6},UI_RED_BORDER);
+        menu_button_surface(rect,available,hover && pressed_action==action,active || hover);
     } else {
         fill(rect,(SDL_Color){35,25,18,245});
         if(active || hover)fill(rect,UI_RED_WASH);
