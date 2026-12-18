@@ -1184,6 +1184,18 @@ void written_ui_draw_book_side(int side, int* num_ptr, int* offset_ptr)
     }
 }
 
+// Keep the byte-oriented Classic book renderer on its original input limit.
+static void written_ui_parse_classic_page(char* entry, int* font, int* centered, char** text,
+    char* book_prefix)
+{
+    if (written_ui_type == WRITTEN_TYPE_BOOK && strlen(entry) >= MES_LEGACY_BOOK_CAPACITY) {
+        memcpy(book_prefix, entry, MES_LEGACY_BOOK_CAPACITY - 1);
+        book_prefix[MES_LEGACY_BOOK_CAPACITY - 1] = '\0';
+        entry = book_prefix;
+    }
+    written_ui_parse(entry, font, centered, text);
+}
+
 /**
  * Draws a page-like content for books or plaques.
  *
@@ -1195,6 +1207,7 @@ int written_ui_draw_page_like(TigRect* rect, int* num_ptr, int* offset_ptr)
     int font_num;
     int centered;
     char* str;
+    char book_prefix[MES_LEGACY_BOOK_CAPACITY];
     TigRect tmp_rect;
     int offset;
 
@@ -1207,7 +1220,7 @@ int written_ui_draw_page_like(TigRect* rect, int* num_ptr, int* offset_ptr)
     }
 
     // Retrieve font, justification, and actual string.
-    written_ui_parse(mes_file_entry.str, &font_num, &centered, &str);
+    written_ui_parse_classic_page(mes_file_entry.str, &font_num, &centered, &str, book_prefix);
 
     offset = *offset_ptr;
     str += *offset_ptr;
@@ -1231,7 +1244,7 @@ int written_ui_draw_page_like(TigRect* rect, int* num_ptr, int* offset_ptr)
             }
 
             // Retrieve font, justification, and actual string.
-            written_ui_parse(mes_file_entry.str, &font_num, &centered, &str);
+            written_ui_parse_classic_page(mes_file_entry.str, &font_num, &centered, &str, book_prefix);
         } while (written_ui_draw_paragraph(str, font_num, centered, &tmp_rect, offset_ptr));
     }
 
