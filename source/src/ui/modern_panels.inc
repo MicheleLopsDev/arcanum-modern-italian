@@ -4,7 +4,6 @@ static PanelRegion panel_regions[32];
 static int panel_region_count, selector, selector_college, panel_previous;
 static int dialogue_scroll, dialogue_max;
 static int written_scroll,written_max,written_step=3;
-static char dialogue_previous[1000];
 static SDL_FRect dialogue_view;
 static int dialogue_choice=-1;
 static struct { int kind,x,y,event; } panel_events[64];
@@ -1151,13 +1150,25 @@ static void draw_world_bubbles(void)
         dialogue_paragraph(text,rect,0,colors[b->type>=0 && b->type<4?b->type:0]);
     }
 }
+/* A page is what the player sees: speaker, reply and options. A new page opens
+ * at the top even when the reply repeats; redraws and returning from barter to
+ * the same page keep the scroll. */
+static bool dialogue_page_changed(const DialogState* state)
+{
+    static struct { int64_t npc; int count; char reply[1000]; char options[5][1000]; } page;
+    int count=state->num_options<0?0:state->num_options>5?5:state->num_options;
+    bool same=page.npc==state->npc_obj && page.count==count && !strcmp(page.reply,state->reply);
+    for(int i=0;same && i<count;i++)same=!strcmp(page.options[i],state->options[i]);
+    if(same)return false;
+    page.npc=state->npc_obj;page.count=count;
+    SDL_strlcpy(page.reply,state->reply,sizeof(page.reply));
+    for(int i=0;i<count;i++)SDL_strlcpy(page.options[i],state->options[i],sizeof(page.options[i]));
+    return true;
+}
 static void draw_dialogue(void)
 {
     const DialogState* state=modern_dialog_state();if(!state)return;
-    if(strcmp(dialogue_previous,state->reply)) {
-        SDL_strlcpy(dialogue_previous,state->reply,sizeof(dialogue_previous));
-        dialogue_scroll=dialogue_reply_scroll=0;dialogue_choice=-1;
-    }
+    if(dialogue_page_changed(state)){dialogue_scroll=dialogue_reply_scroll=0;dialogue_choice=-1;}
     float width=fminf(1000,canvas_w-140),x=(canvas_w-width)/2;
     float choices_height=0;
     for(int i=0;i<state->num_options && i<5;i++)
