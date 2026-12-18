@@ -1413,6 +1413,19 @@ int sub_462C30(int64_t a1, int64_t a2)
     return ITEM_CANNOT_OK;
 }
 
+static bool item_scroll_meets_intelligence(int64_t source_obj, int64_t item_obj)
+{
+    int spell = obj_field_int32_get(item_obj, OBJ_F_ITEM_SPELL_1);
+    if (spell_min_intelligence(spell) <= stat_level_get(source_obj, STAT_INTELLIGENCE)) {
+        return true;
+    }
+
+    if (obj_field_int32_get(source_obj, OBJ_F_TYPE) == OBJ_TYPE_PC) {
+        item_error_msg(source_obj, ITEM_CANNOT_DUMB);
+    }
+    return false;
+}
+
 // 0x462CC0
 void item_use_on_obj(int64_t source_obj, int64_t item_obj, int64_t target_obj)
 {
@@ -1427,15 +1440,8 @@ void item_use_on_obj(int64_t source_obj, int64_t item_obj, int64_t target_obj)
     item_parent(item_obj, &parent_obj);
 
     item_type = obj_field_int32_get(item_obj, OBJ_F_TYPE);
-    if (item_type == OBJ_TYPE_SCROLL) {
-        int spell = obj_field_int32_get(item_obj, OBJ_F_ITEM_SPELL_1);
-        int min_intelligence = spell_min_intelligence(spell);
-        if (min_intelligence > stat_level_get(source_obj, STAT_INTELLIGENCE)) {
-            if (obj_field_int32_get(source_obj, OBJ_F_TYPE) == OBJ_TYPE_PC) {
-                item_error_msg(source_obj, ITEM_CANNOT_DUMB);
-            }
-            return;
-        }
+    if (item_type == OBJ_TYPE_SCROLL && !item_scroll_meets_intelligence(source_obj, item_obj)) {
+        return;
     }
 
     if (target_obj == OBJ_HANDLE_NULL
@@ -1549,8 +1555,12 @@ void item_use_on_loc(int64_t obj, int64_t item_obj, int64_t target_loc)
         return;
     }
 
-    mana_store = obj_field_int32_get(item_obj, OBJ_F_ITEM_SPELL_MANA_STORE);
     obj_type = obj_field_int32_get(item_obj, OBJ_F_TYPE);
+    if (obj_type == OBJ_TYPE_SCROLL && !item_scroll_meets_intelligence(obj, item_obj)) {
+        return;
+    }
+
+    mana_store = obj_field_int32_get(item_obj, OBJ_F_ITEM_SPELL_MANA_STORE);
     item_flags = obj_field_int32_get(item_obj, OBJ_F_ITEM_FLAGS);
     if (mana_store != 0 || (item_flags & OIF_IS_MAGICAL) != 0) {
         target_descriptor_set_loc(&td, target_loc);
