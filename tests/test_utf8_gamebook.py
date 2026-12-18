@@ -17,18 +17,24 @@ def source(path):
 
 def function(text, name):
     start = re.search(r'^.*\b' + name + r'\([^\n]*\n(?:    [^\n]*\n)?\{', text, re.M).start()
-    return text[start:text.index('\n}', start) + 2]
+    body = text.index('\n{', start)+1
+    end = text.index('\n', body)
+    if text[body:end].endswith('}'):
+        return text[start:end]
+    return text[start:text.index('\n}', body) + 2]
 
 
 mes = source('game/mes.c')
 written = source('ui/written_ui.c')
 modern = source('ui/modern_ui.c')
+panels = source('ui/modern_panels.inc')
 encoding = source('ui/modern_encoding.h').replace('#include <SDL3/SDL.h>', '')
 code = r'''
 #include <assert.h>
 #include <stdbool.h>
 #include <ctype.h>
 #include <stdint.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -112,24 +118,61 @@ bool mes_search(int handle,MesFileEntry* entry) {
     return false;
 }
 typedef struct {float x,y,w,h;} SDL_FRect;
-typedef struct {int unused;} SDL_Color;
-static struct {struct {float xadvance;} glyphs[1];float density;} fonts[]={{ {{1}},1 }};
+typedef struct {unsigned char r,g,b,a;} SDL_Color;
+static struct {struct {float xadvance;} glyphs[1];float density;} fonts[]={{ {{1}},1 },{ {{1}},1 }};
 static const char* last_marker;
-static bool marker_drawn;
+static int marker_draws,left_rows,right_rows;
 static int codepoint(const char** str) { return (int)SDL_StepUTF8(str,NULL); }
 static int glyph_index(int c) { (void)c; return 0; }
 static float text_measure(int font,const char* text) { (void)font; return (float)strlen(text); }
 static void text_draw(int font,const char* text,float x,float y,SDL_Color color) {
     (void)font; (void)x; (void)y; (void)color;
-    if (strstr(text,last_marker)) marker_drawn=true;
+    if (last_marker && strstr(text,last_marker)) marker_draws++;
+    if (x<100) left_rows++; else right_rows++;
+
 }
 '''
 code += '\n' + function(modern, 'text_paragraph')
 code += '\n' + function(written, 'modern_written_book_paragraph')
 code += '\n' + function(written, 'written_ui_parse_classic_page') + '\n'
+
+code += r'''
+typedef struct {int cap,rate;} ProgressionRules;
+static int text_scale,button_scale;
+static bool follow_camera,skip_map_generation,settings_loaded;
+static char configured_encoding[GAME_TEXT_ENCODING_NAME_CAPACITY];
+static const char* encoding_source;
+static void modern_progression_set_rules(ProgressionRules rules,bool save) {(void)rules;(void)save;}
+
+static const SDL_Color INK={0,0,0,255};
+static int written_scroll,written_step,written_max;
+static float canvas_w=280,canvas_h=200;
+static void* paper_texture;
+static float text_line_height(void) {return 1;}
+static void written_book_picture(const char* text,SDL_FRect p,int skip,int font) {
+    (void)text;(void)p;(void)skip;(void)font;assert(false);
+}
+static void fill(SDL_FRect r,SDL_Color c) {(void)r;(void)c;}
+static void frame(SDL_FRect r) {(void)r;}
+static void material(void* t,SDL_FRect r) {(void)t;(void)r;}
+static void centered(int f,const char* t,float x,float y,SDL_Color c) {
+    (void)f;(void)t;(void)x;(void)y;(void)c;
+}
+static void menu_button(SDL_FRect r,int action,const char* label,bool enabled) {
+    (void)r;(void)action;(void)label;(void)enabled;
+}
+static const char* menu_text(int n) {(void)n;return "Close";}
+'''
+code += '\n' + '\n'.join(function(modern, name) for name in (
+    'load_settings', 'menu_paragraph_aligned', 'menu_paragraph',
+))
+code += '\n' + '\n'.join(function(panels, name) for name in (
+    'written_document_page', 'written_book_page', 'draw_written_book',
+))
+
 code += r'''
 int main(int argc,char** argv) {
-    assert(argc==6);
+    assert(argc==8);
     current_mes_file_path=argv[2];
     MesFile file={0};
     mes_load_internal(&file,NULL,argv[1]);
@@ -141,6 +184,12 @@ int main(int argc,char** argv) {
         return 2;
     }
     puts(file.entries[0].str);
+    // The MES above is loaded before UI settings, as in production startup.
+    assert(!settings_loaded);
+    load_settings();
+    assert(settings_loaded);
+    assert(game_encoding==(!strcmp(argv[6],"utf8") ? GAME_TEXT_UTF8 : GAME_TEXT_CP1252));
+    assert(!strcmp(encoding_source,argv[7]));
     if (!strcmp(argv[4],"display")) {
         int font,centered;
         char* text;
@@ -149,21 +198,28 @@ int main(int argc,char** argv) {
         bool modern_centered;
         const char* modern_text=modern_written_book_paragraph(0,&modern_centered,&font);
         assert(modern_text==file.entries[0].str+5 && font==481 && !modern_centered);
-        const char* env=getenv("ARCANUM_GAME_ENCODING");
-        game_encoding=parse_game_encoding(env?env:"");
-        assert(game_encoding==GAME_TEXT_UTF8);
         const char* converted=game_text(modern_text);
         assert(!strcmp(converted,modern_text));
         last_marker=argv[5];
-        SDL_FRect page={0,0,100,0};
-        int total=text_paragraph(0,1,converted,page,0,(SDL_Color){0},false);
-        int row=0;
-        page.h=6;
-        while(row<total) {
-            assert(text_paragraph(0,1,converted,page,row,(SDL_Color){0},false)==total);
-            row+=6;
+        draw_written_book();
+        int max=written_max;
+        assert(written_step==10 && max>0 && max%written_step==0);
+        assert(left_rows>0 && right_rows>0 && marker_draws==0);
+        int marker_spread=-1;
+        for(int spread=written_step;spread<=max;spread+=written_step) {
+            marker_draws=left_rows=right_rows=0;
+            written_scroll=spread+1;  // production normalizes to a spread boundary
+            draw_written_book();
+            assert(written_scroll==spread && written_max==max && written_step==10);
+            if(marker_draws) {
+                assert(marker_draws==1 && marker_spread==-1);
+                marker_spread=spread;
+            }
         }
-        assert(marker_drawn);
+        assert(marker_spread>0);
+        written_scroll=max+100;
+        draw_written_book();
+        assert(written_scroll==max);
         if (expected>=MES_LEGACY_BOOK_CAPACITY) {
             written_ui_parse_classic_page(file.entries[0].str,&font,&centered,&text,legacy);
             assert(strlen(text)==MES_LEGACY_BOOK_CAPACITY-1-5);
@@ -189,9 +245,17 @@ with tempfile.TemporaryDirectory(prefix='arcanum-utf8-gamebook-') as tmp:
     (path/'test.c').write_text(code, encoding='utf-8')
     exe=path/'test'
     subprocess.run([*shlex.split(os.environ.get('CC','cc')), '-std=c17', '-Wall', '-Wextra',
-                    '-Werror', '-I'+str(SRC), str(path/'test.c'), '-o', str(exe)],check=True)
+                    '-Werror', '-I'+str(SRC), str(path/'test.c'), '-o', str(exe), '-lm'],check=True)
 
-    def verify(data, expected, encoding='utf-8', *, book=True, warning=None, display=False):
+    (path/'modern-ui').mkdir()
+    settings_file=path/'modern-ui/settings.ini'
+
+    def verify(data, expected, encoding='utf-8', *, ini=None, resolved='utf8',
+               source='environment', book=True, warning=None, display=False):
+        if ini is None:
+            settings_file.unlink(missing_ok=True)
+        else:
+            settings_file.write_text(ini,encoding='utf-8')
         fixture=path/'prose.mes'
         fixture.write_bytes(b'{1}{'+data+b'}\n{2}{Next entry}')
         env=os.environ.copy()
@@ -199,8 +263,8 @@ with tempfile.TemporaryDirectory(prefix='arcanum-utf8-gamebook-') as tmp:
         if encoding is not None:
             env['ARCANUM_GAME_ENCODING']=encoding
         completed=subprocess.run([exe, fixture, r'mes\gamebook.mes' if book else r'mes\inventory.mes',
-                                  str(len(expected)), 'display' if display else 'raw', 'LASTMARKER'],
-                                  env=env, capture_output=True)
+                                  str(len(expected)), 'display' if display else 'raw', 'LASTMARKER',
+                                  resolved, source], cwd=path, env=env, capture_output=True)
         assert completed.returncode==0, completed.stderr.decode()
         assert completed.stdout==expected+b'\n'
         if warning:
@@ -211,6 +275,14 @@ with tempfile.TemporaryDirectory(prefix='arcanum-utf8-gamebook-') as tmp:
     long=prose(4388,b' LASTMARKER')
     verify(long,long,display=True)
     verify(long,long,'UTF8',display=True)
+    utf8_ini='TextScale=125\nGameEncoding=windows-1252\n GameEncoding = UTF-8\nGameEncoding=   \n'
+    verify(long,long,None,ini=utf8_ini,source='settings',display=True)
+    verify(long,long,'',ini=utf8_ini,source='settings',display=True)
+    verify(long,long,'utf-8',ini='GameEncoding=windows-1252\n',display=True)
+    for conflict in ('windows-1252','unrecognized-encoding'):
+        verify(long,long[:4095],conflict,ini=utf8_ini,resolved='legacy',
+               source='environment' if conflict=='windows-1252' else 'invalid-fallback',
+               warning='String too long')
     for size in (4094,4095,4096,8190,8191):
         wanted=prose(size,b' LASTMARKER')
         verify(wanted,wanted,display=True)
@@ -220,8 +292,12 @@ with tempfile.TemporaryDirectory(prefix='arcanum-utf8-gamebook-') as tmp:
         aligned=prose(8190)
         verify(aligned+glyph.encode()+b' tail',aligned,warning='UTF-8 book paragraph exceeds 8191 bytes')
     legacy=(b'481l '+b'Version fran\xe7aise. '*220)[:4200]
-    for encoding in (None,'windows-1252','invalid-encoding'):
-        verify(legacy,legacy[:4095],encoding,warning='String too long')
+    for selected,reason in ((None,'default'),('','default'),('windows-1252','environment'),
+                            ('invalid-encoding','invalid-fallback')):
+        verify(legacy,legacy[:4095],selected,resolved='legacy',source=reason,warning='String too long')
+    verify(legacy,legacy[:4095],None,ini='GameEncoding=cp1252\n',resolved='legacy',
+           source='settings',warning='String too long')
     regular=prose(1999)
-    verify(regular+b' additional prose',regular,book=False,warning='String too long')
+    verify(regular+b' additional prose',regular,None,ini=utf8_ini,source='settings',
+           book=False,warning='String too long')
     print('PASS: valid long UTF-8 gamebook text, modern readback and scrolling, Classic limit, oversized diagnostics and ordinary MES control')

@@ -20,6 +20,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <SDL3/SDL.h>
+
+#include "game/text_encoding_selection.h"
 #define STB_TRUETYPE_IMPLEMENTATION
 #include "../../third_party/stb/stb_truetype.h"
 #include "modern_portrait_image.inc"
@@ -208,7 +210,7 @@ static bool prepare_maps(const char* executable, bool manual);
 static void save_settings(void);
 static void load_settings(void);
 static bool settings_loaded;
-static char configured_encoding[32];
+static char configured_encoding[GAME_TEXT_ENCODING_NAME_CAPACITY];
 static const char* encoding_source;
 static char search[128];
 static char message_text[1024];
@@ -2990,11 +2992,11 @@ static void load_settings(void)
 {
     ProgressionRules defaults={50,100};
     text_scale=100;button_scale=0;follow_camera=false;skip_map_generation=false;
-    FILE* file=fopen("modern-ui/settings.ini","r");
+    FILE* file=fopen(GAME_TEXT_SETTINGS_PATH,"r");
     configured_encoding[0] = 0;
-    char line[128];int value,legacy_book=0;bool explicit_scale=false;
+    char line[GAME_TEXT_SETTINGS_LINE_CAPACITY];int value,legacy_book=0;bool explicit_scale=false;
     while(file && fgets(line,sizeof(line),file)) {
-        if(sscanf(line," GameEncoding = %31s",configured_encoding)==1)continue;
+        if(game_text_read_encoding_line(line,configured_encoding))continue;
         if(sscanf(line,"TextScale=%d",&value)==1 && value>=75 && value<=150 && value%25==0){text_scale=value;explicit_scale=true;}
         else if(sscanf(line,"TextSize=%d",&value)==1 && value>=16 && value<=26)legacy_book=25*((value+2)/5);
         else if(sscanf(line,"ButtonTextScale=%d",&value)==1 && value>=75 && value<=150 && value%25==0)button_scale=value;
@@ -3005,7 +3007,7 @@ static void load_settings(void)
     }
     if (file) fclose(file);
     const char* env = SDL_getenv(GAME_TEXT_ENCODING_ENV);
-    const char* selection = env && *env ? env : configured_encoding;
+    const char* selection = game_text_select_encoding(env, configured_encoding);
     encoding_source = env && *env ? "environment" : *configured_encoding ? "settings" : "default";
     game_encoding = parse_game_encoding(selection);
     if (*selection && game_encoding == GAME_TEXT_CP1252

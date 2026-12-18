@@ -485,11 +485,16 @@ void mes_load_internal(MesFile* mes_file, const char* repository, const char* re
     mes_file_entry.str = buffer;
 
     // Books are consumed by the written UI, not MAX_STRING-sized callers.
-    // The launcher encoding is available before the written UI loads MES;
-    // a nonempty environment selection also overrides the later UI settings.
+    // Books load before the modern UI. Read only the setting needed here,
+    // with the same environment precedence and parser as the modern UI.
     int capacity = MAX_STRING;
     if (SDL_strcasecmp(current_mes_file_path, "mes\\gamebook.mes") == 0) {
-        const char* encoding = SDL_getenv(GAME_TEXT_ENCODING_ENV);
+        const char* env = SDL_getenv(GAME_TEXT_ENCODING_ENV);
+        char configured[GAME_TEXT_ENCODING_NAME_CAPACITY] = "";
+        if (!env || !*env) {
+            game_text_read_configured_encoding(configured);
+        }
+        const char* encoding = game_text_select_encoding(env, configured);
         capacity = game_text_encoding_is_utf8(encoding)
             ? GAME_TEXT_PRESENTATION_CAPACITY
             : MES_LEGACY_BOOK_CAPACITY;
