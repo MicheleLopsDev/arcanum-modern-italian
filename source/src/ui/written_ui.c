@@ -1349,15 +1349,22 @@ bool modern_written_has_long_text(void)
     return modern_written_mes_file(modern_written_kind()) != MES_FILE_HANDLE_INVALID;
 }
 
-static int modern_written_body_count(mes_file_handle_t file)
+const char* modern_written_body_fragment(int index)
 {
-    MesFileEntry entry;
-    int count = 0;
-    for (; count < TEN; count++) {
-        entry.num = written_ui_num + count;
-        if (!mes_search(file, &entry)) break;
+    int type = modern_written_kind();
+    if (index < 0 || index >= 2 * TEN || (type != WRITTEN_TYPE_NOTE && type != WRITTEN_TYPE_TELEGRAM)) {
+        return NULL;
     }
-    return count;
+    mes_file_handle_t file = modern_written_mes_file(type);
+    MesFileEntry entry = { .num = written_ui_num + index / 2 };
+    if (file == MES_FILE_HANDLE_INVALID || !mes_search(file, &entry)) {
+        return NULL;
+    }
+    if (index % 2 == 0) return entry.str;
+    if (type == WRITTEN_TYPE_NOTE) return "\n";
+    entry.num = 1012; // The same " STOP " separator as the Classic view.
+    mes_get_msg(file, &entry);
+    return entry.str;
 }
 
 bool modern_written_is_book(void)
@@ -1377,15 +1384,7 @@ int modern_written_paragraph_count(void)
 {
     if(!modern_written_text())return 0;
     if(written_ui_type==WRITTEN_TYPE_NEWSPAPER)return TEN+modern_newspaper_filler_count;
-    mes_file_handle_t file = modern_written_mes_file(written_ui_type);
-    if (written_ui_type == WRITTEN_TYPE_TELEGRAM) {
-        // Masthead fields, followed by each body entry and its STOP separator, then disclaimer.
-        return file == MES_FILE_HANDLE_INVALID ? 13
-            : (int)SDL_arraysize(written_ui_telegram_elements) + 2 * modern_written_body_count(file) + 1;
-    }
-    if (written_ui_type == WRITTEN_TYPE_NOTE && file != MES_FILE_HANDLE_INVALID) {
-        return modern_written_body_count(file);
-    }
+    if(written_ui_type==WRITTEN_TYPE_TELEGRAM)return MODERN_WRITTEN_TELEGRAM_BODY+2;
     return TEN;
 }
 const char* modern_written_book_paragraph(int index,bool* centered,int* font)
@@ -1395,28 +1394,14 @@ const char* modern_written_book_paragraph(int index,bool* centered,int* font)
     *centered=false;*font=0;
     mes_file_handle_t modern = modern_written_mes_file(written_ui_type);
     mes_file_handle_t file = modern != MES_FILE_HANDLE_INVALID ? modern : written_ui_mes_file;
-    if (written_ui_type == WRITTEN_TYPE_NOTE && modern != MES_FILE_HANDLE_INVALID) {
-        return mes_search(file, &entry) ? entry.str : NULL;
-    }
     if(written_ui_type==WRITTEN_TYPE_NEWSPAPER && index>=TEN)entry.num=modern_newspaper_fillers[index-TEN];
-    if(written_ui_type==WRITTEN_TYPE_TELEGRAM){
-        if (modern != MES_FILE_HANDLE_INVALID) {
-            int header = (int)SDL_arraysize(written_ui_telegram_elements);
-            int body = index - header;
-            if (body < 0) {
-                entry.num = written_ui_telegram_elements[index].message_num;
-                *centered = written_ui_telegram_elements[index].alignment == WRITTEN_TEXT_ALIGNMENT_CENTER;
-            } else if (body == 2 * modern_written_body_count(file)) {
-                entry.num = 1011; // Disclaimer.
-            } else {
-                entry.num = body % 2 == 0 ? written_ui_num + body / 2 : 1012;
-            }
-            return mes_search(file, &entry) ? entry.str : NULL;
-        }
-        if(index==11)return written_ui_text;
-        entry.num=index==12?1011:written_ui_telegram_elements[index].message_num;
-        *centered=index<11 && written_ui_telegram_elements[index].alignment==WRITTEN_TEXT_ALIGNMENT_CENTER;
-        return mes_search(written_ui_mes_file,&entry)?entry.str:NULL;
+    if (written_ui_type == WRITTEN_TYPE_TELEGRAM) {
+        if (index == MODERN_WRITTEN_TELEGRAM_BODY) return written_ui_text;
+        entry.num = index == MODERN_WRITTEN_TELEGRAM_BODY + 1
+            ? 1011 : written_ui_telegram_elements[index].message_num;
+        *centered = index < MODERN_WRITTEN_TELEGRAM_BODY
+            && written_ui_telegram_elements[index].alignment == WRITTEN_TEXT_ALIGNMENT_CENTER;
+        return mes_search(file, &entry) ? entry.str : NULL;
     }
     if(!mes_search(file,&entry))return NULL;
     int alignment;char* text;

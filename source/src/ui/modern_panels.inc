@@ -549,14 +549,47 @@ static void written_book_picture(const char* text,SDL_FRect rect,int offset,int 
     SDL_RenderTexture(renderer,art->texture,&src,&dst);
     SDL_SetTextureColorMod(art->texture,255,255,255);
 }
-static int written_document_page(SDL_FRect rect,int offset,SDL_Color color)
+/* Keep the original note newlines and inline telegram separators. Convert
+ * each bounded fragment first, then lay out the entire body without the
+ * single-entry conversion cap. At most ten entries and ten separators. */
+static char* written_utf8_body(void)
+{
+    if (!modern_written_has_long_text()) return NULL;
+
+    int count = 0;
+    size_t size = 0;
+    const char* text;
+    while ((text = modern_written_body_fragment(count)) != NULL) {
+        size += strlen(game_text(text));
+        count++;
+    }
+
+    char* body = SDL_malloc(size + 1);
+    if (!body) return NULL;
+    char* dst = body;
+    for (int i = 0; i < count; i++) {
+        const char* fragment = game_text(modern_written_body_fragment(i));
+        size_t length = strlen(fragment);
+        if (length > size) {
+            SDL_free(body);
+            return NULL;
+        }
+        memcpy(dst, fragment, length);
+        dst += length;
+        size -= length;
+    }
+    *dst = '\0';
+    return body;
+}
+
+static int written_document_page(SDL_FRect rect,int offset,SDL_Color color,const char* telegram_body)
 {
     int row=0,visible_rows=(int)(rect.h/text_line_height());
     for(int i=0;i<modern_written_paragraph_count();i++) {
         bool centered_text=false;int font=0;
         const char* source=modern_written_book_paragraph(i,&centered_text,&font);
         if(!source)continue;
-        const char* text=game_text(source);
+        const char* text=telegram_body && i==MODERN_WRITTEN_TELEGRAM_BODY?telegram_body:game_text(source);
         int rows=(font==744 || font==488)?(int)ceilf(162/text_line_height()):menu_paragraph(text,(SDL_FRect){0,0,rect.w,0},0,INK);
         int skip=offset>row?offset-row:0,start=row>offset?row-offset:0;
         if(start<visible_rows && skip<rows) {
@@ -569,7 +602,7 @@ static int written_document_page(SDL_FRect rect,int offset,SDL_Color color)
     return row>0?row-1:0;
 }
 static int written_book_page(SDL_FRect rect,int offset)
-{return written_document_page(rect,offset,INK);}
+{return written_document_page(rect,offset,INK,NULL);}
 static void draw_written_document(void)
 {
     bool news=modern_written_kind()==WRITTEN_TYPE_NEWSPAPER;
@@ -598,15 +631,17 @@ static void draw_written_document(void)
     SDL_FRect page={x+40,y+top,column_width,h-top-25};
     int rows=(int)(page.h/text_line_height());if(rows<1)rows=1;
     written_step=rows*columns;
-    int total=written_document_page((SDL_FRect){0,0,column_width,0},0,ink);
+    char* telegram_body=modern_written_kind()==WRITTEN_TYPE_TELEGRAM?written_utf8_body():NULL;
+    int total=written_document_page((SDL_FRect){0,0,column_width,0},0,ink,telegram_body);
     written_max=total>0?((total-1)/written_step)*written_step:0;
     if(written_scroll>written_max)written_scroll=written_max;
     written_scroll=(written_scroll/written_step)*written_step;
     for(int i=0;i<columns;i++){
-        written_document_page(page,written_scroll+i*rows,ink);
+        written_document_page(page,written_scroll+i*rows,ink,telegram_body);
         if(i+1<columns)fill((SDL_FRect){page.x+page.w+21,page.y,1,page.h},(SDL_Color){108,94,68,180});
         page.x+=column_width+44;
     }
+    SDL_free(telegram_body);
     menu_button((SDL_FRect){x+15,y+h+12,80,42},991,"<",written_scroll>0);
     menu_button((SDL_FRect){x+w-95,y+h+12,80,42},992,">",written_scroll<written_max);
     menu_button((SDL_FRect){x+w/2-115,y+h+12,230,42},990,menu_text(4003),true);
@@ -642,19 +677,18 @@ static void draw_written(void)
     if(modern_written_is_book()){draw_written_book();return;}
     if(modern_written_kind()!=WRITTEN_TYPE_NOTE){draw_written_document();return;}
     written_step=3;
-    bool long_text=modern_written_has_long_text();
-    const char* text=long_text?NULL:game_text(modern_written_text());
+    char* body=written_utf8_body();
+    const char* text=body?body:game_text(modern_written_text());
     float w=fminf(880,canvas_w-80),h=canvas_h-90,x=(canvas_w-w)/2,y=30;
     fill((SDL_FRect){0,0,canvas_w,canvas_h},(SDL_Color){10,8,6,150});
     frame((SDL_FRect){x-12,y-12,w+24,h+24});
     material(paper_texture,(SDL_FRect){x,y,w,h-66});
     SDL_FRect content={x+55,y+38,w-110,h-145};
-    SDL_FRect measure={0,0,content.w,0};
-    int rows=long_text?written_document_page(measure,0,INK):menu_paragraph(text,measure,0,INK);
+    int rows=menu_paragraph(text,(SDL_FRect){0,0,content.w,0},0,INK);
     written_max=rows-(int)(content.h/text_line_height());if(written_max<0)written_max=0;
     if(written_scroll>written_max)written_scroll=written_max;
-    if(long_text)written_document_page(content,written_scroll,INK);
-    else menu_paragraph(text,content,written_scroll,INK);
+    menu_paragraph(text,content,written_scroll,INK);
+    SDL_free(body);
     if(written_max) {
         menu_button((SDL_FRect){x+w-48,y+20,36,42},991,"^",written_scroll>0);
         menu_button((SDL_FRect){x+w-48,y+h-120,36,42},992,"v",written_scroll<written_max);

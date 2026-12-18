@@ -50,6 +50,8 @@ const char* modern_written_text(void);
 void modern_written_sync(bool enabled);
 bool modern_written_is_book(void);
 bool modern_written_has_long_text(void);
+enum { MODERN_WRITTEN_TELEGRAM_BODY = 11 };
+const char* modern_written_body_fragment(int index);
 int modern_written_kind(void);
 int modern_written_paragraph_count(void);
 const char* modern_written_heading(int index);
