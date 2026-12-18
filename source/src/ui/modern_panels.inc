@@ -286,7 +286,8 @@ static void inventory_grid(SDL_FRect r,int legacy_x,int legacy_y,int rows,int sc
         int64_t obj=modern_inventory_at(legacy_x+col*32+16,legacy_y+row*32+16);
         if(!obj || obj==inven_ui_drag_item_obj_get() || !inventory_match(obj))continue;
         bool duplicate=false;for(int k=0;k<seen_count;k++)if(seen[k]==obj)duplicate=true;
-        if(duplicate)continue;seen[seen_count++]=obj;
+        if (duplicate) continue;
+        seen[seen_count++] = obj;
         int loc=item_inventory_location_get(obj),iw,ih;item_inv_icon_size(obj,&iw,&ih);
         int rr=loc/10-scroll,cc=loc%10;
         SDL_FRect icon={r.x+cc*cell+3,r.y+rr*cell+3,iw*cell-6,ih*cell-6};
@@ -295,7 +296,25 @@ static void inventory_grid(SDL_FRect r,int legacy_x,int legacy_y,int rows,int sc
             inventory_hover=obj;
             fill(footprint,UI_RED_WASH);outline(footprint,UI_RED_BORDER);
         }
-        draw_art_id(obj_field_int32_get(obj,OBJ_F_ITEM_INV_AID),icon,true);
+        tig_art_id_t icon_id = obj_field_int32_get(obj, OBJ_F_ITEM_INV_AID);
+        ArtDrawResult art_result = draw_art_id(icon_id, icon, true);
+        if (art_result != ART_DRAW_SUBMITTED) {
+            /* The item is still present even when its artwork cannot be drawn. */
+            fill(icon, (SDL_Color){86, 64, 35, 255});
+            outline(icon, GOLD);
+            static bool logged_icon_fallback;
+            if (!logged_icon_fallback) {
+                logged_icon_fallback = true;
+                const char* reason = art_result == ART_DRAW_ARTWORK_UNAVAILABLE
+                    ? "artwork_unavailable" : "submission_refused";
+                char message[160];
+                snprintf(message, sizeof(message),
+                    "ticks_ms=%llu event=inventory_icon_fallback reason=%s aid=0x%08X fallback=attempted",
+                    (unsigned long long)SDL_GetTicks(), reason, (unsigned)icon_id);
+                modern_diagnostic_log_append("ArcanumModern/inventory-icons.log",
+                    "ArcanumModern/inventory-icons.previous.log", message);
+            }
+        }
         int quantity_field;
         if(sub_462410(obj,&quantity_field)!=-1) {
             char quantity[32];snprintf(quantity,sizeof(quantity),"%d",obj_field_int32_get(obj,quantity_field));
