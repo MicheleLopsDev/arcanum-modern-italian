@@ -344,6 +344,7 @@ const char* modern_ui_translate(const char* fr, const char* en)
 }
 
 #include "modern_encoding.h"
+#include "modern_floating_text.inc"
 
 static SDL_Texture* rgba_texture(int w, int h, Uint32* pixels)
 {
