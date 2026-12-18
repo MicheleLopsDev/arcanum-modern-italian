@@ -39,6 +39,8 @@ void follower_ui_show(void);
 bool modern_party_detached(int64_t obj);
 bool modern_party_set_grouped(int64_t obj, bool grouped);
 int64_t modern_party_selected(void);
+int64_t modern_party_follow_target(int64_t obj, int64_t leader);
+void modern_party_follow_tick(const int64_t* members, int count);
 bool modern_party_select(int64_t obj);
 void modern_followers_sync(bool hidden);
 int modern_followers_get(int64_t* objects, int capacity);

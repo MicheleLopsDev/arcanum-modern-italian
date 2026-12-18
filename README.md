@@ -215,12 +215,12 @@ Choose an AZERTY or QWERTY preset or customize controls in **Options → Key bin
 shortcuts reactivate when you restock. **Transfer all** moves bag contents to
 or from a companion or container, leaving equipped and immovable items in place.
 
-**Companions.** Click a portrait to control a companion during exploration or
-real-time combat. Click the same portrait again or choose **Player** to return
-to your character. Outside combat, you can also right-click the world to
-return to your character. Use `=` or `/` on the portrait
-to regroup or detach them. Right-click a familiar’s portrait to give orders
-or dismiss it permanently.
+**Companions.** Click a portrait to control a companion during exploration
+and real-time combat. A grouped companion leads the party, including your
+hero, while selected. Outside combat, click `=` to detach or `/` to regroup
+without changing selection. Return to your hero with the same portrait,
+**Player**, or a right-click in the world outside combat. Right-click a
+familiar’s portrait to give orders or dismiss it permanently.
 
 **Combat** starts in turn-based mode. Use the initiative bar to switch between
 allies with consecutive turns and action points left. **End turn** affects only the

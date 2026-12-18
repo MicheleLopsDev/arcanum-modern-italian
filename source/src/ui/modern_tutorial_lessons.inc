@@ -33,6 +33,15 @@ static unsigned tutorial_bound_slot(void)
     return result;
 }
 
+/* The guide can still be controlled after regrouping or skipping a lesson.
+ * The hero owns the gifts, the editable portrait and the plotted route. */
+static bool tutorial_needs_player(enum TutorialStep step)
+{
+    return step==TUTORIAL_MOVE || (step>=TUTORIAL_BAG && step<=TUTORIAL_HOTBAR)
+        || step==TUTORIAL_REGROUP || step==TUTORIAL_SHEET || step==TUTORIAL_PORTRAIT
+        || step==TUTORIAL_SPELLS || step==TUTORIAL_ROUTE;
+}
+
 static void tutorial_draw_lesson(void)
 {
     static int previous=-1;
@@ -119,7 +128,22 @@ static void tutorial_draw_lesson(void)
     bool complete=false;
     const char* line=NULL;
     const char* voice=NULL;
-    switch(tutorial_step){
+    bool return_to_player=tutorial_needs_player(tutorial_step) && modern_party_selected();
+    if(return_to_player){
+        tutorial_voice_stop();
+        if(panel || journal){
+            line=tutorial_gamepad?tr("Fermez le panneau [B] pour reprendre votre personnage.",
+                                     "Close the panel [B] to return to your character."):
+                                  tr("Fermez le panneau pour reprendre votre personnage.",
+                                     "Close the panel to return to your character.");
+        }else{
+            target=2730;
+            line=tutorial_gamepad?tr("Sous le portrait du garde, sélectionnez Personnage [A] pour reprendre le contrôle de votre héros.",
+                                     "Select Player [A] below the guard’s portrait to control your hero again."):
+                                  tr("Cliquez sur Personnage sous le portrait du garde pour reprendre le contrôle de votre héros.",
+                                     "Click Player below the guard’s portrait to control your hero again.");
+        }
+    }else switch(tutorial_step){
     case TUTORIAL_HELLO:
         voice="TUTORIAL_HELLO";
         line=tr("Bienvenue dans Arcanum Renaissance. Ce tutoriel présente les fonctionnalités du mod. Certaines étapes nécessitent un clavier, même si vous jouez à la manette.",
@@ -382,7 +406,13 @@ static void tutorial_draw_lesson(void)
         return;
     }
     tutorial_skip=false;
-    if(tutorial_gamepad){
+    if(tutorial_step==TUTORIAL_POSITION && modern_party_selected()==guide){
+        target=-1;
+        line=tutorial_gamepad?tr("Déplacez le garde vers la cheminée avec le stick gauche.",
+                                 "Move the guard towards the fireplace with the left stick."):
+                              tr("Cliquez près de la cheminée pour y envoyer le garde.",
+                                 "Click near the fireplace to move the guard there.");
+    }else if(tutorial_gamepad && !return_to_player){
         const char* pad_line=tutorial_pad_line(tutorial_step,&voice);
         if(pad_line)line=pad_line;
     }

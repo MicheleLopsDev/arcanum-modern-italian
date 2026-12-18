@@ -27,7 +27,7 @@ loads can replace objects. `tb` indicates turn-based combat.
 
 | Event | Meaning |
 | --- | --- |
-| `party_control` | `a` is the previous input actor and `t` is the new one. `detail` identifies a portrait click, a mode change or a rejected request. A zero handle means no player command was available. |
+| `party_control` | `a` and `t` record control before and after portrait clicks, mode changes, a return to the hero (`world_return`), combat exit (`realtime_end`, `companion_exit`, `exit_rejected`) or loss of control (`unavailable`, `left_party`). For `opening` and `opening_fallback`, they identify the intended and actual first combatant, including enemies. |
 | `movement` | A turn-based move of at least two tiles has started. `a` identifies the actor. `detail` records the round, available AP, planned steps, player control and animation choice. Only Classic fast turns use `motion=instant`. Obstacles or AP limits can shorten the route. |
 | `engagement` | `a` is the acting character and `t` the target. `attack` routes a click on an attacker to combat, `cancelled` stops it, and `dialog_interrupted` means the target was attacking the party when the speaker reached it. Hit resolution is logged separately. |
 | `attack` | Hit/dodge resolution before critical-miss retargeting. `detail` includes the existing hit chance/roll, armor penalty, dodge chance/roll and dodge outcome. No new random rolls are made for logging. A zero roll can mean a forced or otherwise non-rolled result. |
@@ -85,6 +85,10 @@ names, coordinates and save contents. Each entry includes the side, search
 depth, visible enemy count, candidate positions, selected action, estimated
 cost, score and up to three options at the current position. A started action
 can still miss or be interrupted.
+
+`regroup_distance` gives the distance in tiles to the party leader when an
+automatic ally considers regrouping in turn-based combat. Check `choice` and
+`outcome` to see whether movement started.
 
 `sequences` counts the legal action sequences evaluated, including shorter
 prefixes. The planner aims for 16 ms per turn-based decision and 4 ms per

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise production remote-control AI gates and normal follower catchup guards."""
 from pathlib import Path
+import shlex
 import subprocess, tempfile, os
 root=Path(__file__).resolve().parents[1]
 s=(root/'source/src/game/ai.c').read_text()
@@ -17,6 +18,8 @@ typedef uint64_t Uint64;
 enum {OBJ_HANDLE_NULL=0,OBJ_F_NPC_FLAGS,OBJ_F_CRITTER_FLAGS,OBJ_F_LOCATION,ONF_AI_WAIT_HERE=1,OCF_PARALYZED=2};
 static bool dead,combat,active=true,leader=true;
 static int64_t selected=2;
+static bool detached;
+static bool modern_party_detached(int64_t obj){return obj==2 && detached;}
 static int distance=45,flags,teleports,interrupts;
 static int64_t centered;
 static void location_origin_set(int64_t location){centered=location;}
@@ -39,7 +42,8 @@ static int ai_distance_to_nearest_player(int64_t obj){(void)obj;return distance;
 int main(void){
  assert(sub_4AD420(2));assert(!ai_follower_catchup(2));assert(ai_timeevent_delay(2)==250);
  assert(!teleports&&!interrupts);
- selected=0;assert(!sub_4AD420(2));assert(ai_follower_catchup(2));assert(teleports==1&&interrupts==1);
+ selected=0;detached=true;assert(!ai_follower_catchup(2)&&!teleports);detached=false;
+ assert(!sub_4AD420(2));assert(ai_follower_catchup(2));assert(teleports==1&&interrupts==1);
  distance=30;assert(sub_4AD420(2));assert(!ai_follower_catchup(2));distance=45;
  bool* guards[]={&dead,&combat};
  for(int i=0;i<2;i++){*guards[i]=true;assert(!ai_follower_catchup(2));*guards[i]=false;}
@@ -56,7 +60,7 @@ int main(void){
 '''
 with tempfile.TemporaryDirectory(prefix='arcanum-party-distance-') as folder:
  p=Path(folder);(p/'ArcanumModern').mkdir();(p/'test.c').write_text(code)
- subprocess.run([os.environ.get('CC','cc'),'-std=c17','-Wall','-Wextra','-Werror',str(p/'test.c'),'-o',str(p/'test')],check=True)
+ subprocess.run([*shlex.split(os.environ.get('CC','cc')),'-std=c17','-Wall','-Wextra','-Werror',str(p/'test.c'),'-o',str(p/'test')],check=True)
  subprocess.run([str(p/'test')],cwd=p,check=True)
  assert (p/'ArcanumModern/party-distance.previous.log').stat().st_size==1024*1024
  assert 'event=test actor=2 distance=45' in (p/'ArcanumModern/party-distance.log').read_text()

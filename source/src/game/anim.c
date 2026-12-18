@@ -1,4 +1,5 @@
 #include "game/anim.h"
+#include "ui/follower_ui.h"
 #include "ui/modern_ui.h"
 
 #include <stdio.h>
@@ -8585,6 +8586,7 @@ bool sub_42B9C0(AnimRunInfo* run_info)
 
     combat_critter_activate_combat_mode(source_obj);
 
+    combat_party_engage(source_obj, target_obj);
     if (player_is_pc_obj(target_obj)) {
         combat_critter_activate_combat_mode(target_obj);
     } else {
@@ -13912,8 +13914,9 @@ bool anim_goal_follow_obj(int64_t source_obj, int64_t target_obj)
         return false;
     }
 
-    if (obj_field_int32_get(source_obj, OBJ_F_TYPE) != OBJ_TYPE_NPC) {
-        tig_debug_printf("Anim: anim_goal_follow_obj: ERROR: Goal only valid on NPCs!\n");
+    bool npc = obj_field_int32_get(source_obj, OBJ_F_TYPE) == OBJ_TYPE_NPC;
+    if (!npc && (!player_is_local_pc_obj(source_obj) || !target_obj
+            || target_obj != modern_party_follow_target(source_obj, OBJ_HANDLE_NULL))) {
         return false;
     }
 
@@ -13939,7 +13942,7 @@ bool anim_goal_follow_obj(int64_t source_obj, int64_t target_obj)
     goal_data.params[AGDATA_TARGET_OBJ].obj = target_obj;
 
     range = 4;
-    if ((obj_field_int32_get(source_obj, OBJ_F_NPC_FLAGS) & ONF_AI_SPREAD_OUT) != 0) {
+    if (npc && (obj_field_int32_get(source_obj, OBJ_F_NPC_FLAGS) & ONF_AI_SPREAD_OUT) != 0) {
         range = 7;
     }
 

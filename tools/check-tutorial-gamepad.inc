@@ -107,7 +107,16 @@ static void check_tutorial_gamepad(void)
     check_pad_tap(SDL_GAMEPAD_BUTTON_SOUTH);assert(modern_party_detached(guide));
     mouse_x=r.x+40;mouse_y=r.y+40;
     check_pad_tap(SDL_GAMEPAD_BUTTON_SOUTH);assert(modern_party_selected()==guide);
-    script_local_counter_set(guide,SAP_DIALOG,0,TUTORIAL_REGROUP);
+    check_pad_frame("tutorial-pad-position");assert(tutorial_step==TUTORIAL_POSITION);
+    sub_43E770(guide,location_make(32,30),0,0);
+    check_pad_frame(NULL);check_pad_frame("tutorial-pad-return");
+    assert(tutorial_step==TUTORIAL_REGROUP && !tutorial_voice_id);
+    SDL_FRect player=party_player_rect();
+    mouse_x=player.x+player.w/2;mouse_y=player.y+player.h/2;
+    check_pad_tap(SDL_GAMEPAD_BUTTON_SOUTH);
+    assert(!modern_party_selected() && modern_party_detached(guide));
+    check_pad_frame("tutorial-pad-regroup");
+    assert(tutorial_voice_id && !strcmp(tutorial_voice_id,"TUTORIAL_REGROUP"));
     mouse_x=r.x+12;mouse_y=r.y+12;
     check_pad_tap(SDL_GAMEPAD_BUTTON_SOUTH);assert(!modern_party_detached(guide));
     mouse_x=r.x+40;mouse_y=r.y+40;

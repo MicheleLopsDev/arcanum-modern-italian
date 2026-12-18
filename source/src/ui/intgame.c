@@ -2688,9 +2688,12 @@ void intgame_process_event(TigMessage* msg)
             || (msg->type==TIG_MESSAGE_KEYBOARD && msg->data.keyboard.scancode!=SDL_SCANCODE_ESCAPE)))return;
 
     pc_obj = combat_input_actor();
-    if(modern_ui_enabled() && !combat_turn_based_is_active() && intgame_mode_get()==INTGAME_MODE_MAIN){
+    if(modern_ui_enabled() && !combat_turn_based_is_active() && !combat_realtime_active() && intgame_mode_get()==INTGAME_MODE_MAIN){
         if(msg->type==TIG_MESSAGE_MOUSE && msg->data.mouse.event==TIG_MESSAGE_MOUSE_RIGHT_BUTTON_UP
-            && modern_party_selected()){modern_party_select(OBJ_HANDLE_NULL);return;}
+            && modern_party_selected() && modern_party_select(OBJ_HANDLE_NULL)){
+            combat_log_control(pc_obj,combat_input_actor(),"world_return");
+            return;
+        }
     }
 
 
@@ -8987,6 +8990,19 @@ void modern_intgame_gamepad_combat(void)
 
 void modern_intgame_action(int action)
 {
+    /* The classic button filter rejects every command during a companion's
+     * turn. Use the same threat checks as a world right-click. */
+    if (action == 7 && combat_turn_based_is_active()) {
+        int64_t actor = combat_input_actor();
+        if (!actor || intgame_mode_get() == INTGAME_MODE_DIALOG) return;
+        if (!player_is_local_pc_obj(actor)) {
+            if (!combat_input_ready(actor)) return;
+            intgame_combat_mode_toggle();
+            combat_log_control(actor, combat_input_actor(),
+                combat_turn_based_is_active() ? "exit_rejected" : "companion_exit");
+            return;
+        }
+    }
     TigMessage message = {0};
     message.type = TIG_MESSAGE_BUTTON;
     message.data.button.state = TIG_BUTTON_STATE_RELEASED;

@@ -56,7 +56,7 @@ typedef struct AiWorldSnapshot {
     int64_t explosives[8], origin, enemies[AI_TARGETS], friends[MAX_ALLIES], tiles[AI_TILES], weapon;
     AiWeapon weapons[MAX_WEAPONS];
     int enemy_count, friend_count, weapon_count, points, fatigue, iq, depth, range, step;
-    int fire, focus, round, incoming, allies_near, heard_direction;
+    int fire, focus, round, incoming, allies_near, heard_direction, regroup_distance;
     bool run, animal, mechanical, root, nonlethal;
     int reserve, maintained;
     bool realtime;
@@ -548,6 +548,26 @@ typedef struct AiReach {
     int steps, risk, score;
 } AiReach;
 
+/* An ally can know the party is in combat without seeing the attacker.
+ * Approach the leader, never the hidden target's current position. */
+static int64_t movement_goal(AiWorldSnapshot* s)
+{
+    if (s->enemy_count) return position(s->enemies[s->focus]);
+    int64_t last = s->history->last_seen;
+    if (s->realtime || !s->profile.ally || s->profile.detached || s->profile.locked
+        || (last && location_dist(s->origin,last)>1)) return last;
+
+    int64_t leader = critter_pc_leader_get(s->profile.actor);
+    if (!leader || !obj_handle_is_valid(leader) || !player_is_local_pc_obj(leader)
+        || (obj_field_int32_get(leader,OBJ_F_FLAGS)&(OF_DESTROYED|OF_OFF))
+        || critter_is_dead(leader)) return last;
+    int64_t loc = position(leader);
+    int distance = (int)location_dist(s->origin,loc);
+    if (distance<=2) return last;
+    s->regroup_distance = distance;
+    return loc;
+}
+
 /* Use a bounded flood to rank endpoints. Recheck the animation path at
  * commitment and retain a safe first step if the engine chose a detour. */
 static void positions(AiWorldSnapshot* s)
@@ -556,17 +576,18 @@ static void positions(AiWorldSnapshot* s)
     s->tiles[0]=s->origin;
     s->field.positions=1;
     s->field.exposure[0]=exposure(s,s->origin)+SDL_min(40,terrain(s,s->origin));
-    int64_t goal=s->enemy_count ? position(s->enemies[s->focus]) : s->history->last_seen;
-    if (s->root || !goal || !affordable(s,s->step) || expired(s)) return;
+    if (s->root || !affordable(s,s->step) || expired(s)) return;
+    int64_t goal=movement_goal(s);
+    if (!goal) return;
     int distance=(int)location_dist(s->origin,goal);
-    int preferred=s->range<=1 ? 1 : SDL_clamp(s->profile.distance,2,s->range);
+    int preferred=s->regroup_distance ? 2 : s->range<=1 ? 1 : SDL_clamp(s->profile.distance,2,s->range);
     PathFlags flags=0;
     if (!critter_can_open_portals(actor)) flags |= PATH_FLAG_0x0002;
     if (!critter_can_jump_window(actor)) flags |= PATH_FLAG_0x0004;
     unsigned traversal=path_translate_flags(flags);
     int64_t approach=0;
     bool blocked=!attack_line(s,s->origin,goal);
-    if (distance>1 && (blocked || (!s->realtime && distance>s->range))) {
+    if (distance>1 && (s->regroup_distance || blocked || (!s->realtime && distance>s->range))) {
         int64_t goals[8];
         int count=0;
         for (int i=0;i<8;i++) {
@@ -579,6 +600,7 @@ static void positions(AiWorldSnapshot* s)
         int path_ms=SDL_min(remaining,s->budget_ms/4);
         if (count && path_ms>0 && path_make_to_goals_timed(&path,goals,count,path_ms)>0)
             location_in_dir(s->origin,rotations[0],&approach);
+        if (s->regroup_distance && !approach) return;
     }
     enum { SIDE=MAX_STEPS*2+1 };
     AiReach queue[SIDE*SIDE]={{s->origin,s->origin,0,0,0}};
@@ -617,8 +639,8 @@ static void positions(AiWorldSnapshot* s)
             p.score=3*progress-p.risk-p.steps;
             if (p.first==approach) p.score+=4;
             if (p.first==s->history->previous) p.score-=12;
-            if (s->range>1 && d<=s->range && attack_line(s,loc,goal)) p.score+=4;
-            if (d==1 && s->range==1) p.score+=5;
+            if (!s->regroup_distance && s->range>1 && d<=s->range && attack_line(s,loc,goal)) p.score+=4;
+            if (!s->regroup_distance && d==1 && s->range==1) p.score+=5;
             if (p.steps==1) p.score+=3;
             int slot=used;
             while (slot && p.score>best[slot-1].score) slot--;
@@ -636,7 +658,7 @@ static void positions(AiWorldSnapshot* s)
         int value=2*(abs(distance-preferred)-abs(d-preferred))-p.risk;
         if (p.first==approach) value+=3;
         if (p.first==s->history->previous) value-=15;
-        if (s->range>1 && distance<=s->range && distance>preferred) value=SDL_min(0,value);
+        if (!s->regroup_distance && s->range>1 && distance<=s->range && distance>preferred) value=SDL_min(0,value);
         if (s->realtime && blocked && d<=s->range && attack_line(s,p.loc,goal)) value+=5;
         s->field.exposure[j]=exposure(s,p.loc);
         s->field.travel[j]=(AiAction){.kind=AI_MOVE,.location=p.first,
@@ -895,6 +917,7 @@ static void trace_decision(const AiWorldSnapshot* s, AiPlan plan, bool accepted,
         plan.evaluated,kinds[plan.first.kind],plan.first.detail,plan.first.cost,plan.score,
         accepted?"started":plan.first.kind?"rejected":limited?"budget":"no_gain",
         s->budget_ms,(unsigned long long)planning_ms,s->flood_limited,(unsigned long long)elapsed);
+    if (s->regroup_distance) fprintf(log," regroup_distance=%d",s->regroup_distance);
     for (int i=0;i<s->field.options[0].count && i<3;i++) {
         AiAction a=s->field.options[0].actions[i];
         fprintf(log," %s=%d",kinds[a.kind],ai_gain(a));
@@ -1021,7 +1044,7 @@ void expert_ai_act(const AiActorProfile* profile)
     build_options(&s);
     AiPlan plan=s.realtime ? ai_realtime_search(&s.field,s.fatigue,s.depth)
                            : ai_search(&s.field,s.points,s.fatigue,s.depth);
-    if (!s.enemy_count && s.heard_direction>=0 && (!plan.first.kind || plan.first.kind==AI_MOVE))
+    if (!s.enemy_count && s.heard_direction>=0 && (!plan.first.kind || (plan.first.kind==AI_MOVE && !s.regroup_distance)))
         plan.first=(AiAction){.kind=AI_TURN,.detail=s.heard_direction};
     if (plan.first.kind==AI_HIT || plan.first.kind==AI_THROW || (plan.first.kind==AI_CAST && plan.first.damage)) {
         int64_t target=s.enemies[plan.first.target];

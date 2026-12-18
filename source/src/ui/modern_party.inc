@@ -43,6 +43,7 @@ static void party_tick(void)
     if(!party_visible()){party_menu_obj=0;return;}
     if(combat_realtime_active())party_menu_obj=0;
     party_count=modern_followers_get(party_members,128);
+    modern_party_follow_tick(party_members,party_count);
     int pages=(party_count+party_rows()-1)/party_rows();
     if(party_page>=pages)party_page=pages>0?pages-1:0;
     if(party_menu_obj){
@@ -96,7 +97,9 @@ static void draw_party(void)
             SDL_FRect content={126,0,width-24,0};
             int rows=menu_paragraph(detail,content,0,GOLD);
             float height=rows*text_line_height()+16;
-            SDL_FRect tip={114,fmaxf(8,fminf(canvas_h-height-8,r.y+15)),width,height};
+            float tip_y=r.y+15;
+            if(tutorial_gamepad && modern_tutorial_active())tip_y=fmaxf(tip_y,canvas_h*0.42f);
+            SDL_FRect tip={114,fmaxf(8,fminf(canvas_h-height-8,tip_y)),width,height};
             hud_panel(tip);content.y=tip.y+8;content.h=height-16;
             menu_paragraph(detail,content,0,GOLD);
         }
@@ -128,7 +131,7 @@ static void party_control_portrait(int64_t obj)
     if(obj==previous)obj=OBJ_HANDLE_NULL;
     bool changed=modern_party_select(obj);
     int64_t actor=combat_input_actor();
-    if(combat_realtime_active())combat_log_control(previous,actor,changed?"portrait":"portrait_rejected");
+    combat_log_control(previous,actor,changed?"portrait":"portrait_rejected");
     if(changed && actor)location_origin_set(obj_field_int64_get(actor,OBJ_F_LOCATION));
 }
 

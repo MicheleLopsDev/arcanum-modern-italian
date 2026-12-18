@@ -34,6 +34,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           python3 tests/test_combat_click.py
+          python3 tests/test_combat_exit.py
           python3 tests/test_companion_movement.py
           python3 tests/test_combat_diagnostics.py
       - name: Check bounded diagnostic logs
@@ -65,6 +66,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           python3 tests/test_party_grouping.py
+          python3 tests/test_party_distance.py
+          python3 tests/test_party_combat.py
+          python3 tests/test_combat_defaults.py
+          python3 tests/test_tutorial_start.py
           python3 tests/test_shared_turns.py
       - name: Check persistent quick slots and inventory references
         if: ${{ !cancelled() }}
