@@ -20,15 +20,19 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
+          sparse-checkout-cone-mode: false
           sparse-checkout: |
-            source/src
-            source/third_party/stb
-            game/modern-ui
-            resources/aid
-            tools
-            tests
+            /source/src/
+            /source/third_party/stb/
+            /game/modern-ui/Book.ttf
+            /resources/aid/
+            /tools/generate-aid.py
+            /tests/
       - name: Check Expert turn-based and real-time planning
         run: python3 tests/test_expert_ai.py
+      - name: Check bounded diagnostic logs
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_diagnostic_log_rotation.py
       - name: Check dialog shutdown
         if: ${{ !cancelled() }}
         run: python3 tests/test_dialog_shutdown.py
