@@ -228,6 +228,15 @@ switch modes. Returning to turn-based combat resumes the round with the same
 initiative order and remaining action points. You control the selected companion
 when their turn comes, even with **Auto allies** on. Your save remembers both settings.
 
+**Expert AI** is optional in single-player combat. It plans action sequences in
+turn-based mode and reassesses threats between actions in real time. The first launch
+offers to enable it for both sides. Press Escape to decide next time. In the
+gameplay options, change **Enemy AI** and **Ally AI** independently without
+changing game difficulty. Automatic companions can switch weapons and spend
+their own supplies, including rare consumables. Recognized quest items and
+scripted items are excluded from automatic consumption. Use manual control
+to save a particular item for later.
+
 **Maps and journal.** Drag to pan. Use **Note** to mark a spot by clicking or
 entering coordinates. In the journal, star a quest to mark it as a favorite
 or pin it to track it. The [Companions chapter](docs/companion-journal.md)

@@ -71,6 +71,27 @@ miss verifies that the journal records the intended victim before retargeting
 and the attacker's HP loss afterwards. This does not resolve every symptom in
 [CE #128](https://github.com/alexbatalov/arcanum-ce/issues/128).
 
+## Expert decisions
+
+Set `ARCANUM_EXPERT_TRACE=1` before starting the game to record decisions in
+`ArcanumModern/expert-ai.log`. At 1 MiB the log rolls over to
+`expert-ai.previous.log`. Turn-based records include the round and remaining
+action points. Real-time records include simulation time in milliseconds.
+Each record identifies the side, search depth, visible enemy count, candidate
+positions, selected action, score, elapsed milliseconds and up to three options
+at the current position. A started action can still miss or be interrupted.
+A budget entry means the planner reached its search threshold without selecting
+an action. The thresholds are 90 ms in turn-based combat and 4 ms in real time.
+Elapsed time also includes starting the action and can exceed the threshold.
+The trace omits character names, coordinates and save contents.
+
+Run `python3 tests/test_expert_ai.py` for deterministic planning checks and
+paired synthetic duels. With a Linux Ninja build and a disposable installation
+marked by `.map-export-sandbox`, run
+`python3 tools/build-companion-ai-check.py --run-expert /path/to/disposable-game`.
+This harness writes preferences in the disposable copy and puts screenshots
+and logs in `$ARCANUM_BUILD_DIR/expert` (default `build/expert`).
+
 ## Limits and verification
 
 These are event traces, not a per-frame AI monitor. A healthy actor that stops
