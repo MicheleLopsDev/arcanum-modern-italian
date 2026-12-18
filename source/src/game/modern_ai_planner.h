@@ -33,7 +33,7 @@ typedef struct AiBattlefield {
 typedef struct AiPlan {
     AiAction first;
     int points, fatigue, position, utility, score;
-    int harm[AI_TARGETS], attacks;
+    int harm[AI_TARGETS], attacks, evaluated;
     int64_t weapon;
     bool special;
 } AiPlan;
@@ -93,10 +93,12 @@ static bool ai_extend(const AiBattlefield* field, AiPlan* next, AiAction a)
 static AiPlan ai_realtime_search(const AiBattlefield* field, int fatigue, int depth)
 {
     AiPlan best = { .score = -field->exposure[0] };
+    int evaluated = 0;
     for (int tile = 0; tile < field->positions; tile++) {
         AiAction move = field->travel[tile];
         if (tile && (move.kind != AI_MOVE || (move.fatigue && move.fatigue >= fatigue))) continue;
         int score = move.utility - field->exposure[tile];
+        if (tile) evaluated++;
         if (tile && score > best.score) best = (AiPlan){ .first = move, .score = score };
         if (tile && depth < 2) continue;
         const AiOptions* options = &field->options[tile];
@@ -104,6 +106,7 @@ static AiPlan ai_realtime_search(const AiBattlefield* field, int fatigue, int de
             AiAction action = options->actions[j];
             if (action.kind == AI_HIT && action.shots <= 0) continue;
             if (action.fatigue > 0 && action.fatigue + move.fatigue >= fatigue) continue;
+            evaluated++;
             int benefit = ai_gain(action);
             if (action.damage > 0 && action.damage >= field->hp[action.target])
                 benefit += field->threat[action.target] + 8 - (action.damage - field->hp[action.target]);
@@ -116,12 +119,14 @@ static AiPlan ai_realtime_search(const AiBattlefield* field, int fatigue, int de
                 best = (AiPlan){ .first = tile ? move : action, .score = value };
         }
     }
+    best.evaluated = evaluated;
     return best;
 }
 
 static AiPlan ai_search(const AiBattlefield* field, int points, int fatigue, int depth)
 {
     AiPlan beam[AI_BEAM] = {0}, best = {0};
+    int evaluated = 0;
     beam[0].points = points;
     beam[0].fatigue = fatigue;
     best.score = -field->exposure[0];
@@ -137,6 +142,7 @@ static AiPlan ai_search(const AiBattlefield* field, int points, int fatigue, int
                     : field->travel[j-options->count+1];
                 AiPlan next = beam[i];
                 if (!ai_extend(field, &next, action)) continue;
+                evaluated++;
                 if (next.score > best.score) best = next;
                 if (next.points <= 0) continue;
                 /* Keep promising approaches even before the follow-up shot. */
@@ -162,6 +168,7 @@ static AiPlan ai_search(const AiBattlefield* field, int points, int fatigue, int
         count = n;
         memcpy(beam, choices, n*sizeof(*beam));
     }
+    best.evaluated = evaluated;
     return best;
 }
 #endif

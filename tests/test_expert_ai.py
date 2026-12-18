@@ -29,6 +29,23 @@ static AiAction hit(int cost, int damage, int shots)
     return (AiAction){.kind=AI_HIT, .cost=cost, .damage=damage, .shots=shots};
 }
 
+static void tied_targets(void)
+{
+    AiBattlefield f={.positions=1,.hp={20,20}};
+    AiAction first=hit(4,8,1);
+    first.target=1;
+    ai_offer(&f.options[0],first);
+    ai_offer(&f.options[0],hit(4,8,1));
+    ai_offer(&f.options[0],hit(4,18,0));
+    for(int repeat=0;repeat<3;repeat++){
+        AiPlan turn=ai_search(&f,4,10,4);
+        AiPlan realtime=ai_realtime_search(&f,10,2);
+        assert(turn.evaluated==2 && turn.first.target==1);
+        assert(realtime.evaluated==2 && realtime.first.target==1);
+    }
+    assert(ai_search(&f,3,10,4).evaluated==0);
+}
+
 static void realtime_scenarios(void)
 {
     AiBattlefield f={.positions=2,.hp={25}};
@@ -122,6 +139,7 @@ static int duel(unsigned seed, int first)
 
 int main(void)
 {
+    tied_targets();
     realtime_scenarios();
     scenarios();
     int wins=0;

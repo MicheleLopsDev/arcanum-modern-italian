@@ -35,7 +35,7 @@ if args.run_expert:
         parser.error("Use a disposable game copy with the .map-export-sandbox marker")
     captures = build / "expert"
     captures.mkdir(exist_ok=True)
-    for mode in ("menu", "melee", "ally", "spell", "behind", "hidden", "gun", "heal",
+    for mode in ("menu", "melee", "ally", "spell", "behind", "hidden", "gun", "resume", "heal",
                  "quest", "fire", "trap", "ward", "grenade", "splash", "wall",
                  "rt-melee", "rt-duel", "rt-handoff", "rt-spell", "rt-behind", "rt-hidden",
                  "rt-gun", "rt-takeover", "rt-vanish", "rt-detect", "rt-heal", "rt-quest", "rt-fire", "rt-trap",
@@ -46,8 +46,15 @@ if args.run_expert:
             env["ARCANUM_CHECK_EXPERT"] = "1"
         else:
             env["ARCANUM_CHECK_EXPERT_COMBAT"] = mode
+        if mode in ("resume", "gun"):
+            env["ARCANUM_TACTICAL_TRACE"] = "1"
         log = captures / (mode + ".log")
         with log.open("wb") as stream:
             subprocess.run([str(build / harness), str(game), str(captures), "--party-fixture"],
                            stdout=stream, stderr=subprocess.STDOUT, check=True, env=env, timeout=40)
+        if mode == "resume":
+            decisions = [line.split(b" planning_ms=")[0] for line in log.read_bytes().splitlines()
+                         if line.startswith(b"Tactical Expert:")]
+            if len(decisions) != 2 or decisions[0] != decisions[1]:
+                raise RuntimeError(f"Expected identical decisions at both zoom levels, see {log}")
         print(f"PASS {mode}", flush=True)

@@ -1,11 +1,74 @@
 /* Linked with the engine and modern UI by build-companion-ai-check.py.
  * Each combat runs on a fresh starting map in a marked disposable copy. */
+#include "game/random.h"
+
+static void check_expert_shot(int64_t actor,int64_t victim,int64_t weapon)
+{
+    SkillInvocation preview={0};
+    skill_invocation_init(&preview);
+    preview.source.obj=actor;
+    preview.target.obj=victim;
+    preview.item.obj=weapon;
+    preview.skill=item_weapon_skill(weapon);
+    SkillInvocation native=preview;
+    random_seed(1234);
+    int expected=random_rand();
+    random_seed(1234);
+    int estimate=skill_difficulty_at(&preview,obj_field_int64_get(actor,OBJ_F_LOCATION));
+    assert(random_rand()==expected);
+    int actual=skill_invocation_difficulty(&native);
+    /* A forecast cannot read the target's hidden armor class. */
+    assert(estimate-preview.result_armor_penalty==actual-native.result_armor_penalty);
+    assert(preview.flags==native.flags);
+}
+
+static void check_expert_resume(int64_t pc)
+{
+    assert(combat_turn_based_whos_turn_get()==pc);
+    int points=combat_action_points_get(),round=combat_turn_based_turn_get();
+    char slot[9],path[32];
+    for(int i=0;;i++){
+        assert(i<1000);
+        snprintf(slot,sizeof(slot),"SlotE%03d",i);
+        snprintf(path,sizeof(path),"save\\%s.tfai",slot);
+        if(tig_file_exists(path,NULL))continue;
+        snprintf(path,sizeof(path),"save\\%s.tfaf",slot);
+        if(!tig_file_exists(path,NULL))break;
+    }
+    assert(gamelib_save(slot,"Expert AI fixture"));
+    settings_set_value(&settings,MODERN_ALLY_AI_KEY,0);
+    settings_set_value(&settings,MODERN_ENEMY_AI_KEY,0);
+    /* First load with Classic, then replay the same decision at two zooms. */
+    for(int i=0;i<3;i++){
+        settings_set_value(&settings,MODERN_ALLY_AI_KEY,i!=0);
+        assert(gamelib_load(slot));
+        sub_5412D0();
+        assert(combat_turn_based_is_active());
+        assert(combat_turn_based_whos_turn_get()==player_get_local_pc_obj());
+        assert(combat_action_points_get()==points && combat_turn_based_turn_get()==round);
+        assert(settings_get_value(&settings,MODERN_ALLY_AI_KEY)==(i!=0));
+        assert(!settings_get_value(&settings,MODERN_ENEMY_AI_KEY));
+        if(!i)continue;
+        int64_t followers[8];
+        assert(modern_followers_get(followers,8)>0);
+        combat_companion_ai_set(true);
+        combat_companion_ai_sync();
+        world_zoom=i==1 ? 1.0f : 1.5f;
+        world_zoom_sync();
+        random_seed(1234);
+        combat_turn_based_whos_turn_set(followers[0]);
+        assert(sub_423300(followers[0],NULL));
+    }
+}
+
 static void create_expert_fixture(void)
 {
     int start=map_by_type(MAP_TYPE_START_MAP);char* name;int64_t x,y;
     assert(map_get_name(start,&name)&&map_get_starting_location(start,&x,&y));
     assert(map_preprocess_mobile(name));char map_path[512];snprintf(map_path,sizeof(map_path),"maps\\%s",name);
-    assert(map_open(map_path,"expert-fixture",false));
+    /* A fresh process must find the generated actors in the archive itself.
+     * Only map data under Save\Current travels with the save. */
+    assert(map_open(map_path,"Save\\Current\\expert-fixture",false));
     PlayerCreateInfo info;player_create_info_init(&info);
     info.basic_prototype=16066;info.loc=location_make(x,y);assert(player_obj_create_player(&info));
     ObjectList nearby;object_list_vicinity(info.obj,OBJ_TM_NPC,&nearby);
@@ -46,7 +109,8 @@ static void check_expert_combat(int64_t pc)
     bool takeover=!strcmp(mode,"takeover");
     bool vanish=!strcmp(mode,"vanish");
     bool detect=!strcmp(mode,"detect");
-    bool gun=takeover || detect || vanish || !strcmp(mode,"gun");
+    bool resume=!strcmp(mode,"resume");
+    bool gun=takeover || detect || vanish || resume || !strcmp(mode,"gun");
     bool ally=duel || handoff || grenade || gun || !strcmp(mode,"ally") || !strcmp(mode,"trap") || !strcmp(mode,"quest");
     bool heal=!strcmp(mode,"heal") || !strcmp(mode,"quest");
     bool hidden=!strcmp(mode,"hidden");
@@ -238,9 +302,31 @@ static void check_expert_combat(int64_t pc)
     combat_companion_ai_set(true);combat_companion_ai_sync();
     ai_target_lock(actor,victim);
     assert(!combat_player_controls(actor));
+    int shot_cost=0;
+    if(gun){
+        check_expert_shot(actor,victim,gift);
+        shot_cost=combat_weapon_cost(actor,gift);
+        assert(combat_turn_based_whos_turn_get()==pc);
+        int points=combat_action_points_get();
+        assert(!sub_423300(actor,NULL));
+        ai_process(actor);
+        assert(!sub_423300(actor,NULL) && combat_turn_based_whos_turn_get()==pc);
+        assert(combat_action_points_get()==points && item_wield_get(actor,ITEM_INV_LOC_WEAPON)!=gift);
+        if(resume){
+            check_expert_resume(pc);
+            return;
+        }
+    }
     combat_turn_based_whos_turn_set(actor);
+    int initial=combat_action_points_get();
+    bool fired=false;
     for(int i=0;i<500 && combat_turn_based_whos_turn_get()==actor;i++){
         modern_ui_tick();tig_ping();gamelib_ping();SDL_Delay(16);
+        if(gun && !fired && combat_action_points_get()<initial){
+            assert(item_wield_get(actor,ITEM_INV_LOC_WEAPON)==gift);
+            assert(combat_attack_cost(actor)==shot_cost && initial-combat_action_points_get()==shot_cost);
+            fired=true;
+        }
         if(hazard)assert(obj_field_int64_get(actor,OBJ_F_LOCATION)!=hazard);
     }
     int64_t finish=obj_field_int64_get(actor,OBJ_F_LOCATION);
@@ -258,7 +344,7 @@ static void check_expert_combat(int64_t pc)
     else if(cast)assert(critter_fatigue_current(actor)<fatigue_before && finish==start);
     else if(splash)assert(obj_handle_is_valid(gift) && item_parent(gift,&owner) && owner==actor);
     else if(grenade)assert(!obj_handle_is_valid(gift) || !item_parent(gift,&owner) || owner!=actor);
-    else if(gun)assert(item_wield_get(actor,ITEM_INV_LOC_WEAPON)==gift && item_ammo_quantity_get(actor,item_weapon_ammo_type(gift))<20);
+    else if(gun)assert(fired && item_ammo_quantity_get(actor,item_weapon_ammo_type(gift))<20);
     else if(heal && ally)assert(obj_handle_is_valid(gift) && item_parent(gift,&owner) && owner==actor);
     else if(heal || ward)assert(object_hp_current(actor)>6);
     else if(hidden)assert(finish==start && object_hp_damage_get(victim)==0);

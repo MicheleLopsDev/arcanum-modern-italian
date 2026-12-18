@@ -182,7 +182,7 @@ static void spell_choices(AiWorldSnapshot* s,int spell,int64_t item)
         if (role!=SUMMON && s->history->placed_field) return;
         if (!s->enemy_count || (role==SUMMON && critter_num_followers(actor,false)>0)) return;
         int64_t enemy=position(s->enemies[s->focus]);
-        for (int r=0;r<8;r++) {
+        for (int r=0;r<8 && !expired(s);r++) {
             int64_t loc;
             if (location_in_dir(enemy,r,&loc) && loc!=s->origin)
                 spell_option(s,spell,item,cost,role,0,0,loc,s->focus);
@@ -203,7 +203,7 @@ static void spell_choices(AiWorldSnapshot* s,int spell,int64_t item)
             spell_option(s,spell,item,cost,role,t,ground?0:target,loc,offense?i:0);
         }
         if (ground && offense && info->target_params[0].radius>0) {
-            for (int r=0;r<8;r++) {
+            for (int r=0;r<8 && !expired(s);r++) {
                 int64_t offset;
                 if (location_in_dir(loc,r,&offset) && count_in_area(s,offset,info->target_params[0].radius)>1)
                     spell_option(s,spell,item,cost,role,0,0,offset,i);

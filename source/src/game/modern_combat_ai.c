@@ -61,6 +61,8 @@ typedef struct AiWorldSnapshot {
     int reserve, maintained;
     bool realtime;
     Uint64 started, now;
+    int budget_ms;
+    bool flood_limited;
 } AiWorldSnapshot;
 
 static AiMemory memory[MEMORY_SIZE];
@@ -91,7 +93,7 @@ static int64_t position(int64_t obj)
 
 static bool expired(const AiWorldSnapshot* s)
 {
-    return SDL_GetTicks() - s->started >= (s->realtime ? 4 : 90);
+    return SDL_GetTicks() - s->started >= (Uint64)s->budget_ms;
 }
 
 /* timeevent_ping advances the game clock by 8 ms per unpaused millisecond.
@@ -573,7 +575,9 @@ static void positions(AiWorldSnapshot* s)
         }
         int8_t rotations[36];
         PathCreateInfo path={actor,s->origin,goal,36,rotations,flags|PATH_FLAG_0x0400,0};
-        if (count && path_make_to_goals_timed(&path,goals,count,s->realtime?1:50)>0)
+        int remaining=s->budget_ms-(int)(SDL_GetTicks()-s->started);
+        int path_ms=SDL_min(remaining,s->budget_ms/4);
+        if (count && path_ms>0 && path_make_to_goals_timed(&path,goals,count,path_ms)>0)
             location_in_dir(s->origin,rotations[0],&approach);
     }
     enum { SIDE=MAX_STEPS*2+1 };
@@ -584,7 +588,13 @@ static void positions(AiWorldSnapshot* s)
     int tile_limit=s->realtime ? 10 : AI_TILES;
     AiReach best[AI_TILES]={0};
     int used=0;
-    for (int i=0; i<count && !expired(s); i++) {
+    /* Leave part of the decision for scoring the reachable tiles. Otherwise
+     * a long flood can discard every endpoint it has already found. */
+    for (int i=0; i<count; i++) {
+        if (i && SDL_GetTicks()-s->started >= (Uint64)(s->budget_ms/2)) {
+            s->flood_limited=true;
+            break;
+        }
         AiReach cur=queue[i];
         if (cur.steps>=limit) continue;
         for (int r=0;r<8;r++) {
@@ -649,7 +659,7 @@ static void supplies(AiWorldSnapshot* s, int64_t item)
         if (generic&OGF_IS_GRENADE) {
             if (basic_skill_points_get(actor,BASIC_SKILL_THROWING)<=0) return;
             int radius=SDL_max(1,blast_radius(item));
-            for (int i=0;i<s->enemy_count;i++) {
+            for (int i=0;i<s->enemy_count && !expired(s);i++) {
                 int64_t loc=position(s->enemies[i]);
                 if (location_dist(s->origin,loc)>item_throwing_distance(item,actor)
                     || !clear_shot(actor,s->origin,loc) || !safe_area(s,loc,radius+1,s->origin)) continue;
@@ -659,7 +669,7 @@ static void supplies(AiWorldSnapshot* s, int64_t item)
             return;
         }
         if (affordable(s,4) && (generic&OGF_IS_HEALING_ITEM) && basic_skill_points_get(actor,BASIC_SKILL_HEAL)>0) {
-            for (int i=0;i<s->friend_count;i++) {
+            for (int i=0;i<s->friend_count && !expired(s);i++) {
                 int64_t target=s->friends[i];
                 int value=aid_value(s,target,RESTORE);
                 if (value && object_dist(actor,target)<=1
@@ -719,7 +729,7 @@ static void field_skills(AiWorldSnapshot* s)
         && (!s->profile.ally || settings_get_value(&settings,MODERN_FOLLOWER_AUTO_PICKUP_KEY))) {
         ObjectList list;
         ai_objects_in_radius(actor,1,&list,OBJ_TM_WEAPON|OBJ_TM_AMMO);
-        for (ObjectNode* n=list.head; n; n=n->next) {
+        for (ObjectNode* n=list.head; n && !expired(s); n=n->next) {
             int64_t item=n->obj;
             if (protected_item(item) || (obj_field_int32_get(item,OBJ_F_ITEM_FLAGS)&OIF_NO_NPC_PICKUP)
                 || (obj_field_int32_get(item,OBJ_F_FLAGS)&(OF_OFF|OF_INVENTORY|OF_DESTROYED|OF_DONTDRAW))
@@ -751,19 +761,20 @@ static void build_options(AiWorldSnapshot* s)
                 s->range=SDL_max(s->range,magictech_get_range(i));
         }
     }
-    /* Keep an immediately usable attack if the movement search runs out
-     * of time. An idle actor can retry other options on the next beat. */
-    if (s->realtime && s->enemy_count && s->weapon_count) {
+    /* Keep an immediately usable attack even if movement exhausts the
+     * budget. In turn-based combat an empty plan ends the actor's turn. */
+    if (s->enemy_count) {
         s->tiles[0]=s->origin;
-        attacks(s,0,s->focus,&s->weapons[0]);
+        for (int w=0;w<s->weapon_count && (!w || !expired(s));w++)
+            attacks(s,0,s->focus,&s->weapons[w]);
     }
     positions(s);
     for (int t=0;t<s->field.positions && !expired(s);t++) {
-        for (int j=0;j<s->enemy_count && !expired(s);j++)
-            for (int w=0;w<s->weapon_count;w++) {
-                if (s->realtime && !t && j==s->focus && !w) continue;
+        for (int j=0;j<s->enemy_count && !expired(s);j++) {
+            if (!t && j==s->focus) continue;
+            for (int w=0;w<s->weapon_count && !expired(s);w++)
                 attacks(s,t,j,&s->weapons[w]);
-            }
+        }
     }
     if (s->profile.detached || expired(s)) return;
     bool use_supplies=!s->realtime || s->now>=s->history->supplies_until;
@@ -804,7 +815,7 @@ static bool commit(AiWorldSnapshot* s, AiAction a)
         return anim_goal_attack_aimed(actor,a.object,s->profile.sound,a.detail,s->realtime);
     case AI_MOVE:
         if (location_dist(s->origin,a.location)!=1 || terrain(s,a.location)>=1000) return false;
-        if (s->tiles[a.destination]!=a.location) {
+        if (!expired(s) && s->tiles[a.destination]!=a.location) {
             AnimPath path;
             int64_t loc=s->origin;
             if (anim_preview_path(actor,s->tiles[a.destination],false,&path)
@@ -817,9 +828,13 @@ static bool commit(AiWorldSnapshot* s, AiAction a)
                 }
             }
         }
-        s->history->previous=s->origin;
-        s->history->destination=a.location;
-        return s->run ? anim_goal_run_to_tile(actor,a.location) : anim_goal_walk_to_tile(actor,a.location);
+        if (!(s->run ? anim_goal_run_to_tile(actor,a.location) : anim_goal_walk_to_tile(actor,a.location)))
+            return false;
+        if (s->history->actor==actor) {
+            s->history->previous=s->origin;
+            s->history->destination=a.location;
+        }
+        return true;
     case AI_CAST: {
         MagicTechInvocation cast={0};
         magictech_invocation_init(&cast,actor,a.detail);
@@ -848,10 +863,18 @@ static bool commit(AiWorldSnapshot* s, AiAction a)
     }
 }
 
-static void trace_decision(const AiWorldSnapshot* s, AiPlan plan, bool accepted)
+static void trace_decision(const AiWorldSnapshot* s, AiPlan plan, bool accepted, Uint64 planning_ms)
 {
+    if (!s->realtime && SDL_getenv("ARCANUM_TACTICAL_TRACE")) {
+        tig_debug_printf("Tactical Expert: actor_slot=%d tiles=%d sequences=%d action=%d target=%d destination=%d "
+            "detail=%d cost=%d score=%d started=%d planning_ms=%llu budget_ms=%d\n",
+            (int)(s->history-memory),s->field.positions,plan.evaluated,plan.first.kind,
+            plan.first.target,plan.first.destination,plan.first.detail,plan.first.cost,plan.score,accepted,
+            (unsigned long long)planning_ms,s->budget_ms);
+    }
     const char* trace=SDL_getenv("ARCANUM_EXPERT_TRACE");
     if (!trace || strcmp(trace,"1")) return;
+    Uint64 elapsed=SDL_GetTicks()-s->started;
     const char* path="ArcanumModern/expert-ai.log";
     FILE* log=fopen(path,"ab+");
     if (!log) return;
@@ -865,10 +888,13 @@ static void trace_decision(const AiWorldSnapshot* s, AiPlan plan, bool accepted)
     const char* kinds[]={"pass","move","attack","spell","use","throw","skill","pickup","turn"};
     if (s->realtime) fprintf(log,"mode=real_time time_ms=%llu ",(unsigned long long)s->now);
     else fprintf(log,"round=%d ap=%d ",s->round,s->points);
-    fprintf(log,"side=%s depth=%d enemies=%d tiles=%d choice=%s detail=%d score=%d outcome=%s ms=%llu",
-        s->profile.ally?"ally":"enemy",s->depth,s->enemy_count,s->field.positions,
-        kinds[plan.first.kind],plan.first.detail,plan.score,accepted?"started":plan.first.kind?"rejected":expired(s)?"budget":"no_gain",
-        (unsigned long long)(SDL_GetTicks()-s->started));
+    bool limited=planning_ms >= (Uint64)s->budget_ms;
+    fprintf(log,"side=%s actor_slot=%d depth=%d enemies=%d tiles=%d sequences=%d choice=%s detail=%d cost=%d "
+        "score=%d outcome=%s budget_ms=%d planning_ms=%llu flood_limited=%d ms=%llu",
+        s->profile.ally?"ally":"enemy",(int)(s->history-memory),s->depth,s->enemy_count,s->field.positions,
+        plan.evaluated,kinds[plan.first.kind],plan.first.detail,plan.first.cost,plan.score,
+        accepted?"started":plan.first.kind?"rejected":limited?"budget":"no_gain",
+        s->budget_ms,(unsigned long long)planning_ms,s->flood_limited,(unsigned long long)elapsed);
     for (int i=0;i<s->field.options[0].count && i<3;i++) {
         AiAction a=s->field.options[0].actions[i];
         fprintf(log," %s=%d",kinds[a.kind],ai_gain(a));
@@ -886,6 +912,7 @@ void expert_ai_act(const AiActorProfile* profile)
     if (!actor || !profile->focus || !obj_handle_is_valid(profile->focus) || !can_act(&s)
         || (s.realtime && !expert_ai_realtime_ready(actor))) return;
     s.started=SDL_GetTicks();
+    s.budget_ms=s.realtime ? 4 : 16;
     s.heard_direction=-1;
     s.origin=position(actor);
     s.history=recall(actor,true);
@@ -1002,6 +1029,7 @@ void expert_ai_act(const AiActorProfile* profile)
         s.history->target=target;
         if (target==profile->focus) s.history->last_seen=position(target);
     }
+    Uint64 planning_ms=SDL_GetTicks()-s.started;
     bool accepted=commit(&s,plan.first);
     if (s.realtime && s.history->actor==actor) {
         AiMoveKind kind=plan.first.kind;
@@ -1022,5 +1050,5 @@ void expert_ai_act(const AiActorProfile* profile)
             s.history->next_decision=s.now+250;
         }
     }
-    trace_decision(&s,plan,accepted);
+    trace_decision(&s,plan,accepted,planning_ms);
 }
