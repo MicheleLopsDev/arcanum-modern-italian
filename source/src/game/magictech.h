@@ -354,6 +354,8 @@ MagicTechMaintenanceInfo* magictech_get_maintenance(int magictech);
 MagicTechDurationInfo* magictech_get_duration(int magictech);
 bool sub_450420(int64_t obj, int cost, bool a3, int magictech);
 void sub_4507B0(int64_t obj, int magictech);
+bool modern_spell_resources(int64_t actor, int spell, int* fatigue_cost);
+int modern_maintained_spells(int64_t actor, int* ids, int* spells, int capacity);
 bool magictech_can_charge_spell_fatigue(int64_t obj, int magictech);
 bool sub_450940(int mt_id);
 int sub_450B40(int64_t obj);

@@ -22,8 +22,12 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             source/src
+            resources/aid
             tests
+      - name: Check Expert turn-based and real-time planning
+        run: python3 tests/test_expert_ai.py
       - name: Check dialog shutdown
+        if: ${{ !cancelled() }}
         run: python3 tests/test_dialog_shutdown.py
       - name: Check movie audio synchronization
         if: ${{ !cancelled() }}

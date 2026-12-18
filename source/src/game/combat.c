@@ -13,6 +13,7 @@
 #include "game/anim_private.h"
 
 #include "game/ai.h"
+#include "game/modern_combat_ai.h"
 #include "game/anim.h"
 #include "game/animfx.h"
 #include "game/ci.h"
@@ -418,6 +419,7 @@ bool combat_save(TigFile* stream)
 // 0x4B2020
 bool combat_load(GameLoadInfo* load_info)
 {
+    expert_ai_reset();
     int saved_action_points, saved_turn;
     ObjectID oid;
     int64_t obj;
@@ -1558,6 +1560,7 @@ void combat_critter_toggle_combat_mode(int64_t obj)
         art_id = tig_art_critter_id_shield_set(art_id, 0);
 
         if (is_pc) {
+            expert_ai_reset();
             paused_turn.count = 0;
             shared_turn_count = 0;
             if (is_tb) {
@@ -2041,6 +2044,13 @@ static void combat_dmg_impl(CombatContext* combat)
         snprintf(str, sizeof(str), "%s %d", mes_file_entry.str, dam);
 
         combat->total_dam = dam;
+        if (combat->attacker_obj && combat->attacker_obj != combat->target_obj
+            && (combat_turn_based_active || combat_realtime_active())) {
+            int primary = DAMAGE_TYPE_NORMAL;
+            for (int type = 1; type < DAMAGE_TYPE_COUNT; type++)
+                if (combat->dam[type] > combat->dam[primary]) primary = type;
+            expert_ai_observe(combat->attacker_obj, combat->target_obj, dam, primary);
+        }
 
         int hp_dam = object_hp_damage_get(combat->target_obj) + dam;
         if (hp_dam < 0) {
@@ -3427,6 +3437,7 @@ bool combat_turn_based_start(void)
         return true;
     }
 
+    expert_ai_reset();
     if (!paused_turn.count) combat_turn_based_turn = 0;
 
     if (!anim_goal_interrupt_all_for_tb_combat()) {
@@ -3473,6 +3484,7 @@ void combat_turn_based_end(void)
     ObjectNode* node;
 
     combat_mode_actor = OBJ_HANDLE_NULL;
+    expert_ai_reset();
     /* Carry the last requested mode into the next combat, including a pending handoff. */
     companion_ai_enabled=companion_ai_requested;
 
@@ -3856,11 +3868,14 @@ int combat_required_action_points_get(void)
 // 0x4B7C30
 int combat_attack_cost(int64_t obj)
 {
-    int64_t weapon_obj;
+    return combat_weapon_cost(obj, item_wield_get(obj, ITEM_INV_LOC_WEAPON));
+}
+
+int combat_weapon_cost(int64_t obj, int64_t weapon_obj)
+{
     int speed;
     int action_points;
 
-    weapon_obj = item_wield_get(obj, ITEM_INV_LOC_WEAPON);
     speed = item_weapon_magic_speed(weapon_obj, obj);
     if (speed > 24) {
         action_points = 1;

@@ -44,6 +44,7 @@ int path_make(PathCreateInfo* path_create_info);
 /* Full route (up to max_rotations) to one of at most 25 standing tiles.
  * On success, to is the selected goal. Does not use adjacency shortcuts. */
 int path_make_to_goals(PathCreateInfo* info, const int64_t* goals, int count);
+int path_make_to_goals_timed(PathCreateInfo* info, const int64_t* goals, int count, int budget_ms);
 unsigned int path_translate_flags(PathFlags flags);
 int path_make_straight(int64_t from, int64_t to, int8_t* rotations);
 int wmap_path_make(WmapPathInfo* path_info);

@@ -446,6 +446,22 @@ bool target_pick_at_screen_xy_ex(int x, int y, TargetDescriptor* td, uint64_t tg
  *
  * 0x4F2D10
  */
+/* Target selection remembers a rejection for the HUD. A speculative AI
+ * query must leave it untouched. Only enumerate bounded wall footprints. */
+bool target_preview(TargetContext* ctx, bool wall)
+{
+    uint64_t rejection = target_last_rejection;
+    bool valid = target_context_evaluate(ctx);
+    if (valid && wall) {
+        valid = ctx->targets && ctx->params->radius > 0 && ctx->params->radius <= 8
+            && (ctx->params->tgt & TGT_TILE_RADIUS_WALL)
+            && !(ctx->params->tgt & (TGT_OBJ_RADIUS | TGT_TILE_RADIUS | TGT_CONE));
+        if (valid) target_context_build_list(ctx);
+    }
+    target_last_rejection = rejection;
+    return valid;
+}
+
 uint64_t target_last_rejection_get(void)
 {
     return target_last_rejection;
