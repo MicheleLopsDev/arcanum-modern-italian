@@ -230,7 +230,7 @@ static void pad_move_focus(int dx,int dy)
         if(action>=690 && action<700)pair=620+(action-690)*2;
         if(sheet_category==1 && action>=660 && action<664)pair=600+(action-660)*2;
     }
-    bool toggle=pad_options() && ((pad_graphics() && action==429)
+    bool toggle=pad_options() && ((pad_graphics() && (action==425 || action==429))
         || (options_tab==0 && (action==447 || action==417 || action==419))
         || (options_tab==3 && key_gamepad && (action==463 || action==464)));
     if(dx && (pair>=0 || toggle)) {
