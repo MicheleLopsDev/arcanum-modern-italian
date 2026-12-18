@@ -23,6 +23,7 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /source/src/
+            /source/first_party/tig/src/file.c
             /source/third_party/stb/
             /game/modern-ui/Book.ttf
             /resources/aid/
@@ -40,6 +41,9 @@ jobs:
       - name: Check bounded diagnostic logs
         if: ${{ !cancelled() }}
         run: python3 tests/test_diagnostic_log_rotation.py
+      - name: Check missing-art cache placement
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_missing_art_cache.py
       - name: Check dialog shutdown
         if: ${{ !cancelled() }}
         run: python3 tests/test_dialog_shutdown.py
