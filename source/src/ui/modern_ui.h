@@ -74,7 +74,8 @@ typedef struct ModernCharacter {
     int portrait, index, count, description_kind;
     bool editable, gender_editable;
     char name[64];
-    const char *gender, *race, *background, *description;
+    const char *gender, *race, *description;
+    const char* background_text; // Loaded MES record: name, newline, body.
 } ModernCharacter;
 bool modern_mainmenu_character(ModernCharacter* character, int description);
 void modern_mainmenu_gender(int direction);
