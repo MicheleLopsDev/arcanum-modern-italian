@@ -177,11 +177,16 @@ void modern_charedit_scheme_select(int index);
 typedef struct ModernInventory {
     int mode, scroll, rows;
     int64_t pc, target, owner;
-    bool paperdoll, target_paperdoll, drop, use, gamble, transfer_all;
+    bool paperdoll, target_paperdoll, drop, use, gamble, transfer_all, merchant, sellable;
     int drop_x, drop_y, use_x, use_y, gamble_x, gamble_y;
     const char* feedback;
 } ModernInventory;
 bool modern_inventory_state(ModernInventory* state);
+typedef enum ModernSaleStatus {
+    SALE_UNFILTERED, SALE_REFUSED, SALE_ACCEPTED, SALE_SHORT_ON_GOLD
+} ModernSaleStatus;
+ModernSaleStatus modern_inventory_sale_status(int64_t item);
+void modern_inventory_toggle_sales(void);
 int64_t modern_inventory_at(int x,int y);
 void modern_inventory_mouse(int x,int y,int event);
 bool modern_inventory_gamepad_equip(int64_t item);

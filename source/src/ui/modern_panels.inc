@@ -35,6 +35,7 @@ static void inventory_search_focus(bool on)
 static bool inventory_match(int64_t obj)
 {
     if(!obj || !obj_handle_is_valid(obj))return false;
+    if(modern_inventory_sale_status(obj)==SALE_REFUSED)return false;
     int type=obj_field_int32_get(obj,OBJ_F_TYPE);
     int category=type==OBJ_TYPE_WEAPON?1:type==OBJ_TYPE_ARMOR?2:
         (type==OBJ_TYPE_FOOD || type==OBJ_TYPE_SCROLL)?3:4;
@@ -319,6 +320,13 @@ static void inventory_grid(SDL_FRect r,int legacy_x,int legacy_y,int rows,int sc
             char quantity[32];snprintf(quantity,sizeof(quantity),"%d",obj_field_int32_get(obj,quantity_field));
             text_draw(0,quantity,icon.x+3,icon.y+icon.h-17,GOLD);
         }
+        if(modern_inventory_sale_status(obj)==SALE_SHORT_ON_GOLD) {
+            /* Keep the native price quote on hover and the stack count visible. */
+            SDL_FRect mark={footprint.x+footprint.w-15,footprint.y+1,14,17};
+            fill(mark,(SDL_Color){66,24,12,255});outline(mark,GOLD);
+            fill((SDL_FRect){mark.x+6,mark.y+3,2,7},GOLD);
+            fill((SDL_FRect){mark.x+6,mark.y+12,2,2},GOLD);
+        }
     }
     SDL_SetRenderClipRect(renderer,NULL);
 }
@@ -440,7 +448,22 @@ static void draw_inventory(void)
     button_label(0,*inventory_query?inventory_query:tr("Rechercher un objet...","Find an item..."),(SDL_FRect){query.x+10,query.y+2,query.w-20,query.h-4},false,GOLD);
     const char* filters[]={tr("Tous","All"),tr("Armes","Weapons"),tr("Armures","Armor"),tr("Consomm.","Consumables"),tr("Autres","Other")};
     for(int i=0;i<5;i++)button((SDL_FRect){query.x+i*(query.w+4)/5,y+127,(query.w-16)/5,34},2401+i,filters[i],-1,inventory_filter==i,true);
-    button((SDL_FRect){query.x,y+170,query.w,32},2406,tr("Comparer l'équipement","Compare equipment"),-1,inventory_compare,true);
+    const char* compare=tr("Comparer l'équipement","Compare equipment");
+    SDL_FRect compare_button={query.x,y+170,query.w,32},sale_button={0};
+    if(inv.merchant) {
+        const char* sellable=tr("Vendables","Sellable");
+        float width=fmaxf(query.w*0.36f,ceilf(button_text_bounds(BUTTON_FONT,sellable).w)+24);
+        sale_button=compare_button;
+        if(button_text_bounds(BUTTON_FONT,compare).w+24+width<=query.w){
+            compare_button.w-=width+4;
+            sale_button.x+=query.w-width;sale_button.w=width;
+        }else{
+            compare_button.y+=38;
+            inventory_detail_rect.y+=38;inventory_detail_rect.h-=38;
+        }
+        button(sale_button,2409,sellable,-1,inv.sellable,!inven_ui_drag_item_obj_get());
+    }
+    button(compare_button,2406,compare,-1,inventory_compare,true);
     char info[320];snprintf(info,sizeof(info),"%s : %d / %d   ·   %s : %d",game_text(modern_inventory_text(9)),item_total_weight(inv.pc),stat_level_get(inv.pc,STAT_CARRY_WEIGHT),game_text(stat_name(STAT_SPEED)),stat_level_get(inv.pc,STAT_SPEED));
     button_label(0,info,(SDL_FRect){right,y+83,cw,34},false,MUTED);
     char gold[80];snprintf(gold,sizeof(gold),"%d",item_gold_get(inv.pc));
@@ -537,6 +560,8 @@ static void draw_inventory(void)
     }
     if(mainmenu_ui_is_active())menu_button((SDL_FRect){left+140,y+footer,220,48},737,menu_text(7002),true);
     menu_button((SDL_FRect){x+w-275,y+footer,240,48},730,menu_text(260),true);
+    if(inv.merchant && inside(sale_button,mouse_x,mouse_y))
+        hud_control_hint(tr("« ! » signifie que le marchand manque d’or.","“!” means the merchant is short on gold."),sale_button,sale_button.x+sale_button.w/2,510);
     /* NPC service quotes share the engine feedback used by barter. */
     const char* quote=feedback_source==1?game_text(inv.feedback):feedback_source==2?message_text:NULL;
     int feedback_rows=quote?menu_paragraph(quote,feedback,0,GOLD):0;
@@ -1345,6 +1370,13 @@ static bool panels_action(int action)
         inventory_search_focus(false);
         modern_inventory_action(action==2407?7:8);
         inventory_detail_object=0;memset(&inventory_details,0,sizeof(inventory_details));
+        return true;
+    }
+    if(p==2 && action==2409){
+        inventory_search_focus(false);
+        modern_inventory_toggle_sales();
+        inventory_detail_object=0;inventory_detail_scroll=0;inventory_compare_scroll=0;
+        memset(&inventory_details,0,sizeof(inventory_details));
         return true;
     }
     if(p==2 && action>=2400 && action<=2406){

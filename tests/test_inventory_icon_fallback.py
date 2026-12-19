@@ -98,6 +98,8 @@ static int64_t modern_inventory_at(int x, int y)
 }
 static int64_t inven_ui_drag_item_obj_get(void) { return 0; }
 static bool inventory_match(int64_t obj) { return obj == ITEM_HANDLE; }
+enum { SALE_UNFILTERED, SALE_SHORT_ON_GOLD };
+static int modern_inventory_sale_status(int64_t obj) { assert(obj == ITEM_HANDLE); return SALE_UNFILTERED; }
 static int item_inventory_location_get(int64_t obj) { assert(obj == ITEM_HANDLE); return 0; }
 static void item_inv_icon_size(int64_t obj, int* w, int* h)
 {

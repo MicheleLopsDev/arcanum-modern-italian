@@ -269,6 +269,7 @@ static void check_stat_colors(void)
 }
 
 #include "check-expert-ai.inc"
+#include "check-barter.inc"
 
 static void create_party_fixture(void)
 {
@@ -480,6 +481,7 @@ int main(int argc,char** argv)
     if(SDL_getenv("ARCANUM_CHECK_EXPERT_COMBAT")){check_expert_combat(pc);return 0;}
     if(SDL_getenv("ARCANUM_CHECK_EXPERT")){check_expert_invitation();return 0;}
     expert_checked=true;expert_invite=false;
+    if(SDL_getenv("ARCANUM_CHECK_BARTER")){check_barter(pc);return 0;}
     if(SDL_getenv("ARCANUM_CHECK_TUTORIAL_GAMEPAD")){check_tutorial_gamepad();return 0;}
     if(SDL_getenv("ARCANUM_CHECK_WORLD_EDGES")){check_world_edges();return 0;}
     if(SDL_getenv("ARCANUM_CHECK_CONFIRMATION")){check_confirmation();return 0;}

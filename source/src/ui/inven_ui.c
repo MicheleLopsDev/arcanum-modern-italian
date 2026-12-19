@@ -241,6 +241,8 @@ static mes_file_handle_t inven_ui_mes_file;
 
 // 0x6810FC
 static bool dword_6810FC;
+static bool filter_sales;
+static void inventory_refresh_sales(void);
 
 // 0x681100
 static tig_button_handle_t inven_ui_cycle_left_btn;
@@ -1120,6 +1122,7 @@ void inven_ui_destroy(void)
     }
 
     inven_ui_created = false;
+    filter_sales = false;
     sub_4A53B0(inven_ui_pc_obj, 0);
 
     if ((inven_ui_mode == INVEN_UI_MODE_LOOT
@@ -4357,6 +4360,9 @@ bool sub_578EA0(Packet81* pkt)
         if (v5 != OBJ_HANDLE_NULL) {
             item_inventory_slots_get(v5, dword_681518);
         }
+        if (!error && filter_sales && v3 != v1) {
+            inventory_refresh_sales();
+        }
     }
 
     if (v6 != OBJ_HANDLE_NULL
@@ -4620,11 +4626,13 @@ void sub_579E30(TigRect* rect)
 
 
 #include "modern_inventory_transfer.inc"
+#include "modern_inventory_sales.inc"
 
 bool modern_inventory_state(ModernInventory* state)
 {
     if (!inven_ui_created) return false;
     *state=(ModernInventory){.mode=inven_ui_mode,.scroll=dword_681508,
+        .merchant=inventory_has_merchant(),.sellable=filter_sales,
         .rows=inven_ui_mode==INVEN_UI_MODE_BARTER?7:8,
         .pc=inven_ui_pc_obj,.target=qword_682C78,.owner=qword_6813A8,
         .paperdoll=inven_ui_panel==INVEN_UI_PANEL_PAPERDOLL,
