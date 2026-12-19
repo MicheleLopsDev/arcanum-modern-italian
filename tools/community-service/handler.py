@@ -13,6 +13,13 @@ ddb = boto3.client('dynamodb')
 ses = boto3.client('sesv2')
 TABLE = os.environ['TABLE_NAME']
 
+# One ASCII mailbox, with no display name, address list or header controls.
+MAILBOX = re.compile(
+    r"[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*"
+    r"@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+    r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+"
+)
+
 
 def reply(status):
     return {'statusCode': status, 'headers': {'Cache-Control': 'no-store'}, 'body': ''}
@@ -59,16 +66,24 @@ def handler(event, context):
         route = event.get('rawPath', '')
         now = int(time.time())
         if route == '/feedback':
-            if set(data) != {'message', 'version'}:
+            if data.keys() - {'email'} != {'message', 'version'}:
                 return reply(400)
             message, version = data['message'], data['version']
             if not isinstance(message, str) or not 10 <= len(message.strip()) <= 2000:
                 return reply(400)
             if not isinstance(version, str) or not re.fullmatch(r'[0-9A-Za-z.\-]{1,40}', version):
                 return reply(400)
+            email = data.get('email', '')
+            if not isinstance(email, str):
+                return reply(400)
+            email = email.strip(' ')
+            if email and (len(email) > 254 or len(email.partition('@')[0]) > 64
+                          or not MAILBOX.fullmatch(email)):
+                return reply(400)
             budget('feedback', int(os.environ.get('DAILY_FEEDBACK_LIMIT', '50')), now)
             ses.send_email(FromEmailAddress=os.environ['FEEDBACK_FROM'],
                            Destination={'ToAddresses': [os.environ['FEEDBACK_TO']]},
+                           **({'ReplyToAddresses': [email]} if email else {}),
                            Content={'Simple': {'Subject': {'Data': 'Arcanum Renaissance feedback', 'Charset': 'UTF-8'},
                                                'Body': {'Text': {'Data': 'Version: ' + version + '\n\n' + message.strip(), 'Charset': 'UTF-8'}}}})
             return reply(202)

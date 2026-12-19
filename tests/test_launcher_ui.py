@@ -34,13 +34,23 @@ with tempfile.TemporaryDirectory(prefix='renaissance-ui-test-') as directory:
         subprocess.run([str(args.renderer.resolve()), str(state), str(args.background.resolve()),
                         str(args.font.resolve()), '--check-render'], check=True,
                        env=dict(os.environ, SDL_VIDEO_DRIVER='dummy', SDL_RENDER_DRIVER='software'))
-    for french in (0, 1):
-        state.write_text(f'100 false true true 0 1 1 0 {french}\nReady\nVersion: 2.2.0\nFeedbacks\nPlay\nLaunch automatically\n'
-                         + ('10–2000 caractères. Message et version envoyés au développeur.' if french else '10–2000 characters. Message and version sent to the developer.'), encoding='utf-8')
-        subprocess.run([str(args.renderer.resolve()), str(state), str(args.background.resolve()),
-                        str(args.font.resolve()), '--check-render'], check=True,
-                       env=dict(os.environ, SDL_VIDEODRIVER='dummy', SDL_VIDEO_DRIVER='dummy', SDL_RENDER_DRIVER='software'))
-        print('PASS: feedback tab', 'fr' if french else 'en')
+    for language, label, status in (
+        (0, 'Email for replies (optional)', '10–2000 characters. Message and version sent to the developer.'),
+        (1, 'E-mail pour la réponse (facultatif)', '10–2000 caractères. Message et version envoyés au développeur.'),
+        (2, 'Correo para respuestas (opcional)', 'De 10 a 2000 caracteres. Se enviarán el mensaje y la versión al desarrollador.'),
+        (0, 'Пошта для відповіді (необов’язково)', 'Введіть дійсну адресу електронної пошти або залиште поле порожнім.'),
+    ):
+        state.write_text(f'100 false true true 0 1 1 0 {language}\nReady\nVersion: 2.2.0\nFeedbacks\nPlay\nLaunch automatically\n'
+                         f'{status}\n{label}', encoding='utf-8')
+        output = subprocess.check_output(
+            [str(args.renderer.resolve()), str(state), str(args.background.resolve()),
+             str(args.font.resolve()), '--check-feedback'],
+            env=dict(os.environ, SDL_VIDEO_DRIVER='dummy', SDL_RENDER_DRIVER='software'),
+            text=True,
+        )
+        message = 'feedback:' + 'Test: café\nLine two'.encode().hex()
+        assert output.splitlines()[:-1] == [message, message + ':' + b'me+test@example.org'.hex()], output
+        print('PASS: optional email, keyboard and pointer input, held submit', label)
     def glyph_frame(label):
         # Exercise button centering, status centering and word wrapping in notes.
         state.write_text(f'100 false true true 0 0 0 0 0\n{label}\nVersion 2.5.0\nNotes\n{label}\nAutomatic\n{label} {label}\n', encoding='utf-8')

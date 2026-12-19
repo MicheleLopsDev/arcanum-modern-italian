@@ -485,16 +485,37 @@ impl App {
     }
 }
 
-fn feedback_payload(message: &str) -> Result<serde_json::Value> {
+pub fn valid_feedback_email(email: &str) -> bool {
+    // Keep the accepted mailbox syntax in sync with community-service/handler.py.
+    static MAILBOX: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(concat!(
+            r"^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*",
+            r"@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?",
+            r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$",
+        )).unwrap()
+    });
+    let email = email.trim_matches(' ');
+    email.is_empty() || (email.len() <= 254
+        && email.find('@').is_some_and(|at| at <= 64)
+        && MAILBOX.is_match(email))
+}
+
+fn feedback_payload(message: &str, email: &str) -> Result<serde_json::Value> {
     let message = message.trim();
     ensure!(
         (10..=2000).contains(&message.chars().count()),
         "feedback must contain 10 to 2000 characters"
     );
-    Ok(serde_json::json!({"message":message,"version":BUILD_VERSION}))
+    let mut payload = serde_json::json!({"message":message,"version":BUILD_VERSION});
+    let email = email.trim_matches(' ');
+    if !email.is_empty() {
+        ensure!(valid_feedback_email(email), "invalid reply address");
+        payload["email"] = email.into();
+    }
+    Ok(payload)
 }
-pub fn send_feedback(message: &str) -> Result<()> {
-    let payload = feedback_payload(message)?;
+pub fn send_feedback(message: &str, email: &str) -> Result<()> {
+    let payload = feedback_payload(message, email)?;
     post_feedback(COMMUNITY_URL, payload, |request, body| {
         request.send_json(body)
     })
@@ -535,10 +556,17 @@ fn post_feedback(
     Ok(())
 }
 pub fn community_notice(language: &str) -> String {
-    if language == "es" {
-        return "Al pulsar Enviar, tu mensaje y la versión del lanzador se enviarán por correo al desarrollador de Arcanum Renaissance a través de Amazon Web Services. No se adjuntan registros, partidas ni identificadores del equipo. No incluyas datos personales.\r\n\r\nLa conexión requiere tu dirección IP. El servicio no la guarda en sus registros de aplicación. El mensaje se conserva únicamente en el buzón del desarrollador para atender tu consulta.".into();
-    }
-    localized(language,"En cliquant sur Envoyer, vous transmettez votre message et la version du launcher au développeur d’Arcanum Renaissance par e-mail, via Amazon Web Services. Aucun journal, sauvegarde ou identifiant de votre ordinateur n’est joint. N’incluez pas de données personnelles dans votre message.\r\n\r\nL’adresse IP est nécessaire au transport réseau ; le service de feedback ne l’enregistre pas dans ses journaux applicatifs. Le texte est conservé uniquement dans la boîte mail du développeur pour traiter votre retour.","Clicking Send emails your message and launcher version to the Arcanum Renaissance developer through Amazon Web Services. No logs, saves or computer identifiers are attached. Do not include personal information in your message.\r\n\r\nIP addresses are required for network transport; the feedback service does not record them in its application logs. The text is kept only in the developer’s mailbox to handle your feedback.")
+    let delivery = localized(
+        language,
+        "Le bouton Envoyer transmet votre message et la version du lanceur au développeur d’Arcanum Renaissance via Amazon Web Services. Si vous indiquez une adresse e-mail, le développeur pourra vous y répondre. Seule sa boîte mail conserve votre message et votre adresse éventuelle.",
+        "Clicking Send emails your message and launcher version to the Arcanum Renaissance developer through Amazon Web Services. If you enter an email address, the developer can reply to it. Your message and any address you provide are kept only in the developer’s mailbox.",
+    );
+    let privacy = localized(
+        language,
+        "N’incluez pas de données personnelles dans le message. Aucun journal, fichier de sauvegarde ou identifiant de votre ordinateur n’est joint. La connexion nécessite votre adresse IP, mais le service ne la conserve pas dans ses journaux applicatifs.",
+        "Keep personal information out of the message. No logs, saves or computer identifiers are attached. The connection requires your IP address, but the feedback service does not record it in application logs.",
+    );
+    format!("{delivery}\r\n\r\n{privacy}")
 }
 
 #[cfg(test)]
@@ -738,14 +766,26 @@ mod tests {
     #[test]
     fn feedback_is_private_and_never_redirects() -> Result<()> {
         for invalid in ["", "court", &"é".repeat(2001)] {
-            assert!(feedback_payload(invalid).is_err());
+            assert!(feedback_payload(invalid, "").is_err());
         }
-        assert!(feedback_payload(&"é".repeat(2000)).is_ok());
-        let payload = feedback_payload("  Un retour de test.  ")?;
+        assert!(feedback_payload(&"é".repeat(2000), "").is_ok());
+        let payload = feedback_payload("  Un retour de test.  ", "   ")?;
         assert_eq!(
             payload,
             json!({"message":"Un retour de test.","version":BUILD_VERSION})
         );
+        let address = "player+news@my-game.example.org";
+        assert_eq!(
+            feedback_payload("Un retour de test.", &format!(" {address} "))?,
+            json!({"message":"Un retour de test.","version":BUILD_VERSION,"email":address})
+        );
+        for invalid in [
+            "invalid", "a@b", "a@-example.com", "a..b@example.org", "a@b.com,c@d.com",
+            "a@b.com\r\nBcc: c@d.com", "a@b.com\n", &format!("{}@example.org", "x".repeat(65)),
+            &format!("x@{}org", "a.".repeat(127)),
+        ] {
+            assert!(feedback_payload("Un retour de test.", invalid).is_err());
+        }
         for url in [
             "",
             "http://example.com",

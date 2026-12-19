@@ -34,6 +34,30 @@ class FeedbackTest(unittest.TestCase):
         self.assertNotIn('ReplyToAddresses', call)
         self.assertEqual(service.ddb.update_item.call_count, 1)
 
+    def test_optional_email_only_sets_reply_to(self):
+        for email in ('', '   ', ' player+news@my-game.example.org '):
+            result = self.request({'message': 'A useful feedback', 'version': '2.2.0', 'email': email})
+            self.assertEqual(result['statusCode'], 202)
+            call = service.ses.send_email.call_args.kwargs
+            self.assertEqual(call['FromEmailAddress'], 'sender@example.invalid')
+            self.assertEqual(call['Destination'], {'ToAddresses': ['recipient@example.invalid']})
+            if email.strip():
+                self.assertEqual(call['ReplyToAddresses'], [email.strip()])
+                self.assertNotIn(email.strip(), repr(call['Content']))
+                self.assertNotIn(email.strip(), repr(service.ddb.mock_calls))
+            else:
+                self.assertNotIn('ReplyToAddresses', call)
+
+    def test_invalid_email_rejected_before_budget(self):
+        for email in (None, 42, [], 'invalid', 'a@b', 'a@-example.com', 'a..b@example.org',
+                      'a@b.com,c@d.com', 'a@b.com\r\nBcc: c@d.com', 'a@b.com\n',
+                      'x' * 65 + '@example.com', 'x@' + 'a.' * 127 + 'org'):
+            with self.subTest(email=email):
+                result = self.request({'message': 'A useful feedback', 'version': '2.2.0', 'email': email})
+                self.assertEqual(result['statusCode'], 400)
+        service.ddb.update_item.assert_not_called()
+        service.ses.send_email.assert_not_called()
+
     def test_bad_messages_and_destination_injection(self):
         for message in ('', 'short', 'x' * 2001, 42):
             self.assertEqual(self.request({'message': message, 'version': '2.2.0'})['statusCode'], 400)

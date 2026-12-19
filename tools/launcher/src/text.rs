@@ -143,6 +143,18 @@ fn spanish(en: &str) -> &str {
         "News" => "Noticias",
         "Feedbacks" => "Opiniones",
         "Send" => "Enviar",
+        "Email for replies (optional)" => {
+            "Correo para respuestas (opcional)"
+        }
+        "Enter a valid email address or leave it blank." => {
+            "Escribe un correo válido o deja el campo vacío."
+        }
+        "Clicking Send emails your message and launcher version to the Arcanum Renaissance developer through Amazon Web Services. If you enter an email address, the developer can reply to it. Your message and any address you provide are kept only in the developer’s mailbox." => {
+            "Al pulsar Enviar, se envían tu mensaje y la versión del lanzador al desarrollador de Arcanum Renaissance a través de Amazon Web Services. Si indicas tu correo, el desarrollador podrá responderte. El mensaje y la dirección que facilites se conservan solo en su buzón."
+        }
+        "Keep personal information out of the message. No logs, saves or computer identifiers are attached. The connection requires your IP address, but the feedback service does not record it in application logs." => {
+            "No incluyas datos personales en el mensaje. No se adjuntan registros, partidas ni identificadores del equipo. La conexión requiere tu dirección IP, pero el servicio no la guarda en sus registros de aplicación."
+        }
         "Privacy" => "Privacidad",
         "You like it? Star it on GitHub!" => "¿Te gusta? ¡Dale una estrella en GitHub!",
         "Older releases on GitHub" => "Versiones anteriores en GitHub",
