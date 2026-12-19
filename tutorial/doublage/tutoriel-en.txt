@@ -86,7 +86,7 @@ Open the schematics panel to inspect crafting components.
 Open the rest panel to review the available durations, then close it.
 
 [TUTORIAL_SERVICES]
-Press Escape to open the save and options menu, then return to the game. This step completes when you return.
+Press Escape and open Options. Under Graphics, set Camera mode to Free or Follow Camera, then return to the game.
 
 [TUTORIAL_ROUTE]
 The exits are open. Plot a route to the house to the east on the map, then click Follow the plotted route.

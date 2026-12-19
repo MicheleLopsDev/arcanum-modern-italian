@@ -226,6 +226,8 @@ static void pad_collect_focus(void)
     int screen=pad_screen();
     for(int i=0;i<pad_focus_count;i++) {
         PadFocus* n=&pad_focus_nodes[i];
+        if(screen!=pad_draw_context && tutorial_gamepad && tutorial_step==TUTORIAL_SERVICES
+            && n->action==429 && pad_graphics()){pad_focus_index=i;break;}
         if(screen==pad_draw_context && n->action==previous.action && n->x==previous.x && n->y==previous.y){pad_focus_index=i;break;}
     }
     if(tutorial_choosing && screen!=pad_draw_context && gamepad.active && pad_focus_count==2)

@@ -2,15 +2,14 @@
 
 Record one English MP3 per bracketed ID. Read only the sentence below the ID.
 Use the exact ID as the filename, for example TUTORIAL_PAD_GUIDE.mp3. Place
-lesson recordings in resources/tutorial/sound/. The game uses English audio
-with English, French or Spanish subtitles.
+lesson recordings in resources/tutorial/sound/. All interface languages use the same
+English recordings.
 
 Gamepad
-  Record only the 15 lines in gamepad-en.txt. The other lessons use the
-  existing narration from tutoriel-en.txt, including both equipment
-  comparison variants and the closing line. Screen prompts show the
-  controller buttons even when the narration is shared. A missing
-  gamepad recording leaves its lesson playable with subtitles.
+  gamepad-en.txt contains the 34 controller prompts. Record each once.
+  Both comparison states use TUTORIAL_PAD_COMPARE.mp3. The closing line
+  uses TUTORIAL_DONE.mp3 in both tutorials. Button icons are silent.
+  Missing controller recordings leave their prompts subtitled.
 
 Keyboard and mouse
   tutoriel-en.txt contains 36 lessons. TUTORIAL_COMPARE_1 plays when

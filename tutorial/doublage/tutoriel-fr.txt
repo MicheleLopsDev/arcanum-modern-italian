@@ -86,7 +86,7 @@ Ouvrez les schémas pour consulter les composants de fabrication.
 Ouvrez le repos pour examiner les durées proposées, puis refermez le panneau.
 
 [TUTORIAL_SERVICES]
-Appuyez sur Échap pour ouvrir le menu des sauvegardes et des options, puis revenez au jeu. Cette étape se valide à votre retour.
+Appuyez sur Échap et ouvrez les Options. Dans Graphismes, choisissez Libre ou Vue suivie sous Mode de caméra, puis revenez au jeu.
 
 [TUTORIAL_ROUTE]
 Les sorties sont ouvertes. Tracez un chemin vers la maison à l’est sur la carte, puis cliquez sur « Suivre le chemin tracé ».

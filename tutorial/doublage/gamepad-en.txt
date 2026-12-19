@@ -1,14 +1,32 @@
 [TUTORIAL_PAD_HELLO]
 Welcome to Arcanum Renaissance. Move with the left stick and point with the right. Use the bottom button to confirm and the right button to go back. Use the View button to skip optional lessons.
 
+[TUTORIAL_PAD_GUIDE]
+Face the guard and interact. Choose a reply with the directional pad and confirm to invite him along.
+
 [TUTORIAL_PAD_MOVE]
 Tilt the left stick to walk with the guard. Push it all the way to run. His portrait shows his health and fatigue.
 
 [TUTORIAL_PAD_CAMERA]
 Zoom in with the right trigger and out with the left.
 
+[TUTORIAL_PAD_BAG]
+Press down on the directional pad to open your inventory. Use the directional pad to move between items.
+
 [TUTORIAL_PAD_SEARCH]
 Select the search box. On Steam Deck, press Steam and X together to type. Clear the search afterwards.
+
+[TUTORIAL_PAD_FILTER]
+Point at Weapons with the right stick and confirm to filter your pack.
+
+[TUTORIAL_PAD_DETAILS]
+Select All, then point at an item with the right stick to read its details.
+
+[TUTORIAL_PAD_COMPARE]
+With Compare equipment enabled, point at the guard’s sword to compare it with your weapon.
+
+[TUTORIAL_PAD_EQUIP]
+Select a weapon or armour in your pack. Use the top face button to equip it.
 
 [TUTORIAL_PAD_TRANSFER]
 Close your pack. Point at the guard’s portrait and open his orders. Choose trade and give him some gold.
@@ -22,11 +40,32 @@ Close your pack. Hold the left bumper, then squeeze the left trigger to see the 
 [TUTORIAL_PAD_DETACH]
 Point at the small link on the guard’s portrait with the right stick and confirm to detach him.
 
+[TUTORIAL_PAD_POSITION]
+Select the guard’s portrait, then move him towards the fireplace with the left stick.
+
+[TUTORIAL_PAD_REGROUP]
+Select the link on the portrait again so the guard follows you.
+
+[TUTORIAL_PAD_MAP]
+Press right on the directional pad to open the island map.
+
 [TUTORIAL_PAD_ZOOM]
 Use the triggers to zoom on the map. Pan with the left stick and point with the right.
 
 [TUTORIAL_PAD_NOTE]
 Choose Note, then By click. Mark the house. Use the on-screen keyboard to name the note and save it.
+
+[TUTORIAL_PAD_JOURNAL]
+Close the map. Press up on the directional pad to open the journal.
+
+[TUTORIAL_PAD_JOURNAL_FILTER]
+Open Quests. Point at In progress with the right stick and confirm to filter the list.
+
+[TUTORIAL_PAD_TRACK]
+Show all quests. Select the wolf quest, mark it with a star and pin it to track it on screen.
+
+[TUTORIAL_PAD_SHEET]
+Close the journal. Press left on the directional pad to open your character sheet. Switch sections with the bumpers.
 
 [TUTORIAL_PAD_PORTRAIT]
 Select your portrait to see the available faces. Go back to keep your current portrait.
@@ -37,8 +76,26 @@ Close your sheet. Hold the right bumper, point at Magic and release. Highlight A
 [TUTORIAL_PAD_SKILLS]
 Go back and open Skills with the right bumper wheel. Highlight Pick Pocket, open quick slots and confirm slot three.
 
+[TUTORIAL_PAD_SCHEMATICS]
+Close the panel. Hold the right bumper, point at Schematics and release to see crafting components.
+
+[TUTORIAL_PAD_REST]
+Go back and choose Rest from the right bumper wheel to see how long you can rest.
+
 [TUTORIAL_PAD_SERVICES]
-Close the panel. Press Start to open the pause menu, then return to the game.
+Close the panel. Press Start and open Options. Under Graphics, set Camera mode to Free or Follow Camera, then return to the game.
 
 [TUTORIAL_PAD_ROUTE]
 The exits are open. Press right on the directional pad. Mark a route east with the right stick and confirm. Select Follow the plotted route.
+
+[TUTORIAL_PAD_FIGHT]
+Move east with the left stick to find the three wolves. Use the top face button to enter combat. Stay in turn-based mode.
+
+[TUTORIAL_PAD_TURN]
+Click the right stick to cycle targets. Attack, then click the left stick to end your turn.
+
+[TUTORIAL_PAD_AI]
+Point at the highlighted companion control with the right stick and confirm to switch between manual and automatic turns.
+
+[TUTORIAL_PAD_LOG]
+Point at the combat log with the right stick and open it to review attacks. Defeat all three wolves.

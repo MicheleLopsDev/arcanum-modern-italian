@@ -12,7 +12,7 @@ static void check_tutorial_gamepad(void)
         tutorial_voice_stop();
         recordings++;
     }
-    assert(recordings==15);
+    assert(recordings==34);
     fprintf(stderr,"PASS: %d controller recordings opened, UI language marker %s\n",recordings,modern_intgame_text(0));
     assert(SDL_SetWindowSize(window,1280,800));
     button_scale=text_scale=100;
@@ -72,10 +72,8 @@ static void check_tutorial_gamepad(void)
     check_pad_frame(NULL);
     assert(SDL_SetJoystickVirtualAxis(check_pad_joystick,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER,-32768));
     check_pad_frame(NULL);assert(tutorial_step==TUTORIAL_BAG);
-    /* Reuse the actual inventory recording, then switch to a controller-only
-     * prompt without falling back to instructions about mouse clicks. */
-    assert(tutorial_voice_id && !strcmp(tutorial_voice_id,"TUTORIAL_BAG"));
-    assert(tutorial_voice!=TIG_SOUND_HANDLE_INVALID);
+    assert(tutorial_voice_id && !strcmp(tutorial_voice_id,"TUTORIAL_PAD_BAG"));
+    assert(tutorial_voice!=TIG_SOUND_HANDLE_INVALID && tig_sound_is_active(tutorial_voice));
     check_pad_tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);check_pad_frame("tutorial-pad-inventory");
     assert(tutorial_voice_id && !strcmp(tutorial_voice_id,"TUTORIAL_PAD_SEARCH"));
     assert(native_panel()==2 && tutorial_step==TUTORIAL_SEARCH);
@@ -85,12 +83,12 @@ static void check_tutorial_gamepad(void)
     assert((script_local_counter_get(guide,SAP_DIALOG,0)&255)==TUTORIAL_FILTER);
     check_pad_release(SDL_GAMEPAD_BUTTON_BACK);
     assert(!journal && !inventory_searching && tutorial_step==TUTORIAL_FILTER);
-    assert(tutorial_voice_id && !strcmp(tutorial_voice_id,"TUTORIAL_FILTER"));
-    assert(tutorial_voice!=TIG_SOUND_HANDLE_INVALID);
+    assert(tutorial_voice_id && !strcmp(tutorial_voice_id,"TUTORIAL_PAD_FILTER"));
+    assert(tutorial_voice!=TIG_SOUND_HANDLE_INVALID && tig_sound_is_active(tutorial_voice));
     const char* voice="TUTORIAL_COMPARE_1";
-    assert(tutorial_pad_line(TUTORIAL_COMPARE,&voice) && !strcmp(voice,"TUTORIAL_COMPARE_1"));
+    assert(tutorial_pad_line(TUTORIAL_COMPARE,&voice) && !strcmp(voice,"TUTORIAL_PAD_COMPARE"));
     voice="TUTORIAL_COMPARE_2";
-    assert(tutorial_pad_line(TUTORIAL_COMPARE,&voice) && !strcmp(voice,"TUTORIAL_COMPARE_2"));
+    assert(tutorial_pad_line(TUTORIAL_COMPARE,&voice) && !strcmp(voice,"TUTORIAL_PAD_COMPARE"));
     check_pad_tap(SDL_GAMEPAD_BUTTON_EAST);check_pad_frame(NULL);
     script_local_counter_set(guide,SAP_DIALOG,0,TUTORIAL_BANK);
     check_pad_frame(NULL);
@@ -116,7 +114,7 @@ static void check_tutorial_gamepad(void)
     check_pad_tap(SDL_GAMEPAD_BUTTON_SOUTH);
     assert(!modern_party_selected() && modern_party_detached(guide));
     check_pad_frame("tutorial-pad-regroup");
-    assert(tutorial_voice_id && !strcmp(tutorial_voice_id,"TUTORIAL_REGROUP"));
+    assert(tutorial_voice_id && !strcmp(tutorial_voice_id,"TUTORIAL_PAD_REGROUP"));
     mouse_x=r.x+12;mouse_y=r.y+12;
     check_pad_tap(SDL_GAMEPAD_BUTTON_SOUTH);assert(!modern_party_detached(guide));
     mouse_x=r.x+40;mouse_y=r.y+40;
@@ -150,14 +148,44 @@ static void check_tutorial_gamepad(void)
     assert(!portrait_editor.active && tutorial_step==TUTORIAL_SPELLS);
     check_pad_tap(SDL_GAMEPAD_BUTTON_EAST);check_pad_frame(NULL);
     script_local_counter_set(guide,SAP_DIALOG,0,TUTORIAL_SERVICES);
-    check_pad_frame(NULL);
+    check_pad_frame("tutorial-pad-camera-mode");
+    assert(tutorial_voice_id && !strcmp(tutorial_voice_id,"TUTORIAL_PAD_SERVICES"));
+    assert(tutorial_voice!=TIG_SOUND_HANDLE_INVALID && tig_sound_is_active(tutorial_voice));
     check_pad_tap(SDL_GAMEPAD_BUTTON_START);
     assert(modern_ui_take_pause_request());
     modern_mainmenu_pause_start();check_pad_frame(NULL);check_pad_frame(NULL);
     check_pad_tap(SDL_GAMEPAD_BUTTON_EAST);check_pad_frame(NULL);
+    assert(tutorial_step==TUTORIAL_SERVICES && !tutorial_camera_options_seen);
+    bool original_mode=follow_camera;
+    check_pad_tap(SDL_GAMEPAD_BUTTON_START);assert(modern_ui_take_pause_request());
+    modern_mainmenu_pause_start();check_pad_frame(NULL);check_pad_frame(NULL);
+    check_pad_focus_action(mainmenu_ui_window_type_get()==MM_WINDOW_MAINMENU_IN_PLAY_LOCKED?500:502);
+    check_pad_tap(SDL_GAMEPAD_BUTTON_SOUTH);
+    check_pad_frame(NULL);check_pad_frame("tutorial-pad-options");
+    assert(pad_graphics() && tutorial_camera_options_seen && pad_focus_index>=0);
+    assert(pad_focus_nodes[pad_focus_index].action==429 && follow_camera==original_mode);
+    check_pad_tap(SDL_GAMEPAD_BUTTON_EAST);check_pad_frame(NULL);
+    if(mainmenu_ui_is_active()){check_pad_tap(SDL_GAMEPAD_BUTTON_EAST);check_pad_frame(NULL);}
+    assert(follow_camera==original_mode);
     assert(tutorial_step==TUTORIAL_ROUTE && script_local_counter_get(guide,SAP_DIALOG,2));
     check_pad_tap(SDL_GAMEPAD_BUTTON_BACK);check_pad_frame(NULL);
     assert(tutorial_step==TUTORIAL_FIGHT);
+    tutorial_gamepad=false;
+    script_local_counter_set(guide,SAP_DIALOG,0,TUTORIAL_SERVICES);
+    check_pad_frame("tutorial-keyboard-camera-mode");
+    assert(tutorial_voice_id && !strcmp(tutorial_voice_id,"TUTORIAL_SERVICES"));
+    assert(tutorial_voice!=TIG_SOUND_HANDLE_INVALID && tig_sound_is_active(tutorial_voice));
+    assert(!tutorial_camera_options_seen);
     assert(SDL_DetachVirtualJoystick(id));
-    puts("PASS: tutorial choice, replay, gamepad narration, zoom, inventory, held skip, quick slots and party controls");
+    check_pad_frame(NULL);check_pad_frame("tutorial-keyboard-only-camera-mode");
+    modern_mainmenu_pause_start();check_pad_frame(NULL);
+    pending_action=mainmenu_ui_window_type_get()==MM_WINDOW_MAINMENU_IN_PLAY_LOCKED?500:502;
+    check_pad_frame(NULL);check_pad_frame(NULL);
+    assert(pad_graphics() && tutorial_camera_options_seen);
+    pending_action=429;check_pad_frame(NULL);assert(follow_camera!=original_mode);
+    pending_action=429;check_pad_frame(NULL);assert(follow_camera==original_mode);
+    pending_action=405;check_pad_frame(NULL);
+    if(mainmenu_ui_is_active()){pending_action=405;check_pad_frame(NULL);}
+    check_pad_frame(NULL);assert(tutorial_step==TUTORIAL_ROUTE);
+    puts("PASS: tutorial choice, replay, gamepad narration, zoom, inventory, held skip, quick slots, party controls and camera options");
 }
