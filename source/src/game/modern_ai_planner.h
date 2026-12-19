@@ -8,6 +8,18 @@
 #include <string.h>
 
 enum { AI_TILES = 24, AI_CHOICES = 12, AI_BEAM = 6, AI_TARGETS = 32, AI_DEPTH = 4 };
+
+/* Preserve the native 38% risk threshold and the critical health exception.
+ * The native roll is strictly less than resistance. Even at 100 resistance
+ * the one lucky roll is too unlikely to justify an automatic cast. */
+enum { AI_HEAL_RISK = 38, AI_HEAL_CRITICAL = 30 };
+static int ai_magic_heal_weight(int resistance, int hp_percent, bool resisted)
+{
+    if (resistance >= 100 || resisted) return 0;
+    if (resistance >= AI_HEAL_RISK && hp_percent > AI_HEAL_CRITICAL) return 0;
+    return resistance > 1 ? 101 - resistance : 100;
+}
+
 typedef enum AiMoveKind {
     AI_PASS, AI_MOVE, AI_HIT, AI_CAST, AI_USE, AI_THROW, AI_SKILL, AI_PICK, AI_TURN
 } AiMoveKind;

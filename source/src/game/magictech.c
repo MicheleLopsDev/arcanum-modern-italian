@@ -22,6 +22,7 @@
 #include "game/mp_utils.h"
 #include "game/mt_ai.h"
 #include "game/mt_item.h"
+#include "game/modern_combat_ai.h"
 #include "game/multiplayer.h"
 #include "game/obj_private.h"
 #include "game/object.h"
@@ -2090,6 +2091,8 @@ void magictech_process(void)
                         }
                     }
                 } else {
+                    ai_healing_resisted(magictech_cur_run_info->parent_obj.obj,
+                        stru_5E6D28.target_obj, magictech_cur_run_info->spell);
                     sub_45A520(magictech_cur_run_info->parent_obj.obj, stru_5E6D28.target_obj);
                 }
             }
@@ -3335,6 +3338,25 @@ bool sub_453710(void)
     return false;
 }
 
+/* The deterministic part of spell resistance. Planning must never roll a
+ * saving throw or consume a fate point. */
+int magictech_target_resistance(int64_t target_obj)
+{
+    int resistance = object_get_resistance(target_obj, RESISTANCE_TYPE_MAGIC, false);
+    int aptitude = stat_level_get(target_obj, STAT_MAGICK_TECH_APTITUDE);
+    if (aptitude < 0) {
+        resistance = 100 - (100 - resistance) * (aptitude + 100) / 100;
+    }
+    return resistance;
+}
+
+static int current_spell_resistance(int64_t target_obj)
+{
+    return magictech_cur_is_fate_maximized
+        ? object_get_resistance(target_obj, RESISTANCE_TYPE_MAGIC, false)
+        : magictech_target_resistance(target_obj);
+}
+
 // 0x4537B0
 bool sub_4537B0(void)
 {
@@ -3373,13 +3395,7 @@ bool sub_4537B0(void)
         } else {
             // CE: The original code does not account for magic resistance
             // adjustments from equipped items.
-            int resistance = object_get_resistance(stru_5E6D28.target_obj, RESISTANCE_TYPE_MAGIC, false);
-            if (!magictech_cur_is_fate_maximized) {
-                int aptitude = stat_level_get(stru_5E6D28.target_obj, STAT_MAGICK_TECH_APTITUDE);
-                if (aptitude < 0) {
-                    resistance = 100 - (100 - resistance) * (aptitude + 100) / 100;
-                }
-            }
+            int resistance = current_spell_resistance(stru_5E6D28.target_obj);
 
             int chance = random_between(1, 100);
             if (chance < resistance) {
@@ -3468,20 +3484,7 @@ int magictech_cast_spell_fail_chance(int64_t attacker_obj, int64_t target_obj, i
 
             // CE: The original code does not account for magic resistance
             // adjustments from equipped items.
-            resistance = object_get_resistance(target_obj, RESISTANCE_TYPE_MAGIC, false);
-
-            if (!magictech_cur_is_fate_maximized) {
-                // Adjust resistance based on the target's tech aptitude: the
-                // more technology-aligned the target, the larger the bonus. For
-                // example, with a base resistance of 50%: a target with 20%
-                // tech aptitude would have 60% resistance, one with 80%
-                // aptitude would have 90% resistance, and a target with 100%
-                // tech aptitude would have 100% resistance.
-                int aptitude = stat_level_get(target_obj, STAT_MAGICK_TECH_APTITUDE);
-                if (aptitude < 0) {
-                    resistance = 100 - (100 - resistance) * (aptitude + 100) / 100;
-                }
-            }
+            resistance = current_spell_resistance(target_obj);
 
             // "If the spell does not do damage, but has a "saving throw"
             // instead, the target will enjoy a +1 bonus on the save for each
@@ -6870,13 +6873,7 @@ bool sub_459C10(int64_t obj, int mt_id)
             || !fate_resolve(obj, FATE_SAVE_AGAINST_MAGICK))) {
         // CE: The original code does not account for magic resistance
         // adjustments from equipped items.
-        resistance = object_get_resistance(obj, RESISTANCE_TYPE_MAGIC, false);
-        if (!magictech_cur_is_fate_maximized) {
-            int aptitude = stat_level_get(obj, STAT_MAGICK_TECH_APTITUDE);
-            if (aptitude < 0) {
-                resistance = 100 - (aptitude + 100) * (100 - resistance) / 100;
-            }
-        }
+        resistance = current_spell_resistance(obj);
 
         roll = random_between(1, 100);
         v2 = roll < resistance ? resistance - roll : 0;

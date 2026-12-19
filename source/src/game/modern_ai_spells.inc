@@ -39,7 +39,7 @@ static int aid_value(const AiWorldSnapshot* s, int64_t target, AiSpellRole role)
     if (dead) return 0;
     int hp=health(target);
     if (role==RESTORE) {
-        if (s->realtime && s->history->healed==target && s->now<s->history->heal_until) return 0;
+        if (s->history->healed==target && (!s->realtime || s->now<s->history->heal_until)) return 0;
         if (obj_field_int32_get(target,OBJ_F_CRITTER_FLAGS)&(OCF_MECHANICAL|OCF_UNDEAD)) return 0;
         return hp<75 ? (100-hp)/3+(hp<30?22:0)+s->profile.healing/12 : 0;
     }
@@ -138,6 +138,7 @@ static void spell_option(AiWorldSnapshot* s, int spell, int64_t item, int cost, 
             value=aid_value(s,target,role);
             if (value && spell==SPELL_MAJOR_HEALING && health(target)<40) value+=8;
             if (value && spell==SPELL_HASTEN) value+=7;
+            if (value && role==RESTORE) value=value*ai_healing_weight(actor,target,spell)/100;
         }
     }
     if (value<=0 && !damage) return;

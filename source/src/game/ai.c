@@ -598,6 +598,18 @@ bool ai_heal_func(Ai* ai, int64_t obj, bool a3)
         return false;
     }
 
+    if (hp_ratio < (ai->danger_type == AI_DANGER_SOURCE_TYPE_NONE ? 90 : 70)) {
+        bool bandage;
+        item_obj = ai_party_healing_supply(ai->obj, obj, &bandage);
+        if (item_obj != OBJ_HANDLE_NULL) {
+            ai->danger_source = obj;
+            ai->item_obj = item_obj;
+            ai->action_type = bandage ? AI_ACTION_TYPE_USE_SKILL : AI_ACTION_TYPE_USE_ITEM;
+            if (bandage) ai->skill = SKILL_HEAL;
+            return true;
+        }
+    }
+
     if (ai->danger_type != AI_DANGER_SOURCE_TYPE_NONE) {
         if (ai_critter_fatigue_ratio(ai->obj) < 20) {
             mt_ai_create(&magictech_ai, ai->obj, MAGICTECH_AI_ACTION_FATIGUE_RECOVER);
@@ -615,7 +627,8 @@ bool ai_heal_func(Ai* ai, int64_t obj, bool a3)
     } else {
         if (hp_ratio < 90) {
             item_obj = skill_supplementary_item(ai->obj, BASIC_SKILL_HEAL);
-            if (ai_check_use_skill(ai->obj, obj, item_obj, BASIC_SKILL_HEAL) == AI_USE_SKILL_OK) {
+            if (ai_healing_item_allowed(ai->obj, item_obj)
+                && ai_check_use_skill(ai->obj, obj, item_obj, BASIC_SKILL_HEAL) == AI_USE_SKILL_OK) {
                 ai->danger_source = obj;
                 ai->item_obj = item_obj;
                 ai->action_type = AI_ACTION_TYPE_USE_SKILL;
@@ -2387,6 +2400,13 @@ bool sub_4ABF10(Ai* ai, S4ABF10* a2)
             }
         }
 
+        /* Explicit aid targets come from ai_heal_func. The native action
+         * list may contain either a spell or an inventory item. */
+        if ((a2->flags & 0x8) != 0
+            && (!ai_healing_item_allowed(ai->obj, entry->item_obj)
+                || !ai_healing_weight(ai->obj, obj, entry->spell))) {
+            continue;
+        }
         if (entry->spell == -1) {
             item_use_on_obj(ai->obj, entry->item_obj, obj);
             return true;

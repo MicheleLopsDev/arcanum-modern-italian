@@ -29,6 +29,7 @@
 #include "game/trap.h"
 #include "game/timeevent.h"
 #include "game/modern_ai_planner.h"
+#include "game/modern_diagnostic_log.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -68,10 +69,24 @@ typedef struct AiWorldSnapshot {
 static AiMemory memory[MEMORY_SIZE];
 static int cursor;
 
+/* Keep failed attempts per pair. Healing another companion must not erase
+ * the first one's resistance. Nothing here is serialized. */
+typedef struct ResistedHeal {
+    int64_t actor, target;
+    int round;
+    Uint64 until;
+} ResistedHeal;
+static ResistedHeal resisted_heals[MEMORY_SIZE];
+static int heal_cursor;
+static Uint64 last_heal_skip;
+
 void expert_ai_reset(void)
 {
     memset(memory, 0, sizeof(memory));
     cursor = 0;
+    memset(resisted_heals, 0, sizeof(resisted_heals));
+    heal_cursor = 0;
+    last_heal_skip = 0;
 }
 
 static AiMemory* recall(int64_t actor, bool create)
@@ -171,6 +186,71 @@ void expert_ai_observe(int64_t attacker, int64_t target, int damage, int type)
 static int health(int64_t obj)
 {
     return (int)(100LL * object_hp_current(obj) / SDL_max(1, object_hp_max(obj)));
+}
+
+static void trace_healing(const char* result, int resistance)
+{
+    const char* trace=SDL_getenv("ARCANUM_EXPERT_TRACE");
+    if (!trace || strcmp(trace,"1")) return;
+    Uint64 now=combat_clock_ms();
+    /* Outside combat the same patient can be considered on every heartbeat. */
+    if (!strcmp(result,"skip") || !strcmp(result,"wait")) {
+        if (last_heal_skip && now>=last_heal_skip && now-last_heal_skip<1000) return;
+        last_heal_skip=now;
+    }
+    char line[160];
+    snprintf(line,sizeof(line),"time_ms=%llu mode=%s resistance=%d result=%s",
+        (unsigned long long)now,combat_turn_based_is_active()?"turn":
+        combat_realtime_active()?"real_time":"idle",resistance,result);
+    modern_diagnostic_log_append("ArcanumModern/party-healing.log",
+        "ArcanumModern/party-healing.previous.log",line);
+}
+
+static bool party_heal(int64_t actor, int64_t target)
+{
+    return actor && target && actor!=target && !tig_net_is_active()
+        && obj_field_int32_get(actor,OBJ_F_TYPE)==OBJ_TYPE_NPC
+        && obj_type_is_critter(obj_field_int32_get(target,OBJ_F_TYPE))
+        && expert_ai_in_party(actor) && expert_ai_in_party(target);
+}
+
+static bool restorative(int spell)
+{
+    if (spell<0 || spell>=MT_SPELL_COUNT || !magictech_spells) return false;
+    const MagicTechInfoAI* ai=&magictech_spells[spell].ai;
+    return spell==SPELL_MINOR_HEALING || spell==SPELL_MAJOR_HEALING || spell==SPELL_REGENERATE
+        || ai->healing_light>=0 || ai->healing_medium>=0 || ai->healing_heavy>=0;
+}
+
+void ai_healing_resisted(int64_t actor, int64_t target, int spell)
+{
+    if (!restorative(spell) || !party_heal(actor,target)) return;
+    last_heal_skip=0;
+    resisted_heals[heal_cursor]=(ResistedHeal){actor,target,combat_turn_based_turn_get(),combat_clock_ms()+6000};
+    heal_cursor=(heal_cursor+1)%MEMORY_SIZE;
+    trace_healing("resisted",magictech_target_resistance(target));
+}
+
+static bool recent_resistance(int64_t actor, int64_t target)
+{
+    for (int i=0;i<MEMORY_SIZE;i++) {
+        const ResistedHeal* h=&resisted_heals[i];
+        if (h->actor==actor && h->target==target
+            && (combat_turn_based_is_active()?h->round==combat_turn_based_turn_get():combat_clock_ms()<h->until))
+            return true;
+    }
+    return false;
+}
+
+int ai_healing_weight(int64_t actor, int64_t target, int spell)
+{
+    if (!restorative(spell) || (magictech_spells[spell].flags&(MAGICTECH_IS_TECH|MAGICTECH_NO_RESIST))
+        || !party_heal(actor,target)) return 100;
+    int resistance=magictech_target_resistance(target);
+    bool resisted=recent_resistance(actor,target);
+    int weight=ai_magic_heal_weight(resistance,health(target),resisted);
+    if (!weight) trace_healing(resisted?"wait":"skip",resistance);
+    return weight;
 }
 
 static int enemy_index(const AiWorldSnapshot* s, int64_t obj)
@@ -309,6 +389,11 @@ static bool protected_item(int64_t item)
     return false;
 }
 
+bool ai_healing_item_allowed(int64_t actor, int64_t item)
+{
+    return !item || !expert_ai_in_party(actor) || !protected_item(item);
+}
+
 static void inventory_weapon(AiWorldSnapshot* s, int64_t item)
 {
     int64_t actor = s->profile.actor;
@@ -349,6 +434,50 @@ static bool clear_shot(int64_t actor, int64_t from, int64_t to)
 {
     int64_t block;
     return expert_ai_line(actor,from,to,&block) < 100 && !block;
+}
+
+/* Classic normally stops looking in the inventory as soon as it finds a
+ * known healing spell. Check the companion's own supplies first if the
+ * patient resists magic. The same path handles healing between battles. */
+int64_t ai_party_healing_supply(int64_t actor, int64_t target, bool* bandage)
+{
+    if (!party_heal(actor,target) || !magictech_spells
+        || (obj_field_int32_get(target,OBJ_F_CRITTER_FLAGS)&(OCF_MECHANICAL|OCF_UNDEAD))) return 0;
+    int risk=magictech_target_resistance(target);
+    if (risk<AI_HEAL_RISK && !recent_resistance(actor,target)) return 0;
+    int count=obj_field_int32_get(actor,OBJ_F_CRITTER_INVENTORY_NUM);
+    for (int i=0;i<count;i++) {
+        int64_t item=obj_arrayfield_handle_get(actor,OBJ_F_CRITTER_INVENTORY_LIST_IDX,i);
+        if (protected_item(item)) continue;
+        if (basic_skill_points_get(actor,BASIC_SKILL_HEAL)>0
+            && ai_check_use_skill(actor,target,item,SKILL_HEAL)==AI_USE_SKILL_OK
+            && (!combat_turn_based_is_active() || object_dist(actor,target)<=1)) {
+            *bandage=true;
+            trace_healing("bandage",risk);
+            return item;
+        }
+        if (obj_field_int32_get(item,OBJ_F_TYPE)!=OBJ_TYPE_FOOD
+            || obj_field_int32_get(item,OBJ_F_ITEM_SPELL_MANA_STORE)==0) continue;
+        int spell=mt_item_spell(item,0);
+        if (!restorative(spell) || !magictech_is_enabled(spell)) continue;
+        MagicTechInfo* info=&magictech_spells[spell];
+        TargetParams params=info->target_params[MAGICTECH_ACTION_BEGIN];
+        if (!(info->flags&MAGICTECH_IS_TECH) || (params.tgt&(TGT_SELF|TGT_OBJ_SELF))
+            || (info->item_triggers && !(info->item_triggers&(MT_ITEM_TRIG_ITEM_USED|MT_ITEM_TRIG_USER_ACTIVATE)))
+            || object_dist(actor,target)>magictech_get_range(spell)
+            || !clear_shot(actor,position(actor),position(target))) continue;
+        TargetContext ctx={0};
+        target_context_init(&ctx,NULL,actor);
+        ctx.params=&params;
+        ctx.source_loc=position(actor);
+        ctx.target_loc=ctx.orig_target_loc=position(target);
+        ctx.target_obj=ctx.orig_target_obj=target;
+        if (!target_preview(&ctx,false)) continue;
+        *bandage=false;
+        trace_healing("remedy",risk);
+        return item;
+    }
+    return 0;
 }
 
 /* Match the native attack animation's cover cutoff. */
@@ -954,6 +1083,7 @@ void expert_ai_act(const AiActorProfile* profile)
         s.points=combat_action_points_get();
         if (s.history->round!=s.round) {
             s.history->round=s.round;
+            s.history->healed=0;
             s.history->previous=s.history->destination=0;
             s.history->points=s.history->stalls=0;
             s.history->switched=false;
@@ -1054,6 +1184,16 @@ void expert_ai_act(const AiActorProfile* profile)
     }
     Uint64 planning_ms=SDL_GetTicks()-s.started;
     bool accepted=commit(&s,plan.first);
+    /* A remedy can still be resolving when the next decision starts.
+     * Do not follow it with an emergency cast on the same patient. */
+    if (accepted && s.history->actor==actor
+        && ((plan.first.kind==AI_USE && restorative(plan.first.detail))
+            || (plan.first.kind==AI_SKILL && plan.first.detail==SKILL_HEAL))
+        && party_heal(actor,plan.first.object)
+        && magictech_target_resistance(plan.first.object)>=AI_HEAL_RISK) {
+        s.history->healed=plan.first.object;
+        s.history->heal_until=s.now+1600;
+    }
     if (s.realtime && s.history->actor==actor) {
         AiMoveKind kind=plan.first.kind;
         if (accepted) {

@@ -103,6 +103,16 @@ engine's action point deductions in the debug output. A shot's projected
 difficulty uses the same range, light and obstruction rules as the actual
 shot. The planner estimates hidden armor.
 
+The same `ARCANUM_EXPERT_TRACE=1` setting records companion healing in
+`ArcanumModern/party-healing.log` for both AI modes and outside combat.
+The log rotates at 1 MiB. A `resisted` entry records a spell the patient
+actually resisted. A `wait` entry means the same healer will hold off on
+another magical heal for that patient until the next round or for six
+seconds of unpaused play outside turns. A `skip` entry means the healer
+judged the resistance too high. Repeated skips are rate-limited.
+`bandage` and `remedy` identify the supplies selected by the classic
+routine. For Expert combat, check the selected action in `expert-ai.log`.
+
 Run `python3 tests/test_expert_ai.py` for deterministic planning checks and
 paired synthetic duels. With a Linux Ninja build and a disposable installation
 marked by `.map-export-sandbox`, run

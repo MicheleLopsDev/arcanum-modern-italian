@@ -37,6 +37,11 @@ if args.run_expert:
     captures.mkdir(exist_ok=True)
     for mode in ("menu", "melee", "ally", "spell", "behind", "hidden", "gun", "resume", "heal",
                  "quest", "fire", "trap", "ward", "grenade", "splash", "wall",
+                 "medic-tech", "medic-neutral", "medic-risk", "medic-bandage", "medic-salve",
+                 "medic-classic", "medic-classic-salve", "medic-idle", "medic-idle-salve",
+                 "medic-risk-salve", "medic-idle-quest", "medic-idle-bandage",
+                 "medic-real-tech", "medic-real-neutral", "medic-real-salve",
+                 "medic-classic-risk", "medic-real-risk", "medic-idle-risk",
                  "rt-melee", "rt-duel", "rt-handoff", "rt-spell", "rt-behind", "rt-hidden",
                  "rt-gun", "rt-takeover", "rt-vanish", "rt-detect", "rt-heal", "rt-quest", "rt-fire", "rt-trap",
                  "rt-ward", "rt-grenade", "rt-splash", "rt-intercept", "rt-wall"):

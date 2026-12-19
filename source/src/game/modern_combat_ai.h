@@ -10,6 +10,10 @@ typedef struct AiActorProfile {
 } AiActorProfile;
 
 void expert_ai_reset(void);
+int ai_healing_weight(int64_t actor, int64_t target, int spell);
+void ai_healing_resisted(int64_t actor, int64_t target, int spell);
+int64_t ai_party_healing_supply(int64_t actor, int64_t target, bool* bandage);
+bool ai_healing_item_allowed(int64_t actor, int64_t item);
 bool expert_ai_realtime_ready(int64_t actor);
 bool expert_ai_throw_safe(int64_t actor, int64_t item, int64_t loc);
 bool expert_ai_in_party(int64_t obj);

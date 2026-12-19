@@ -1,6 +1,7 @@
 /* Linked with the engine and modern UI by build-companion-ai-check.py.
  * Each combat runs on a fresh starting map in a marked disposable copy. */
 #include "game/random.h"
+#include "game/modern_combat_ai.h"
 
 static void check_expert_shot(int64_t actor,int64_t victim,int64_t weapon)
 {
@@ -94,11 +95,110 @@ static void create_expert_fixture(void)
     assert(false);
 }
 
+static void check_party_healer(int64_t pc,int64_t actor,const char* mode)
+{
+    bool neutral=strstr(mode,"neutral")!=NULL;
+    bool risk=strstr(mode,"risk")!=NULL;
+    bool realtime=strstr(mode,"real")!=NULL;
+    bool bandage=strstr(mode,"bandage")!=NULL;
+    bool quest=strstr(mode,"quest")!=NULL;
+    bool salve=quest || strstr(mode,"salve")!=NULL;
+    bool stocked=strstr(mode,"stock")!=NULL;
+    bool ambient=strstr(mode,"idle")!=NULL;
+    bool classic=strstr(mode,"classic")!=NULL;
+    settings_set_value(&settings,MODERN_ALLY_AI_KEY,!classic);
+    settings_set_value(&settings,MODERN_AUTOSAVE_KEY,0);
+    int64_t loc=obj_field_int64_get(actor,OBJ_F_LOCATION);
+    sub_43E770(pc,location_make(LOCATION_GET_X(loc)+1,LOCATION_GET_Y(loc)),0,0);
+    stat_base_set(actor,STAT_INTELLIGENCE,18);
+    stat_base_set(actor,STAT_MAGICK_POINTS,1);
+    stat_base_set(actor,STAT_WILLPOWER,16);
+    stat_base_set(actor,STAT_DEXTERITY,14);
+    spell_college_level_set(actor,COLLEGE_NECROMANTIC_WHITE,1);
+    assert(spell_is_known(actor,SPELL_MINOR_HEALING));
+    stat_base_set(pc,STAT_TECH_POINTS,neutral?0:risk?12:30);
+    object_hp_damage_set(pc,object_hp_max(pc)-4);
+    object_set_current_aid(actor,tig_art_id_rotation_set(obj_field_int32_get(actor,OBJ_F_CURRENT_AID),object_rot(actor,pc)));
+    int64_t gift=0;
+    if(stocked){
+        /* A loaded companion can already carry a remedy. */
+        for(int i=0;i<obj_field_int32_get(actor,OBJ_F_CRITTER_INVENTORY_NUM);i++){
+            int64_t obj=obj_arrayfield_handle_get(actor,OBJ_F_CRITTER_INVENTORY_LIST_IDX,i);
+            if(obj_field_int32_get(obj,OBJ_F_DESCRIPTION)==BP_HEALING_SALVE)gift=obj;
+        }
+        assert(gift);
+    }
+    if(bandage || salve){
+        assert(object_create(sub_4685A0(bandage?BP_BANDAGES:BP_HEALING_SALVE),loc,&gift));
+        assert(item_transfer(gift,actor));
+        item_flags_set(gift,OIF_IDENTIFIED);
+        if(quest)obj_field_int32_set(gift,OBJ_F_DESCRIPTION,30014);
+        if(bandage)assert(basic_skill_points_set(actor,BASIC_SKILL_HEAL,4)==4);
+    }
+    int charges=bandage?obj_field_int32_get(gift,OBJ_F_GENERIC_USAGE_COUNT_REMAINING):0;
+    int fatigue=critter_fatigue_current(actor);
+    int cost=spell_cast_cost(SPELL_MINOR_HEALING,actor);
+    int resistance=magictech_target_resistance(pc);
+    printf("Healer %s resistance=%d\n",mode,resistance);
+    assert(resistance==(neutral?0:risk?66:100));
+    random_seed(1234);
+    if(ambient){
+        ai_process(actor);
+    }else{
+        int64_t enemy;
+        assert(object_create(sub_4685A0(BP_BASIC_MALE_NPC),location_make(LOCATION_GET_X(loc)+4,LOCATION_GET_Y(loc)-1),&enemy));
+        if(realtime)assert(sub_4B6C90(false));
+        combat_critter_activate_combat_mode(pc);
+        if(realtime){
+            assert(combat_realtime_active());
+            /* Keep melee and running costs out of the fatigue measurement. */
+            obj_field_int32_set(actor,OBJ_F_SPELL_FLAGS,obj_field_int32_get(actor,OBJ_F_SPELL_FLAGS)|OSF_ENTANGLED);
+            ai_timeevent_clear(enemy);
+            ai_timeevent_clear(actor);
+            ai_target_lock(actor,enemy);
+            sub_4AD790(actor,0);
+        }else{
+            combat_companion_ai_set(true);
+            combat_companion_ai_sync();
+            ai_target_lock(actor,enemy);
+            combat_turn_based_whos_turn_set(actor);
+        }
+    }
+    for(int i=0;i<380 && (ambient || realtime ? i<100 : combat_turn_based_whos_turn_get()==actor);i++){
+        modern_ui_tick();tig_ping();gamelib_ping();SDL_Delay(16);
+    }
+    int spent=fatigue-critter_fatigue_current(actor);
+    printf("Healer result hp=%d fatigue spent=%d cost=%d\n",object_hp_current(pc),spent,cost);
+    if(quest){
+        int64_t owner=0;
+        assert(obj_handle_is_valid(gift) && item_parent(gift,&owner) && owner==actor);
+        assert(object_hp_current(pc)==4 && spent<=0);
+    }
+    else if(bandage){
+        /* The native Heal roll can fail. A charge is spent on either outcome. */
+        assert(charges>0 && spent<=0);
+        assert(!obj_handle_is_valid(gift) || obj_field_int32_get(gift,OBJ_F_GENERIC_USAGE_COUNT_REMAINING)<charges);
+    }
+    else if(salve || stocked)assert(object_hp_current(pc)>4 && spent<=0);
+    else if(neutral)assert(object_hp_current(pc)>4 && spent>=cost);
+    else if(risk){
+        /* Classic consumes a different sequence of rolls. Here its emergency
+         * heal succeeds and lifts the patient above the critical threshold.
+         * Expert gets resisted. Neither should cast a second time. */
+        assert(spent==cost);
+        if(classic || ambient)assert(100*object_hp_current(pc)>30*object_hp_max(pc));
+        else assert(object_hp_current(pc)==4);
+        assert(ai_healing_weight(actor,pc,SPELL_MINOR_HEALING)==0);
+        assert(ai_healing_weight(actor,actor,SPELL_MINOR_HEALING)==100);
+    }else assert(object_hp_current(pc)==4 && spent<=0);
+}
+
 static void check_expert_combat(int64_t pc)
 {
     int64_t enemy=0,allies[8];
     assert(modern_followers_get(allies,8)>0);
     const char* mode=SDL_getenv("ARCANUM_CHECK_EXPERT_COMBAT");
+    if(!strncmp(mode,"medic-",6)){check_party_healer(pc,allies[0],mode);return;}
     bool realtime=!strncmp(mode,"rt-",3);
     if(realtime)mode+=3;
     bool duel=!strcmp(mode,"duel");

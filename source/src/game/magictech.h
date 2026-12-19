@@ -364,6 +364,7 @@ void sub_451070(MagicTechRunInfo* a1);
 void magictech_component_dispel(int64_t obj, int mt_id);
 void sub_452650(int64_t obj);
 void magictech_component_trait(int64_t obj, MagicTechComponentTrait* trait, int obj_type);
+int magictech_target_resistance(int64_t target_obj);
 int magictech_cast_spell_fail_chance(int64_t attacker_obj, int64_t target_obj, int spell);
 int magictech_use_item_fail_chance(int64_t attacker_obj, int64_t item_obj, int64_t target_obj);
 bool magictech_component_recharge(int64_t obj, int num, int max);

@@ -224,8 +224,26 @@ static int duel(unsigned seed, int first)
     return -1;
 }
 
+static void healing(void)
+{
+    assert(ai_magic_heal_weight(0,55,false)==100);
+    assert(ai_magic_heal_weight(-10,55,false)==100);
+    assert(ai_magic_heal_weight(37,31,false)==64);
+    assert(ai_magic_heal_weight(38,31,false)==0);
+    assert(ai_magic_heal_weight(38,30,false)>0);
+    assert(ai_magic_heal_weight(66,10,false)==35);
+    assert(ai_magic_heal_weight(66,10,true)==0);
+    assert(ai_magic_heal_weight(100,1,false)==0);
+    AiBattlefield f={.positions=1};
+    ai_offer(&f.options[0],(AiAction){.kind=AI_CAST,.cost=4,.utility=60*ai_magic_heal_weight(66,10,false)/100});
+    ai_offer(&f.options[0],(AiAction){.kind=AI_SKILL,.cost=4,.utility=57});
+    assert(ai_search(&f,4,20,1).first.kind==AI_SKILL);
+    assert(ai_realtime_search(&f,20,1).first.kind==AI_SKILL);
+}
+
 int main(void)
 {
+    healing();
     regroup();
     tied_targets();
     realtime_scenarios();
