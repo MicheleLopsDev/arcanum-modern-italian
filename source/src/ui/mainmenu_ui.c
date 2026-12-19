@@ -3063,6 +3063,8 @@ bool sub_543220(void)
         return false;
     }
     mainmenu_ui_gsi_loaded = true;
+    // Nothing to load leaves no "Loading..." without an outcome.
+    mainmenu_ui_feedback_loading();
 
     strncpy(name, path, 8);
     name[8] = '\0';

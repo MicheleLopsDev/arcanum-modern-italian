@@ -16,7 +16,7 @@ menu = (src / "ui/mainmenu_ui.c").read_text()
 main_source = (src / "main.c").read_text()
 start = gamelib.index('    save_diagnostic_phase = "finalize";')
 finalize = gamelib[start:gamelib.index("    ui_progressbar_update(MODULE_COUNT + 2);", start)]
-life = gamelib[gamelib.index("static bool progression_recovery_pending;"):gamelib.index("// 0x403410")]
+life = gamelib[gamelib.index("static bool last_load_recovered_progression;"):gamelib.index("// 0x403410")]
 wrapper = gamelib[gamelib.index("bool gamelib_load(const char* name)"):gamelib.index("// 0x403790")]
 autosave_write = autosave[autosave.index("static bool autosave_write(void)\n"):autosave.index("void modern_autosave_reset(void)")]
 menu_load = menu[menu.index("bool sub_5432B0(const char* name)\n"):menu.index("// 0x543380")]
@@ -376,8 +376,6 @@ static void autosave_remove_stage(void) {}
 static int tig_file_rename(const char* a, const char* b)
 {
     assert(strstr(a, autosave_stage) && strstr(b, "SlotA000"));
-    // Even at the final rename, an autosave not yet published must leave state pending.
-    assert(gamelib_progression_recovery_pending());
     return ++renamed == fail_rename ? -1 : 0;
 }
 static int tig_file_remove(const char* name) { assert(*name); return 0; }
@@ -467,7 +465,6 @@ static void check_strict_load(const unsigned char* bytes, size_t size)
     fixture(bytes, size);
     int diagnostics = log_count("event=load_finalize_failure detail=progression ");
     assert(!gamelib_load("Synthetic") && !gamelib_last_load_recovered_progression());
-    assert(!gamelib_progression_recovery_pending());
     assert(log_count("event=load_finalize_failure detail=progression ") == diagnostics + 1);
     assert(read_back(output) == size && memcmp(output, bytes, size) == 0);
 }
@@ -482,27 +479,28 @@ static void test_final_load(void)
     fixture(bytes, n);
 
     final_load_ok = false;
-    assert(!gamelib_load("Synthetic") && !gamelib_progression_recovery_pending() && !warnings);
+    assert(!gamelib_load("Synthetic") && !gamelib_last_load_recovered_progression() && !warnings);
     assert(log_count("event=load_finalize_recovery ") == 0);
     final_load_ok = true;
     assert(sub_5432B0("Synthetic") && gamelib_last_load_recovered_progression() && !feedback);
-    assert(gamelib_progression_recovery_pending() && warnings == 1);
+    assert(warnings == 1);
     assert(current.cap == 0 && current.rate == 100 && xp_remainder == 0
         && grace_remaining == expected_grace && awards == expected_awards);
     assert(log_count("event=load_finalize_recovery detail=progression_xpr1 phase=finalize ") == 1);
     assert(read_back(output) == n && memcmp(output, bytes, n) == 0);
 
+    /* Saving after a recovery writes the defaults through both save paths. */
     save_impl_ok = false;
-    assert(!gamelib_save("Manual","Synthetic") && gamelib_progression_recovery_pending());
-    assert(!autosave_write() && renamed == 0 && gamelib_progression_recovery_pending());
+    assert(!gamelib_save("Manual","Synthetic"));
+    assert(!autosave_write() && renamed == 0);
     save_impl_ok = true;
     fail_rename = 4; /* The staging save and archive members succeeded; metadata publish did not. */
-    assert(!autosave_write() && renamed == 4 && !pruned && gamelib_progression_recovery_pending());
+    assert(!autosave_write() && renamed == 4 && !pruned);
     fail_rename = renamed = 0;
-    assert(autosave_write() && renamed == 4 && pruned == 1 && !gamelib_progression_recovery_pending());
+    assert(autosave_write() && renamed == 4 && pruned == 1);
 
-    assert(gamelib_load("Synthetic") && gamelib_progression_recovery_pending() && warnings == 2);
-    assert(gamelib_save("Manual","Synthetic") && !gamelib_progression_recovery_pending());
+    assert(gamelib_load("Synthetic") && gamelib_last_load_recovered_progression() && warnings == 2);
+    assert(gamelib_save("Manual","Synthetic") && gamelib_last_load_recovered_progression());
 
     fixture(bytes, tail(bytes, p, "XPR1", 50, 75, 50));
     assert(sub_5432B0("Synthetic") && !gamelib_last_load_recovered_progression() && feedback == 1 && warnings == 2);
@@ -549,27 +547,27 @@ static void test_quickload(void)
     dispatch_quickload();
     assert(warnings == before + 1 && feedback == normal_feedback && loading_feedback == 1);
     assert(completed_feedback == 0 && saveinfo_cleanup == 1 && gamelib_last_load_recovered_progression());
-    assert(gamelib_progression_recovery_pending());
 
-    // This attempt stops before gamelib_load(), leaving the previous getter true.
+    // Nothing to load: no "Loading..." without an outcome, and the previous getter stays true.
     quickinfo_available = false;
     dispatch_quickload();
     assert(gamelib_last_load_recovered_progression() && warnings == before + 1);
-    assert(loading_feedback == 2 && completed_feedback == 0 && saveinfo_cleanup == 1);
-    assert(gamelib_progression_recovery_pending());
+    assert(loading_feedback == 1 && completed_feedback == 0 && saveinfo_cleanup == 1);
+    mainmenu_ui_active = true;
     quickinfo_available = true;
+    dispatch_quickload();
+    assert(loading_feedback == 1 && completed_feedback == 0 && saveinfo_cleanup == 1);
+    mainmenu_ui_active = false;
 
     fixture(bytes, p + 1);
     dispatch_quickload();
     assert(!gamelib_last_load_recovered_progression() && warnings == before + 1 && failed_feedback == 1);
-    assert(loading_feedback == 3 && completed_feedback == 0 && saveinfo_cleanup == 2);
-    assert(gamelib_progression_recovery_pending());
+    assert(loading_feedback == 2 && completed_feedback == 0 && saveinfo_cleanup == 2);
 
     fixture(bytes, tail(bytes, p, "XPR1", 50, 75, 50));
     dispatch_quickload();
     assert(!gamelib_last_load_recovered_progression() && warnings == before + 1 && feedback == normal_feedback + 1);
-    assert(loading_feedback == 4 && completed_feedback == 1 && saveinfo_cleanup == 3);
-    assert(!gamelib_progression_recovery_pending());
+    assert(loading_feedback == 3 && completed_feedback == 1 && saveinfo_cleanup == 3);
 }
 
 static void test_new_campaign(void)
@@ -577,21 +575,19 @@ static void test_new_campaign(void)
     unsigned char bytes[FILE_MAX];
     size_t p = prefix(bytes, 1, expected_grace, 1);
     fixture(bytes, tail(bytes, p, "XPR1", 1, 75, 50));
-    assert(gamelib_load("Previous") && gamelib_progression_recovery_pending());
-    assert(gamelib_last_load_recovered_progression());
+    assert(gamelib_load("Previous") && gamelib_last_load_recovered_progression());
 
     mainmenu_ui_start_new_game = false;
     dispatch_new_campaign();
-    assert(gamelib_progression_recovery_pending() && gamelib_last_load_recovered_progression());
+    assert(gamelib_last_load_recovered_progression());
 
     mainmenu_ui_start_new_game = true;
     dispatch_new_campaign();
-    assert(!mainmenu_ui_start_new_game);
-    assert(!gamelib_progression_recovery_pending() && !gamelib_last_load_recovered_progression());
+    assert(!mainmenu_ui_start_new_game && !gamelib_last_load_recovered_progression());
 
-    assert(gamelib_load("Previous") && gamelib_progression_recovery_pending());
+    assert(gamelib_load("Previous") && gamelib_last_load_recovered_progression());
     dispatch_new_campaign_without_shop();
-    assert(!gamelib_progression_recovery_pending() && !gamelib_last_load_recovered_progression());
+    assert(!gamelib_last_load_recovered_progression());
 }
 
 int main(void)
@@ -600,7 +596,7 @@ int main(void)
     test_final_load();
     test_quickload();
     test_new_campaign();
-    puts("PASS: strict XPR1 boundary; 42 recovered / 144 valid combinations; exact non-default round trip; campaign, F8 and publication lifecycle");
+    puts("PASS: strict XPR1 boundary; 42 recovered / 144 valid combinations; exact non-default round trip; campaign and F8 lifecycle");
     return 0;
 }
 '''

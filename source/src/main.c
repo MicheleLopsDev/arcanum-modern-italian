@@ -577,7 +577,7 @@ void main_loop(void)
                         }
                         break;
                     case SDL_SCANCODE_F8:
-                        mainmenu_ui_feedback_loading();
+                        // sub_543220() shows "Loading..." only once a quick save exists.
                         if (sub_543220() && !gamelib_last_load_recovered_progression()) {
                             mainmenu_ui_feedback_loading_completed();
                         }

@@ -151,7 +151,7 @@ static bool autosave_write(void)
     gamelib_save_log("autosave_begin", name);
     autosave_running = true;
     autosave_remove_stage();
-    if (!gamelib_save_staged(autosave_stage, description)) goto done;
+    if (!gamelib_save(autosave_stage, description)) goto done;
     for (unsigned int index = 0; index < sizeof(autosave_extensions) / sizeof(autosave_extensions[0]); index++) {
         snprintf(source, sizeof(source), "save\\%s%s", autosave_stage, autosave_extensions[index]);
         snprintf(destination, sizeof(destination), "save\\%s%s", name, autosave_extensions[index]);
@@ -162,7 +162,6 @@ static bool autosave_write(void)
     snprintf(destination, sizeof(destination), "save\\%s%s.gsi", name, description);
     if (tig_file_rename(source, destination) != 0) goto done;
     success = true;
-    gamelib_save_published();
     autosave_prune(generation);
 
 done:

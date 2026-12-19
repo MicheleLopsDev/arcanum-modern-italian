@@ -1170,13 +1170,7 @@ static bool gamelib_save_impl(const char* name, const char* description)
     return true;
 }
 
-static bool progression_recovery_pending;
 static bool last_load_recovered_progression;
-
-bool gamelib_progression_recovery_pending(void)
-{
-    return progression_recovery_pending;
-}
 
 bool gamelib_last_load_recovered_progression(void)
 {
@@ -1185,34 +1179,17 @@ bool gamelib_last_load_recovered_progression(void)
 
 void gamelib_begin_new_campaign(void)
 {
-    progression_recovery_pending = false;
     last_load_recovered_progression = false;
-}
-
-void gamelib_save_published(void)
-{
-    progression_recovery_pending = false;
-}
-
-static bool gamelib_save_logged(const char* name, const char* description, bool final_slot)
-{
-    save_diagnostic_phase = "begin";
-    gamelib_save_log("save_begin", name);
-    bool success = gamelib_save_impl(name, description);
-    if (success && final_slot) gamelib_save_published();
-    gamelib_save_log(success ? "save_success" : "save_failure", name);
-    save_diagnostic_phase = "idle";
-    return success;
 }
 
 bool gamelib_save(const char* name, const char* description)
 {
-    return gamelib_save_logged(name, description, true);
-}
-
-bool gamelib_save_staged(const char* name, const char* description)
-{
-    return gamelib_save_logged(name, description, false);
+    save_diagnostic_phase = "begin";
+    gamelib_save_log("save_begin", name);
+    bool success = gamelib_save_impl(name, description);
+    gamelib_save_log(success ? "save_success" : "save_failure", name);
+    save_diagnostic_phase = "idle";
+    return success;
 }
 
 // 0x403410
@@ -1409,10 +1386,6 @@ bool gamelib_load(const char* name)
     bool recovered_progression = false;
     bool success = gamelib_load_internal(name, &recovered_progression);
     last_load_recovered_progression = success && recovered_progression;
-    // A failed load does not commit a new campaign, even if it resets modules.
-    if (success) {
-        progression_recovery_pending = recovered_progression;
-    }
     if (last_load_recovered_progression) {
         gamelib_save_log("load_finalize_recovery", "progression_xpr1");
         // Every message handler copies the text before this returns.
