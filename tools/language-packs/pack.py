@@ -2,9 +2,11 @@
 """Build a reproducible language pack from text and speech resources."""
 import argparse
 import hashlib
+from itertools import islice
 import json
 from pathlib import Path
 import re
+import unicodedata
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
 SPEECH = re.compile(r'module/sound/speech/(?:[0-9]{5}/v[0-9]+_[mf]|slide/(?:v[0-9]+_[mf]|10second|deathsound))\.mp3')
@@ -52,7 +54,64 @@ AID_LITERAL_KEYS = frozenset((
 LOCALE = re.compile(r"[a-z]{2,3}(?:-[a-z]{2,8})*")
 
 
-def check_catalogue(raw):
+def require_nfc(value, location):
+    if not unicodedata.is_normalized('NFC', value):
+        raise ValueError(f'{location}: text is not Unicode NFC; normalize this field to NFC and rebuild')
+
+
+def resource_fields(text, dialogue):
+    # The engine scans from an opening brace to the next closing brace, even
+    # across lines. DLG (not MES) skips // comments between fields only.
+    start_token = re.compile(r'\{|//') if dialogue else re.compile(r'\{')
+    pos = 0
+    line = 1
+    while token := start_token.search(text, pos):
+        start = token.start()
+        line += text.count('\n', pos, start)
+        if token[0] == '//':
+            pos = text.find('\n', token.end())
+            if pos < 0:
+                return
+            continue
+        end = text.find('}', token.end())
+        if end < 0:
+            return
+        yield text[token.end():end], line
+        line += text.count('\n', token.end(), end)
+        pos = end + 1
+
+
+def check_resource_nfc(text, path):
+    dialogue = path.endswith('.dlg')
+    width = 7 if dialogue else 2
+    fields = resource_fields(text, dialogue)
+    # This is not a structural validator: check only complete records and do
+    # not impose a new grammar, re-serialize records, or touch their controls.
+    while len(record := tuple(islice(fields, width))) == width:
+        record_id, record_line = record[0]
+        record_id = record_id.strip()
+        where = f'record {record_id}' if re.fullmatch(r'[+-]?[0-9]{1,10}', record_id) else f'record at line {record_line}'
+        if dialogue:
+            # The third field is alternate NPC text only when IQ is empty;
+            # otherwise it is the player option's gender control. In the first
+            # text slot the engine also accepts these command prefixes (dialog.c:
+            # sub_416840 for NPC lines and sub_416C10 for player options).
+            npc = not record[3][0]
+            controls = ('g:', 'm:', 'r:') if npc else ('c:', 'd:', 'q:', 'r:', 't:', 'u:', 'x:', 'z:')
+            checks = []
+            if record[1][0][:2].lower() not in controls:
+                checks.append((1, 'DLG text'))
+            if npc:
+                checks.append((2, 'DLG alternate text'))
+        else:
+            checks = [(1, 'MES text')]
+
+        for index, field in checks:
+            value, line = record[index]
+            require_nfc(value, f'{path}:{line}: {where}, {field}')
+
+
+def check_catalogue(raw, *, path=None):
     keys = set()
     if len(raw) > 1024 * 1024 or raw.startswith(b'\xef\xbb\xbf'):
         raise ValueError('Use UTF-8 without a BOM, up to 1 MiB')
@@ -67,6 +126,8 @@ def check_catalogue(raw):
                 or (key in AID_LITERAL_KEYS and '@' in TOKEN.sub('', value))
                 or (key not in AID_LITERAL_KEYS and any(f.endswith('n') for f in FORMAT.findall(value)))):
             raise ValueError(f'Invalid or repeated translation on line {n}')
+        if path is not None:
+            require_nfc(value, f'{path}:{n}: TSV translation')
         keys.add(key)
     if not 0 < len(keys) <= 4096:
         raise ValueError('Expected 1 to 4096 entries')
@@ -133,9 +194,11 @@ def build(root, destination):
         if not name.startswith('notices/') and b'\0' in data:
             raise ValueError(name)
         if name == 'interface.tsv':
-            print(check_catalogue(data), 'translated interface strings')
+            print(check_catalogue(data, path=name), 'translated interface strings')
         elif meta['encoding'] == 'utf-8' and not name.startswith('notices/'):
-            data.decode('utf-8')
+            text = data.decode('utf-8')
+            if path.suffix in ('.mes', '.dlg'):
+                check_resource_nfc(text, name)
         files[name] = data
     if not any(not n.startswith('notices/') for n in files):
         raise ValueError('Missing translations')

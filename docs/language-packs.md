@@ -52,6 +52,8 @@ Use any combination of the following files. Remove the sample labels if you only
 
 Allow up to 4,096 resources at 8 MiB each, 64 MiB total for text and metadata, 256 MiB for speech and 320 MiB for the ZIP.
 
+Write translated text in Unicode NFC (precomposed where possible). The builder checks interface values and the text fields of UTF-8 MES/DLG resources. If it reports a location, normalize only that field to NFC and rebuild. The builder does not rewrite files, normalize English keys or DLG controls, or apply this check to legacy-encoded campaign resources.
+
 Keep resource paths lowercase. Preserve dialogue conditions, result scripts, coordinates, numeric IDs and field counts. The engine reads the original stat and spell identifiers from the installed game. Test your resource encoding independently of the UTF-8 catalogue. An explicit `ARCANUM_GAME_ENCODING` overrides the pack's resource encoding.
 
 ## 4. Build and test
