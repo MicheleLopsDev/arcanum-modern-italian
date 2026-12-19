@@ -47,18 +47,20 @@ static int pad_screen(void)
 static void pad_save(void)
 {
     FILE* f=fopen("modern-ui/gamepad.ini.tmp","w");if(!f)return;
-    fprintf(f,"Enabled=%d\nRumble=%d\nDeadzone=%d\nCursorSpeed=%d\n",
-        (int)gamepad.enabled,(int)gamepad.rumble,gamepad.deadzone,gamepad.cursor_speed);
+    fprintf(f,"Enabled=%d\nRumble=%d\nDeadzone=%d\nCursorSpeed=%d\nSwapConfirm=%d\n",
+        (int)gamepad.enabled,(int)gamepad.rumble,gamepad.deadzone,gamepad.cursor_speed,(int)gamepad.swap_confirm);
     if(fclose(f)==0)SDL_RenamePath("modern-ui/gamepad.ini.tmp","modern-ui/gamepad.ini");
 }
 
 static void pad_load(void)
 {
+    gamepad.swap_confirm=false;
     FILE* f=fopen("modern-ui/gamepad.ini","r");if(!f)return;
     char line[128];int value;
     while(fgets(line,sizeof(line),f)) {
         if(sscanf(line,"Enabled=%d",&value)==1 && (value==0 || value==1))gamepad.enabled=value!=0;
         else if(sscanf(line,"Rumble=%d",&value)==1 && (value==0 || value==1))gamepad.rumble=value!=0;
+        else if(sscanf(line,"SwapConfirm=%d",&value)==1 && (value==0 || value==1))gamepad.swap_confirm=value!=0;
         else if(sscanf(line,"Deadzone=%d",&value)==1)gamepad.deadzone=SDL_clamp(value,5,40);
         else if(sscanf(line,"CursorSpeed=%d",&value)==1)gamepad.cursor_speed=SDL_clamp(value,25,200);
     }
@@ -74,7 +76,7 @@ static void draw_pad_options(float x,float y,float w)
             tr("Valider / interagir","Confirm / interact"),menu_text(54),key_label(KB_INVENTORY),key_label(KB_COMBAT),
             tr("Raccourcis / barre Alt","Quick slots / Alt bar"),tr("Roue des menus (maintenir)","Menu wheel (hold)"),tr("Menu / journal","Menu / journal"),tr("Dézoomer / zoomer","Zoom out / in")};
         const char* values[]={tr("Stick gauche / croix","Left stick / D-pad"),tr("Stick droit","Right stick"),
-            modern_pad_button_name(&gamepad,SDL_GAMEPAD_BUTTON_SOUTH),modern_pad_button_name(&gamepad,SDL_GAMEPAD_BUTTON_EAST),
+            modern_pad_button_name(&gamepad,modern_pad_confirm(&gamepad)),modern_pad_button_name(&gamepad,modern_pad_back(&gamepad)),
             modern_pad_button_name(&gamepad,SDL_GAMEPAD_BUTTON_WEST),modern_pad_button_name(&gamepad,SDL_GAMEPAD_BUTTON_NORTH),
             "LB / LB + LT","RB / R1","Start / Back","LT / RT"};
         for(int i=0;i<10;i++) {
@@ -82,17 +84,25 @@ static void draw_pad_options(float x,float y,float w)
             button_label(0,values[i],(SDL_FRect){x+option_label_width(w),row,w-option_label_width(w),36},false,GOLD);
         }
     } else {
-        option_row(x,y+239,w,tr("Support manette","Gamepad support"),true);
-        option_button((SDL_FRect){x+option_label_width(w),y+242,220,36},463,gamepad.enabled?tr("Activé","Enabled"):tr("Désactivé","Disabled"),false,true);
-        option_row(x,y+295,w,tr("Vibrations","Vibration"),true);
-        option_button((SDL_FRect){x+option_label_width(w),y+298,220,36},464,gamepad.rumble?tr("Activées","Enabled"):tr("Désactivées","Disabled"),false,true);
-        char value[32];snprintf(value,sizeof(value),"%d %%",gamepad.deadzone);
-        option_choice(x,y+351,w,tr("Zone morte des sticks","Stick dead zone"),value,465,466,gamepad.deadzone>5,gamepad.deadzone<40,true);
+        option_row(x,y+232,w,tr("Support manette","Gamepad support"),true);
+        option_button((SDL_FRect){x+option_label_width(w),y+235,220,36},463,gamepad.enabled?tr("Activé","Enabled"):tr("Désactivé","Disabled"),false,true);
+        option_row(x,y+280,w,tr("Vibrations","Vibration"),true);
+        option_button((SDL_FRect){x+option_label_width(w),y+283,220,36},464,gamepad.rumble?tr("Activées","Enabled"):tr("Désactivées","Disabled"),false,true);
+        option_row(x,y+328,w,tr("Valider / Retour","Confirm / Back"),true);
+        char value[64];
+        snprintf(value,sizeof(value),"%s / %s",modern_pad_button_name(&gamepad,modern_pad_confirm(&gamepad)),
+            modern_pad_button_name(&gamepad,modern_pad_back(&gamepad)));
+        option_button((SDL_FRect){x+option_label_width(w),y+331,220,36},472,value,false,true);
+        snprintf(value,sizeof(value),"%d %%",gamepad.deadzone);
+        option_choice(x,y+376,w,tr("Zone morte des sticks","Stick dead zone"),value,465,466,gamepad.deadzone>5,gamepad.deadzone<40,true);
         snprintf(value,sizeof(value),"%d %%",gamepad.cursor_speed);
-        option_choice(x,y+407,w,tr("Vitesse du curseur","Pointer speed"),value,467,468,gamepad.cursor_speed>25,gamepad.cursor_speed<200,true);
-        menu_paragraph(tr("X (inventaire, sorts, compétences) : affecter un raccourci. Y (inventaire) : utiliser / transférer. Carte : stick gauche. Clic stick droit / gauche : cible suivante / fin du tour. A / B / Start : passer une vidéo.",
-            "X (inventory, spells, skills): assign a quick slot. Y (inventory): use / transfer. Map: left stick. Right / left stick click: next target / end turn. A / B / Start: skip a movie."),
-            (SDL_FRect){x,y+477,w,162},0,MUTED);
+        option_choice(x,y+424,w,tr("Vitesse du curseur","Pointer speed"),value,467,468,gamepad.cursor_speed>25,gamepad.cursor_speed<200,true);
+        char help[1024];
+        snprintf(help,sizeof(help),tr("%s : affecter un raccourci. %s : utiliser ou transférer. L3 : tout récupérer ou finir le tour. R3 : cible suivante. Carte : stick gauche. %s / %s / Start : passer une vidéo.",
+            "%s: assign a quick slot. %s: use or transfer. L3: take all loot or end turn. R3: next target. Map: left stick. %s / %s / Start: skip a movie."),
+            modern_pad_button_name(&gamepad,SDL_GAMEPAD_BUTTON_WEST),modern_pad_button_name(&gamepad,SDL_GAMEPAD_BUTTON_NORTH),
+            modern_pad_button_name(&gamepad,modern_pad_confirm(&gamepad)),modern_pad_button_name(&gamepad,modern_pad_back(&gamepad)));
+        menu_paragraph(help,(SDL_FRect){x,y+474,w,162},0,MUTED);
     }
     button((SDL_FRect){x,y+648,36,36},469,"<",-1,false,pad_options_page>0);
     button_label(1,pad_options_page?"2 / 2":"1 / 2",(SDL_FRect){x+40,y+645,66,42},true,GOLD);
@@ -102,13 +112,18 @@ static void draw_pad_options(float x,float y,float w)
 
 static bool pad_options_action(int action)
 {
-    if(action<463 || action>471)return false;
+    if(action<463 || action>472)return false;
     if(action==463){gamepad.enabled=!gamepad.enabled;modern_pad_barrier(&gamepad);}
     if(action==464)gamepad.rumble=!gamepad.rumble;
     if(action==465 || action==466)gamepad.deadzone=SDL_clamp(gamepad.deadzone+(action==465?-1:1),5,40);
     if(action==467 || action==468)gamepad.cursor_speed=SDL_clamp(gamepad.cursor_speed+(action==467?-25:25),25,200);
     if(action==469 || action==470)pad_options_page=action==469?0:1;
     if(action==471){gamepad.enabled=gamepad.rumble=true;gamepad.deadzone=18;gamepad.cursor_speed=100;}
+    if(action==471 || action==472) {
+        gamepad.swap_confirm=action==472 && !gamepad.swap_confirm;
+        modern_pad_barrier(&gamepad);
+        modern_pad_log("swap-confirm",gamepad.swap_confirm,modern_pad_confirm(&gamepad));
+    }
     if(!gamepad.rumble || !gamepad.enabled)if(gamepad.device)SDL_RumbleGamepad(gamepad.device,0,0,0);
     pad_save();return true;
 }
@@ -232,7 +247,7 @@ static void pad_move_focus(int dx,int dy)
     }
     bool toggle=pad_options() && ((pad_graphics() && action==429)
         || (options_tab==0 && (action==447 || action==417 || action==419))
-        || (options_tab==3 && key_gamepad && (action==463 || action==464)));
+        || (options_tab==3 && key_gamepad && (action==463 || action==464 || action==472)));
     if(dx && (pair>=0 || toggle)) {
         int adjust=pair>=0?pair+(dx>0):action;
         if(pad_action_available(adjust)) {
@@ -394,7 +409,11 @@ static int64_t pad_front_target(int64_t actor)
     if(!location_in_dir(from,rotation,&ahead))return 0;
     float fx=LOCATION_GET_X(ahead)-LOCATION_GET_X(from),fy=LOCATION_GET_Y(ahead)-LOCATION_GET_Y(from);
     float best=1000;int64_t selected=0;
-    ObjectList list;object_list_vicinity(actor,OBJ_TM_CRITTER|OBJ_TM_CONTAINER|OBJ_TM_PORTAL|OBJ_TM_ITEM|OBJ_TM_SCENERY,&list);
+    /* The preview and Confirm only need tiles within three steps. */
+    int64_t x=LOCATION_GET_X(from),y=LOCATION_GET_Y(from),limit_x,limit_y;
+    location_limits_get(&limit_x,&limit_y);
+    LocRect nearby={SDL_max(0,x-3),SDL_max(0,y-3),SDL_min(limit_x-1,x+3),SDL_min(limit_y-1,y+3)};
+    ObjectList list;object_list_rect(&nearby,OBJ_TM_CRITTER|OBJ_TM_CONTAINER|OBJ_TM_PORTAL|OBJ_TM_ITEM|OBJ_TM_SCENERY,&list);
     for(ObjectNode* n=list.head;n;n=n->next) {
         int64_t obj=n->obj;
         if(obj_field_int32_get(obj,OBJ_F_TYPE)==OBJ_TYPE_SCENERY) {
@@ -451,6 +470,75 @@ static void pad_world_activate(void)
         (int)(mouse_y*hrp_iso_window_height_get()/canvas_h));
 }
 
+/* Dispatch the visible tab's own action and keep focus on it after redraw. */
+static void pad_select_tab(int action)
+{
+    for(int i=0;i<pad_focus_count;i++)if(pad_focus_nodes[i].action==action) {
+        pad_focus_index=i;
+        pad_cursor_mode=false;
+        SDL_FRect r=pad_focus_nodes[i].rect;
+        mouse_x=r.x+r.w/2;mouse_y=r.y+r.h/2;
+        pad_activate_focus(false);
+        return;
+    }
+}
+
+static bool pad_cycle_menu(int step)
+{
+    if(pad_draw_context!=pad_screen() || confirming_menu || tutorial_choosing || expert_invite
+        || portrait_editor.active || album.pages || save_directory_open)return true;
+    if(journal) {
+        pad_select_tab(100+(chapter+step+8)%8);
+        return true;
+    }
+    if(native_panel()==7) {
+        ModernSchematic scheme;
+        if(modern_schematic_state(&scheme))pad_select_tab(930+(scheme.tech+step+8)%8);
+        return true;
+    }
+    if(native_panel()==5 && selector==1) {
+        int page=step>0?1111:1110;
+        if(pad_action_available(page))pending_action=page;
+        return true;
+    }
+    if(!native_menu())return false;
+    int type=mainmenu_ui_window_type_get();
+    if(type==MM_WINDOW_OPTIONS) {
+        if(modern_graphics.deadline || key_edit>=0)return true;
+        /* Within the binding list, visit remaining pages before leaving the tab. */
+        if(options_tab==3 && (pad_focus_index<0 || pad_focus_nodes[pad_focus_index].action!=418)) {
+            int page=key_gamepad?(step>0?470:469):(step>0?420:419);
+            if(pad_action_available(page)) {
+                key_options_action(page);
+                return true;
+            }
+        }
+        pad_select_tab(options_actions[(options_tab+1+step+5)%5]);
+        return true;
+    }
+    if(type==MM_WINDOW_NEW_CHAR || type==MM_WINDOW_PREGEN_CHAR) {
+        if(background_editor) {
+            const int actions[]={593,618,619,594};
+            int tab=background_equipment?3:SDL_min(2,background_rules_mode);
+            pad_select_tab(actions[(tab+step+4)%4]);
+        } else pad_select_tab(530+(description_tab+step+3)%3);
+        return true;
+    }
+    if(type==MM_WINDOW_MAINMENU || type==MM_WINDOW_SINGLE_PLAYER || type==MM_WINDOW_PICK_NEW_OR_PREGEN
+        || type==MM_WINDOW_MAINMENU_IN_PLAY || type==MM_WINDOW_MAINMENU_IN_PLAY_LOCKED || type==MM_WINDOW_26) {
+        /* These menus have a vertical list. Never execute a choice on a shoulder press. */
+        if(pad_focus_count>1) {
+            pad_focus_index=(pad_focus_index+step+pad_focus_count)%pad_focus_count;
+            pad_cursor_mode=false;
+            PadFocus* node=&pad_focus_nodes[pad_focus_index];
+            mouse_x=node->rect.x+node->rect.w/2;mouse_y=node->rect.y+node->rect.h/2;
+            menu_hover_sound(node->action);
+        }
+        return true;
+    }
+    return false;
+}
+
 static void pad_ui_tick(void)
 {
     Uint64 now=SDL_GetTicks();
@@ -468,10 +556,10 @@ static void pad_ui_tick(void)
     Uint32 pressed=gamepad.pressed,released=gamepad.released;
     modern_pad_clear_edges(&gamepad);
     if(!gamepad.active){pad_radial=false;return;}
-    if(pressed&PAD_BUTTON(SDL_GAMEPAD_BUTTON_EAST)){pad_cancel();return;}
+    if(pressed&PAD_BUTTON(modern_pad_back(&gamepad))){pad_cancel();return;}
     if(tutorial_pad_visible && tutorial_next_rect.w>0 && !native_menu() && !pad_radial && !pad_binding.type
         && ((pressed&PAD_BUTTON(SDL_GAMEPAD_BUTTON_BACK)) ||
-            ((pressed&PAD_BUTTON(SDL_GAMEPAD_BUTTON_SOUTH)) && pad_cursor_mode && inside(tutorial_next_rect,mouse_x,mouse_y)))){
+            ((pressed&PAD_BUTTON(modern_pad_confirm(&gamepad))) && pad_cursor_mode && inside(tutorial_next_rect,mouse_x,mouse_y)))){
         tutorial_skip=true;
         modern_pad_barrier(&gamepad);
         return;
@@ -515,12 +603,21 @@ static void pad_ui_tick(void)
         if(sector>=0)pad_binding_slot=sector;
         if(pressed&PAD_BUTTON(SDL_GAMEPAD_BUTTON_DPAD_RIGHT))pad_binding_slot=(pad_binding_slot+1)%10;
         if(pressed&PAD_BUTTON(SDL_GAMEPAD_BUTTON_DPAD_LEFT))pad_binding_slot=(pad_binding_slot+9)%10;
-        if(pressed&PAD_BUTTON(SDL_GAMEPAD_BUTTON_SOUTH)) {
+        if(pressed&PAD_BUTTON(modern_pad_confirm(&gamepad))) {
             pad_binding.slot=pad_binding_slot+(gamepad.left_trigger?10:0);binding_pending=pad_binding;
             modern_pad_log("bind",pad_binding.type,pad_binding.slot);
             pad_binding.type=HOTKEY_NONE;modern_pad_barrier(&gamepad);
         }
         return;
+    }
+    if(modal && native_panel()==2 && (pressed&PAD_BUTTON(SDL_GAMEPAD_BUTTON_LEFT_STICK))
+        && pad_draw_context==screen && intgame_mode_get()!=INTGAME_MODE_QUANTITY && pad_action_available(2407)) {
+        ModernInventory inv;
+        if(modern_inventory_state(&inv) && inv.mode==INVEN_UI_MODE_LOOT && inv.transfer_all) {
+            pending_action=2407;
+            modern_pad_log("loot-all",screen,pending_action);
+            return;
+        }
     }
     if(modal && (native_panel()==2 || native_panel()==5) && (pressed&PAD_BUTTON(SDL_GAMEPAD_BUTTON_WEST))) {
         if(!pad_cursor_mode && pad_focus_index>=0) {
@@ -560,7 +657,7 @@ static void pad_ui_tick(void)
             pad_cursor_mode=false;
             if(!combat_critter_is_combat_mode_active(combat_input_actor()))pad_target=0;
         }
-        if(pressed&PAD_BUTTON(SDL_GAMEPAD_BUTTON_SOUTH))pad_world_activate();
+        if(pressed&PAD_BUTTON(modern_pad_confirm(&gamepad)))pad_world_activate();
         tactical_pressed_actor=combat_input_actor();
         if(pressed&PAD_BUTTON(SDL_GAMEPAD_BUTTON_WEST))pending_action=tactical_active()?1104:2;
         if(pressed&PAD_BUTTON(SDL_GAMEPAD_BUTTON_BACK))pending_action=0;
@@ -589,14 +686,13 @@ static void pad_ui_tick(void)
             pad_move_focus(dx,dy);pad_repeat_at=now+(direction!=pad_repeat_direction?350:110);
         }
         pad_repeat_direction=direction;
-        if(pressed&PAD_BUTTON(SDL_GAMEPAD_BUTTON_SOUTH))pad_activate_focus(false);
+        if(pressed&PAD_BUTTON(modern_pad_confirm(&gamepad)))pad_activate_focus(false);
         if(pressed&PAD_BUTTON(SDL_GAMEPAD_BUTTON_NORTH) && native_panel()==2)pad_activate_focus(true);
         if(pressed&(PAD_BUTTON(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)|PAD_BUTTON(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER))) {
             bool next=(pressed&PAD_BUTTON(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER))!=0;
             SDL_Event page={0};page.type=SDL_EVENT_KEY_DOWN;page.key.scancode=next?SDL_SCANCODE_PAGEDOWN:SDL_SCANCODE_PAGEUP;
-            if(native_menu() && mainmenu_ui_window_type_get()==MM_WINDOW_OPTIONS && options_tab==3) {
-                if(key_gamepad)pad_options_page=next?1:0;else key_options_action(next?420:419);
-            } else if(pad_sheet()) {
+            if(pad_cycle_menu(next?1:-1))return;
+            if(pad_sheet()) {
                 int action=pad_focus_index>=0?pad_focus_nodes[pad_focus_index].action:-1;
                 int section=action>=690 && action<696?0:action>=696 && action<700?1:2;
                 const int starts[]={692,696,651};int desired=starts[(section+(next?1:2))%3];
@@ -654,6 +750,34 @@ static void pad_glyph(SDL_FRect r,SDL_GamepadButton button)
 
 #include "modern_gamepad_wheel.inc"
 
+static void pad_draw_interaction(void)
+{
+    if(pad_cursor_mode || party_menu_obj || !pad_world_ready() || intgame_mode_get()!=INTGAME_MODE_MAIN || tactical_active())return;
+    int64_t actor=combat_input_actor();
+    if(!actor || !critter_is_active(actor) || combat_critter_is_combat_mode_active(actor))return;
+    int64_t obj=pad_front_target(actor);
+    if(!obj)return;
+    TigRect rect;object_get_rect(obj,0,&rect);
+    float sx=canvas_w/hrp_iso_window_width_get(),sy=canvas_h/hrp_iso_window_height_get();
+    SDL_FRect bounds={rect.x*sx-3,rect.y*sy-3,rect.width*sx+6,rect.height*sy+6};
+    outline(bounds,(SDL_Color){GOLD.r,GOLD.g,GOLD.b,180});
+    char raw[MAX_STRING]="";
+    object_examine(obj,player_get_local_pc_obj(),raw);
+    const char* name=game_text(raw);
+    float width=*name?fminf(420,text_measure(0,name)+54):38;
+    float height=fmaxf(38,text_line_height()+6);
+    float left=SDL_clamp(bounds.x+(bounds.w-width)/2,4,canvas_w-width-4);
+    float top=bounds.y;
+    /* A small item can be hidden behind the actor's sprite. */
+    TigRect player;object_get_rect(actor,0,&player);
+    if(left<(player.x+player.width)*sx && left+width>player.x*sx && top-height<(player.y+player.height)*sy)
+        top=fminf(top,player.y*sy);
+    SDL_FRect prompt={left,SDL_clamp(top-height-5,4,canvas_h-height-4),width,height};
+    fill(prompt,(SDL_Color){12,9,7,225});
+    pad_glyph((SDL_FRect){left+5,prompt.y+(height-28)/2,28,28},modern_pad_confirm(&gamepad));
+    if(*name)text_compact(name,left+42,prompt.y+(height-text_line_height())/2,width-50,false,MENU_IVORY);
+}
+
 static void pad_draw(void)
 {
     pad_collect_focus();
@@ -668,7 +792,7 @@ static void pad_draw(void)
         TigRect target;object_get_rect(pad_target,0,&target);
         float sx=canvas_w/hrp_iso_window_width_get(),sy=canvas_h/hrp_iso_window_height_get();
         outline((SDL_FRect){target.x*sx-4,target.y*sy-4,target.width*sx+8,target.height*sy+8},GOLD);
-    }
+    } else if(!pad_modal())pad_draw_interaction();
     bool modal=pad_modal();
     bool binding=native_panel()==2 || native_panel()==5;
     bool combat=!modal && combat_critter_is_combat_mode_active(player_get_local_pc_obj());
@@ -678,9 +802,9 @@ static void pad_draw(void)
     float y=modal?8:tactical_active()?154:top_bar_rect(0,0,0,TOP_BAR_SOURCE_HEIGHT).h+8;
     SDL_FRect strip={x,y,width,modal?40:76};if(modal)fill(strip,(SDL_Color){12,9,7,220});
     float first=modal?x:x+(width-(combat?980:360))/2;
-    pad_glyph((SDL_FRect){first+8,y+6,28,28},SDL_GAMEPAD_BUTTON_SOUTH);
+    pad_glyph((SDL_FRect){first+8,y+6,28,28},modern_pad_confirm(&gamepad));
     button_label(0,modal?tr("Valider","Confirm"):pad_aiming()?tr("Viser","Target"):combat?tr("Attaquer","Attack"):tr("Interagir","Interact"),(SDL_FRect){first+44,y+2,125,36},true,GOLD);
-    pad_glyph((SDL_FRect){first+188,y+6,28,28},SDL_GAMEPAD_BUTTON_EAST);
+    pad_glyph((SDL_FRect){first+188,y+6,28,28},modern_pad_back(&gamepad));
     button_label(0,tr("Retour","Back"),(SDL_FRect){first+224,y+2,125,36},true,GOLD);
     if(combat) {
         pad_glyph((SDL_FRect){first+368,y+6,28,28},SDL_GAMEPAD_BUTTON_NORTH);
@@ -692,7 +816,7 @@ static void pad_draw(void)
         button_label(0,tr("Haut/bas : ligne · Gauche/droite : valeur · LB/RB : zone","Up/down: row · Left/right: value · LB/RB: section"),
             (SDL_FRect){x+365,y+2,width-373,36},true,MUTED);
     } else if(pad_options()) {
-        button_label(0,tr("Haut / bas : ligne · Gauche / droite : régler","Up / down: row · Left / right: adjust"),
+        button_label(0,tr("Haut/bas : ligne · Gauche/droite : régler · LB/RB : onglets","Up/down: row · Left/right: adjust · LB/RB: tabs"),
             (SDL_FRect){x+365,y+2,width-373,36},true,MUTED);
     } else if(binding) {
         pad_glyph((SDL_FRect){x+368,y+6,28,28},SDL_GAMEPAD_BUTTON_WEST);

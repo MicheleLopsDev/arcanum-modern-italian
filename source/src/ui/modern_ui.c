@@ -155,6 +155,7 @@ static size_t line_count, line_capacity;
 static bool enabled, in_game, hud, journal, searching, dirty;
 static bool click_captured;
 static bool menu_suspended;
+static const int options_actions[]={407,406,408,409,418};
 static int options_tab=-1;
 static mes_file_handle_t option_boolean_file=MES_FILE_HANDLE_INVALID;
 static mes_file_handle_t combat_mode_file=MES_FILE_HANDLE_INVALID;
@@ -2243,13 +2244,12 @@ static void draw_menu(void)
     ModernGraphics* g=&modern_graphics;
     bool pending=g->deadline!=0;
     float ox=x+64,ow=w-128;
-    const int actions[]={407,406,408,409,418};
     const char* tabs[]={tr("Graphismes","Graphics"),menu_text(4000),menu_text(4001),menu_text(4002),tr("Raccourcis","Key bindings")};
     float tab_width=(ow-24)/5;
     for(int i=0;i<5;i++){
         SDL_FRect tab={ox+i*(tab_width+6),y+83,tab_width,44};
         bool active=options_tab==i-1;
-        option_button(tab,actions[i],tabs[i],active,!pending);
+        option_button(tab,options_actions[i],tabs[i],active,!pending);
         if(active)rule(tab.x+6,tab.y+tab.h-2,tab.w-12,GOLD);
     }
     if(options_tab==3)draw_key_options(ox,y,ow);
@@ -2337,7 +2337,7 @@ static void draw_menu(void)
 
         option_row(ox,y+310,ow,tr("Cartes HD","HD maps"),true);
         option_button((SDL_FRect){ox+option_label_width(ow),y+313,ow-option_label_width(ow),36},446,
-            tr("Lancer la génération…","Start generation…"),false,!pending);
+            tr("Générer (environ 8 Go)","Generate (about 8 GB)"),false,!pending);
         option_section(ox,y+365,ow,tr("Déplacements","Movement"));
         option_row(ox,y+405,ow,tr("Mode de caméra","Camera mode"),true);
         option_button((SDL_FRect){ox+option_label_width(ow),y+408,206,36},429,follow_camera?tr("Vue suivie","Follow Camera"):tr("Libre","Free"),false,!pending);
@@ -2480,7 +2480,7 @@ static bool world_zoom_allowed(void)
 }
 bool modern_follow_camera_active(void)
 {
-    return (follow_camera || (gamepad.enabled && gamepad.active)) && world_zoom_allowed() && !menu_suspended
+    return follow_camera && world_zoom_allowed() && !menu_suspended
         && !slide_ui_is_active() && !tactical_active();
 }
 
@@ -3661,7 +3661,10 @@ static bool pad_walk_tick(void)
     }
     bool run=stick.length>=0.65f && critter_encumbrance_level_get(actor)<4;
     if(!walking || follow_walk.pc!=actor || running!=run) {
-        if(!walking || running!=run)follow_walk_log("pad-route",actor,-1,0,0,run);
+        if(!walking || running!=run) {
+            modern_pad_log("stick-motion",modern_follow_camera_active(),run);
+            follow_walk_log("pad-route",actor,-1,0,0,run);
+        }
         follow_walk_stop();retry_at=0;
     }
     walking=true;running=run;

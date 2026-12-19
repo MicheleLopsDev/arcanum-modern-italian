@@ -154,15 +154,14 @@ may leave no report.
 
 ### Local maps
 
-On first launch, Renaissance prepares detailed local maps from your game files.
-Allow about **8 GB** for Arcanum and Vormantown, plus temporary working space.
-Choose **Play now** to use the original maps; preparation resumes next launch.
-Choose **Skip and don’t ask again** to disable automatic preparation.
-Use **Options > Graphics > HD maps > Start generation** to resume manually.
-Completed maps are reused.
+When HD maps are missing, Renaissance asks whether to generate them from your
+game files. Allow about **8 GB** for Arcanum and Vormantown, plus temporary
+working space. Choose **Play now** to use the original maps or **Skip and don’t
+ask again** to hide the prompt.
 
-If preparation fails, check `modern-ui/.map-work/generation.log` in the game
-folder. **Play now** remains available.
+Start or resume generation from **Options → Graphics → HD maps**. Completed
+tiles are reused. If preparation fails, check `modern-ui/.map-work/generation.log`
+in the game folder.
 
 ### Unofficial Arcanum Patch (UAP)
 
@@ -244,8 +243,13 @@ shows each companion’s status and last known location.
 
 ### Controllers and Steam Deck
 
-Adjust vibration, stick dead zone and pointer speed in
-**Options → Key bindings → Gamepad**.
+Open **Options → Key bindings → Gamepad**. On page 2, select **Confirm / Back**
+to swap the two buttons. On a Nintendo layout, choose **A / B** to confirm
+with A and go back with B. The prompts and tutorial follow your selection.
+This page also controls vibration, stick dead zone and pointer speed.
+
+The table shows the default Xbox and PlayStation controls. During exploration,
+a frame marks the object ahead and a prompt shows its name and interaction button.
 
 | Control | Action |
 | --- | --- |
@@ -259,8 +263,8 @@ Adjust vibration, stick dead zone and pointer speed in
 | Hold LB / L1 | Open quick slots. Hold LT / L2 for the second bar. |
 | Hold RB / R1 | Open the menu wheel |
 | Right stick click | Cycle visible targets |
-| LB / RB in panels | Previous / next page where supported |
-| Left stick click | End the current combat turn |
+| LB / RB in panels | Cycle menu choices, tabs, journal chapters or schematic disciplines. In the bindings list, turn pages first. In the character sheet, jump between sections. In inventory, scroll. |
+| Left stick click | Take all available loot from a container or corpse, or end the current combat turn outside the loot panel |
 | Start / Options | Pause menu |
 | Back / View | Open the journal or skip an optional gamepad tutorial lesson |
 
@@ -272,7 +276,7 @@ to open the on-screen keyboard.
 
 Paths are relative to the game folder.
 
-In **Options → Graphics**, set **Camera** to **Follow Camera** to keep your character centered as you move with the keyboard. Select **Free** to pan manually. During turn-based combat, the tactical camera follows the active turn.
+In **Options → Graphics**, set **Camera** to **Follow Camera** to keep your character centered as you move with the keyboard or left stick. Select **Free** to pan manually. During turn-based combat, the tactical camera follows the active turn.
 
 In **Options → Graphics**, **Text size** adjusts the HUD, dialogues, descriptions
 and journal. **Button text** scales button labels independently. Both settings

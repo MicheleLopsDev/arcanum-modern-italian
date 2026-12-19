@@ -110,9 +110,9 @@ static void pad_draw_wheel(void)
         :*hint?hint:tr("Raccourcis","Quick slots");
     const char* confirm=menus?tr("Relâcher RB / R1","Release RB / R1"):tr("Relâcher LB / L1","Release LB / L1");
     pad_wheel_text(2,title,cx,cy-(menus?41:49),202,64,ivory);
-    if(pad_binding.type)pad_wheel_prompt(SDL_GAMEPAD_BUTTON_SOUTH,tr("Affecter","Assign"),cx,cy-3,GOLD);
+    if(pad_binding.type)pad_wheel_prompt(modern_pad_confirm(&gamepad),tr("Affecter","Assign"),cx,cy-3,GOLD);
     else pad_wheel_text(BUTTON_FONT,confirm,cx,cy+(menus?13:0),210,32,GOLD);
     if(!menus)pad_wheel_text(BUTTON_FONT,offset?tr("Barre Alt","Alt bar"):tr("LT : barre Alt","LT: Alt bar"),
         cx,cy+29,209,32,cream);
-    pad_wheel_prompt(SDL_GAMEPAD_BUTTON_EAST,tr("Annuler","Cancel"),cx,cy+(menus?52:63),cream);
+    pad_wheel_prompt(modern_pad_back(&gamepad),tr("Annuler","Cancel"),cx,cy+(menus?52:63),cream);
 }

@@ -84,6 +84,26 @@ int main(int argc, char** argv)
     assert(!mapgen_tile_valid(folder, 0, 0, 16, 16));
     SDL_free(middle);
     SDL_free(folder);
+    assert(mapgen_chdir(argv[1]));
+    modern_maps_cleanup();
+    assert(!SDL_GetPathInfo("modern-ui/.map-work", NULL));
+    const char* work = "modern-ui/.map-work/sandbox-cafe/modules";
+    const char* staged = "modern-ui/.map-work/sandbox-cafe/modules/example.dat";
+    const char* keep = "modern-ui/.map-work/sandbox-custom";
+    assert(SDL_CreateDirectory(work) && SDL_CreateDirectory(keep));
+    assert(SDL_SaveFile(staged, "abc", 3) && SDL_SaveFile(MAPGEN_RECEIPT, "123", 3));
+#ifndef SDL_PLATFORM_WINDOWS
+    assert(symlink("../../../../modules", "modern-ui/.map-work/sandbox-cafe/modules/link") == 0);
+#endif
+    assert(mapgen_lock());
+    modern_maps_cleanup();
+    assert(SDL_GetPathInfo(staged, NULL));
+    mapgen_unlock();
+    modern_maps_cleanup();
+    assert(!SDL_GetPathInfo("modern-ui/.map-work/sandbox-cafe", NULL));
+    assert(SDL_GetPathInfo(keep, NULL) && SDL_GetPathInfo(MAPGEN_RECEIPT, NULL));
+    assert(SDL_GetPathInfo("modules/Arcanum/Save/sentinel", NULL));
+    puts("PASS: locked sandbox cleanup, preserved receipt and unrelated files");
     puts("PASS: source changes, identical rewrites, save exclusion, sector bounds, PNG CRC and complete mip chains");
     return 0;
 }

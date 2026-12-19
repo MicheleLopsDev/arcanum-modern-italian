@@ -11,16 +11,12 @@ static void confirmation_load(void)
     if(confirmation_texture)SDL_SetTextureScaleMode(confirmation_texture,SDL_SCALEMODE_LINEAR);
 }
 
-static void confirmation_button(SDL_FRect rect,int action,const char* label)
+static void confirmation_button_face(SDL_FRect rect,const char* label,bool hot,bool pressed)
 {
-    if(!confirmation_texture){menu_button(rect,action,label,true);return;}
-    bool focus=gamepad.active && gamepad.enabled && gamepad.device && !pad_cursor_mode;
-    int selected=pad_draw_context==pad_screen() && pad_focus_index>=0
-        ?pad_focus_nodes[pad_focus_index].action:450;
-    bool hot=focus?selected==action:inside(rect,mouse_x,mouse_y);
-    if(!focus && tutorial_choosing && tutorial_key_choice>=0)hot=tutorial_key_choice==action;
-    bool pressed=hot && pressed_action==action;
-    if(main_menu_texture)menu_button_surface(rect,true,pressed,hot);
+    if(!confirmation_texture && !main_menu_texture) {
+        fill(rect,(SDL_Color){54,38,21,255});
+        outline(rect,hot?GOLD:MUTED);
+    } else if(main_menu_texture)menu_button_surface(rect,true,pressed,hot);
     else {
         SDL_FRect src={0,728,512,128};
         Uint8 shade=pressed?112:156;
@@ -31,16 +27,24 @@ static void confirmation_button(SDL_FRect rect,int action,const char* label)
     button_label(MENU_BUTTON_FONT,label,ink,true,(SDL_Color){13,6,2,255});
     ink.y-=1.5f;
     button_label(MENU_BUTTON_FONT,label,ink,true,hot?UI_RED:MENU_IVORY);
+}
+
+static void confirmation_button(SDL_FRect rect,int action,const char* label)
+{
+    if(!confirmation_texture){menu_button(rect,action,label,true);return;}
+    bool focus=gamepad.active && gamepad.enabled && gamepad.device && !pad_cursor_mode;
+    int selected=pad_draw_context==pad_screen() && pad_focus_index>=0
+        ?pad_focus_nodes[pad_focus_index].action:450;
+    bool hot=focus?selected==action:inside(rect,mouse_x,mouse_y);
+    if(!focus && tutorial_choosing && tutorial_key_choice>=0)hot=tutorial_key_choice==action;
+    bool pressed=hot && pressed_action==action;
+    confirmation_button_face(rect,label,hot,pressed);
     if(button_count<MAX_BUTTONS)buttons[button_count++]=(Button){rect,action,true};
 }
 
-static void draw_choice(const char* question,const char* left,const char* right)
+static void confirmation_frame(float w,float y,float extra)
 {
-    float w=fminf(736,canvas_w-16),cx=canvas_w/2;
-    float step=32*text_scale/100.0f;
-    SDL_FRect body={cx-w/2+86,0,w-172,0};
-    int lines=text_paragraph(2,step,question,body,0,MENU_IVORY,true);
-    float extra=fmaxf(0,lines*step-48),y=(canvas_h-360-extra)/2;
+    float cx=canvas_w/2;
     fill((SDL_FRect){0,0,canvas_w,canvas_h},(SDL_Color){0,0,0,36});
     if(confirmation_texture)SDL_SetTextureColorMod(confirmation_texture,180,158,142);
     if(confirmation_texture && extra==0) {
@@ -61,6 +65,16 @@ static void draw_choice(const char* question,const char* left,const char* right)
     } else frame((SDL_FRect){cx-w/2+28,y+32,w-56,296+extra});
     if(fonts[4].texture)main_menu_label((SDL_FRect){cx-105,y+66,210,66},"Arcanum",GOLD,false,true);
     else button_label(3,"Arcanum",(SDL_FRect){cx-105,y+66,210,66},true,GOLD);
+}
+
+static void draw_choice(const char* question,const char* left,const char* right)
+{
+    float w=fminf(736,canvas_w-16),cx=canvas_w/2;
+    float step=32*text_scale/100.0f;
+    SDL_FRect body={cx-w/2+86,0,w-172,0};
+    int lines=text_paragraph(2,step,question,body,0,MENU_IVORY,true);
+    float extra=fmaxf(0,lines*step-48),y=(canvas_h-360-extra)/2;
+    confirmation_frame(w,y,extra);
     body.h=lines*step+1;
     body.y=y+164+(extra-body.h)/2;
     text_paragraph(2,step,question,body,0,MENU_IVORY,true);

@@ -127,7 +127,7 @@ static const char* tutorial_pad_line(enum TutorialStep step,const char** voice)
 
 static void tutorial_pad_prompt(char* out,size_t size,const char* line)
 {
-    const SDL_GamepadButton faces[]={SDL_GAMEPAD_BUTTON_SOUTH,SDL_GAMEPAD_BUTTON_EAST,
+    const SDL_GamepadButton faces[]={modern_pad_confirm(&gamepad),modern_pad_back(&gamepad),
         SDL_GAMEPAD_BUTTON_WEST,SDL_GAMEPAD_BUTTON_NORTH};
     const char* letters="ABXY";
     while(*line && size>1){

@@ -526,7 +526,13 @@ static void draw_inventory(void)
     if(inv.transfer_all) {
         bool ready=!inven_ui_drag_item_obj_get() && combat_input_actor()==inv.pc
             && (!combat_turn_based_is_active() || combat_input_ready(inv.pc));
-        menu_button((SDL_FRect){left,y+748,cw,32},2407,tr("Tout transférer >","Transfer all >"),ready);
+        const char* take=tr("Tout transférer >","Transfer all >");
+        char prompt[256];
+        if(ready && inv.mode==INVEN_UI_MODE_LOOT && gamepad.active && gamepad.enabled && gamepad.device) {
+            snprintf(prompt,sizeof(prompt),"[%s] %s",modern_pad_button_name(&gamepad,SDL_GAMEPAD_BUTTON_LEFT_STICK),take);
+            take=prompt;
+        }
+        menu_button((SDL_FRect){left,y+748,cw,32},2407,take,ready);
         menu_button((SDL_FRect){right,y+748,cw,32},2408,tr("< Tout transférer","< Transfer all"),ready);
     }
     if(mainmenu_ui_is_active())menu_button((SDL_FRect){left+140,y+footer,220,48},737,menu_text(7002),true);
