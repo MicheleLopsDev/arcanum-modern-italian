@@ -943,8 +943,97 @@ static int mapgen_run(const char* game_root, int tile_limit, int town_id, MapTil
     char* marker = mapgen_join(cache, ".generation-complete");
     bool ok = mapgen_atomic_text(marker, text);
     SDL_free(marker); SDL_free(cache); SDL_free(sandbox);
-    if (ok && mapgen_chdir(game_root)) modern_maps_ready();
     return ok ? 0 : 29;
+}
+
+/* Only the generator and its cleanup may own the staging directory. */
+#ifdef SDL_PLATFORM_WINDOWS
+static HANDLE mapgen_lock_file = INVALID_HANDLE_VALUE;
+#else
+static int mapgen_lock_file = -1;
+#endif
+
+static bool mapgen_lock(void)
+{
+#ifdef SDL_PLATFORM_WINDOWS
+    if (mapgen_lock_file != INVALID_HANDLE_VALUE) return false;
+    mapgen_lock_file = CreateFileW(L"modern-ui/.map-work/lock", GENERIC_READ | GENERIC_WRITE, 0,
+        NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    return mapgen_lock_file != INVALID_HANDLE_VALUE;
+#else
+    if (mapgen_lock_file >= 0) return false;
+    int fd = open("modern-ui/.map-work/lock", O_CREAT | O_RDWR, 0600);
+    if (fd < 0) return false;
+    if (flock(fd, LOCK_EX | LOCK_NB)) { close(fd); return false; }
+    mapgen_lock_file = fd;
+    return true;
+#endif
+}
+
+static void mapgen_unlock(void)
+{
+#ifdef SDL_PLATFORM_WINDOWS
+    CloseHandle(mapgen_lock_file);
+    mapgen_lock_file = INVALID_HANDLE_VALUE;
+#else
+    close(mapgen_lock_file);
+    mapgen_lock_file = -1;
+#endif
+}
+
+/* SDL_GetPathInfo follows symlinks. Never descend into a link or junction,
+ * including one replacing the work directory itself. */
+static bool mapgen_plain_directory(const char* path)
+{
+#ifdef SDL_PLATFORM_WINDOWS
+    wchar_t* wide = (wchar_t*)SDL_iconv_string("UTF-16LE", "UTF-8", path, strlen(path) + 1);
+    if (!wide) return false;
+    DWORD attrs = GetFileAttributesW(wide);
+    SDL_free(wide);
+    return attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY)
+        && !(attrs & FILE_ATTRIBUTE_REPARSE_POINT);
+#else
+    struct stat info;
+    return lstat(path, &info) == 0 && S_ISDIR(info.st_mode);
+#endif
+}
+
+static SDL_EnumerationResult SDLCALL mapgen_remove_entry(void* userdata, const char* directory, const char* name)
+{
+    bool root = userdata != NULL;
+    if (root) {
+        if (strncmp(name, "sandbox-", 8)) return SDL_ENUM_CONTINUE;
+        const char* suffix = name + 8;
+        size_t length = strspn(suffix, "0123456789abcdef");
+        if (!length || length > 16 || suffix[length]) return SDL_ENUM_CONTINUE;
+    }
+    char* path = mapgen_join(directory, name);
+    if (!path) return SDL_ENUM_FAILURE;
+    Uint64 begin = root ? SDL_GetTicks() : 0;
+    bool folder = mapgen_plain_directory(path);
+    if (folder) SDL_EnumerateDirectory(path, mapgen_remove_entry, NULL);
+    if (folder || !root) {
+        bool removed = SDL_RemovePath(path);
+        if (root) SDL_Log("HD map sandbox cleanup: removed=%d elapsed_ms=%llu", removed,
+            (unsigned long long)(SDL_GetTicks() - begin));
+    }
+    SDL_free(path);
+    return SDL_ENUM_CONTINUE;
+}
+
+static void mapgen_cleanup_locked(void)
+{
+    bool root = true;
+    if (mapgen_plain_directory("modern-ui") && mapgen_plain_directory("modern-ui/.map-work"))
+        SDL_EnumerateDirectory("modern-ui/.map-work", mapgen_remove_entry, &root);
+}
+
+void modern_maps_cleanup(void)
+{
+    if (!mapgen_plain_directory("modern-ui") || !mapgen_plain_directory("modern-ui/.map-work")
+        || !SDL_GetPathInfo("modern-ui/.map-work/lock", NULL) || !mapgen_lock()) return;
+    mapgen_cleanup_locked();
+    mapgen_unlock();
 }
 
 int modern_maps_generate(const char* game_root, int tile_limit, int town_id)
@@ -957,14 +1046,7 @@ int modern_maps_generate(const char* game_root, int tile_limit, int town_id)
         if (town_id < 0 || !independent) return 30;
     }
     if (!SDL_CreateDirectory("modern-ui/.map-work")) return 3;
-#ifdef SDL_PLATFORM_WINDOWS
-    HANDLE lock = CreateFileW(L"modern-ui/.map-work/lock", GENERIC_READ | GENERIC_WRITE, 0,
-        NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (lock == INVALID_HANDLE_VALUE) return 4;
-#else
-    int lock = open("modern-ui/.map-work/lock", O_CREAT | O_RDWR, 0600);
-    if (lock < 0 || flock(lock, LOCK_EX | LOCK_NB)) {if (lock >= 0) close(lock); return 4;}
-#endif
+    if (!mapgen_lock()) return 4;
     SDL_LogOutputFunction previous_log;
     void* previous_userdata;
     SDL_GetLogOutputFunction(&previous_log, &previous_userdata);
@@ -995,15 +1077,17 @@ int modern_maps_generate(const char* game_root, int tile_limit, int town_id)
             backend, mapgen_progress.done, (unsigned long long)(SDL_GetTicks() - start), result);
     }
     if (result) SDL_Log("HD map preparation stopped: code %d (%s)", result, SDL_GetError());
+    if (mapgen_chdir(game_root)) {
+        mapgen_cleanup_locked();
+        /* Removing staging hard links changes archive metadata. Record the
+         * verification receipt only after those links have been removed. */
+        if (!result && !town_id && !modern_maps_cached_ready()) modern_maps_ready();
+    }
     mapgen_report(result ? 3 : 2);
     SDL_free(mapgen_status_path); mapgen_status_path = NULL;
     SDL_SetLogOutputFunction(previous_log, previous_userdata);
     if (mapgen_log) SDL_CloseIO(mapgen_log);
     mapgen_log = NULL;
-#ifdef SDL_PLATFORM_WINDOWS
-    CloseHandle(lock);
-#else
-    close(lock);
-#endif
+    mapgen_unlock();
     return result;
 }

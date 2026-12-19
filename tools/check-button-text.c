@@ -492,7 +492,7 @@ int main(int argc,char** argv)
     if(SDL_getenv("ARCANUM_CHECK_COMBAT_HINTS")){check_combat_hints();return 0;}
     if(SDL_getenv("ARCANUM_CHECK_STAT_COLORS")){check_stat_colors();return 0;}
     if(SDL_getenv("ARCANUM_CHECK_PROGRESSION")){check_progression();return 0;}
-    if(SDL_getenv("ARCANUM_CHECK_TUTORIAL_PORTRAIT")){check_tutorial_portrait(pc);return 0;}
+    if(SDL_getenv("ARCANUM_CHECK_TUTORIAL_PORTRAIT")){check_tutorial_portrait(pc,argc==4 && !strcmp(argv[3],"--party-fixture"));return 0;}
     if(SDL_getenv("ARCANUM_CHECK_MAINTAINED_SCROLL")){check_maintained_scroll(pc);return 0;}
 
 

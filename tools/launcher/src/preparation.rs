@@ -12,17 +12,17 @@ impl View {
         self.pack.working
             || matches!(
                 self.phase,
-                Phase::Installing | Phase::Probing | Phase::Preparing(_)
+                Phase::Installing | Phase::Probing | Phase::Preparing(_) | Phase::FrenchPackChoice(_)
             )
     }
     pub fn auto_start(&self) -> bool {
-        !self.pack.open
+        !self.pack.open && !self.pack.picker_open && !self.pack.working
             && self.ready
             && !self.phase.fatal()
-            && self.phase != Phase::PreparationFailed
+            && !self.phase.preparation_failed()
     }
     pub fn play_label(&self, language: &str) -> String {
-        if self.phase.offer().is_some() {
+        if self.phase.has_offer() {
             localized(
                 language,
                 "Continuer sans installer",
@@ -35,7 +35,7 @@ impl View {
         }
     }
     pub fn secondary_label(&self, language: &str) -> String {
-        if self.phase.offer().is_some() {
+        if self.phase.has_offer() {
             localized(language, "Installer", "Install")
         } else {
             localized(
@@ -46,6 +46,9 @@ impl View {
         }
     }
     pub fn heading(&self, language: &str) -> String {
+        if matches!(self.phase, Phase::OfferFrenchPack | Phase::FrenchPackChoice(_) | Phase::FrenchPackFailed) {
+            return "Arcanum en français".into();
+        }
         if matches!(
             self.phase,
             Phase::Probing | Phase::Preparing(_) | Phase::Awaiting(_) | Phase::PreparationFailed
@@ -60,6 +63,12 @@ impl View {
         s
     }
     pub fn notes(&self, language: &str) -> String {
+        match self.phase {
+            Phase::OfferFrenchPack => return "Votre jeu est en anglais. Voulez-vous installer les textes et les voix de la campagne en français ?\r\n\r\nLe téléchargement fait environ 256 Mo. Vous pourrez revenir à l’anglais dans le menu Langue du jeu.\r\n\r\nSi vous continuez sans installer, le lanceur retiendra votre choix.".into(),
+            Phase::FrenchPackChoice(true) => return "Téléchargement et vérification du pack français…".into(),
+            Phase::FrenchPackFailed => return "Le pack français n’a pas pu être activé. Vous pouvez jouer en anglais ou réessayer depuis le menu Game language.".into(),
+            _ => {}
+        }
         if let Phase::Awaiting(offer) = self.phase {
             let edition = if offer.language() == "fr" {
                 localized(language, "français", "French")
@@ -113,7 +122,10 @@ fn supported() -> bool {
 impl App {
     pub fn respond(&self, install: bool) {
         let mut view = self.state.lock().unwrap();
-        if let Phase::Awaiting(offer) = view.phase {
+        if view.phase == Phase::OfferFrenchPack {
+            view.phase = Phase::FrenchPackChoice(install);
+            self.changed.notify_one();
+        } else if let Phase::Awaiting(offer) = view.phase {
             view.phase = Phase::Preparing(offer.response(install));
             view.stage = "check".into();
             self.changed.notify_one();

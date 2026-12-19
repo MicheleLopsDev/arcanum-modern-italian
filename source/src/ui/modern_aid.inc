@@ -82,6 +82,11 @@ static bool aid_expand(const char* text,char* result,size_t capacity)
     return true;
 }
 
+static const char* aid_translation(const ModernAidEntry* entry)
+{
+    return ui_translation_for(entry->fr, entry->en, true);
+}
+
 bool modern_ui_item_description(int64_t object,char* result,size_t capacity)
 {
     const char* module=gamelib_current_module_name_get();
@@ -93,7 +98,7 @@ bool modern_ui_item_description(int64_t object,char* result,size_t capacity)
     const ModernAidEntry* entry=aid_item_entry(object);
     if(!entry)return false;
     char utf8[8192],encoded[8192];
-    if(!aid_expand(tr(entry->fr,entry->en),utf8,sizeof(utf8)))return false;
+    if(!aid_expand(aid_translation(entry),utf8,sizeof(utf8)))return false;
     /* This API feeds the engine's encoded detail capture. Convert only here,
      * at the UI boundary, and never truncate an existing fallback description. */
     to_game(utf8,encoded,sizeof(encoded));

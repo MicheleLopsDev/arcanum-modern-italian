@@ -51,8 +51,7 @@ Download the [installer](https://github.com/adraenor/arcanum-modern/releases/lat
 - Various bug fixes not covered by UAP.
 
 
-Game text follows the installed game's language. Additional interface text has
-English, French and Spanish support.
+Game text follows the installed edition or the [selected language pack](#optional-language-packs).
 
 ### Player housing
 
@@ -91,9 +90,12 @@ Back up your saves before changing engines or installing game patches.
 
 ### Optional language packs
 
-Open **Languages** in the launcher to browse installed and available packs.
-**Refresh** checks the maintained catalogue. **Install** or **Update** downloads
-the selected release. **Select** activates an installed pack for this game folder.
+With the English edition, install **UAP 2.0.2** and **Hotfixes 1.2.0** from the launcher.
+In **Game language**, choose [Français](docs/README.fr.md), [Español](docs/README.es.md),
+[Русский](docs/README.ru.md) or [Українська](docs/README.uk.md) and **Download & select**.
+If a language is missing, choose **Manage languages… → Refresh**. The launcher
+sets the encoding automatically. Only the French pack includes campaign voices.
+
 To import a ZIP offline, place it in `modern-ui/language-packs/`, use the arrows
 to find the ZIP and choose **Import**, then select its language. Installed packs
 work offline. **Automatic** follows the installed edition, including a previous
@@ -101,11 +103,10 @@ Spanish installation. **Disabled** returns to the underlying game. To uninstall
 a pack, select it and press **Remove** twice. The original game and saves stay
 in place. See the [translator guide](https://github.com/adraenor/arcanum-modern/blob/main/docs/language-packs.md).
 
-### Russian, Ukrainian and other community translations
+### Manually installed translations
 
-Install the translation separately. The launcher and Renaissance-specific menus
-support English, French and Spanish. If the launcher offers a patch that your
-translation does not support, choose **Continue without installing**.
+These settings apply only to translations installed outside the launcher.
+If a patch is incompatible with your translation, choose **Continue without installing**.
 
 Close the game. Open or create `modern-ui/settings.ini` in the game folder.
 Keep a single `GameEncoding` line with no section header. Use plain text
@@ -136,7 +137,7 @@ displayed in a scrollable panel in their published language.
 
 By default, the launcher waits for you to press **Play**. Check **Launch the game
 automatically** to start after the countdown. The launcher remembers your choice.
-Choose **Play without updating** to use the installed version. The launcher supports English, French and Spanish. An unavailable connection does not prevent playing. Updates preserve
+Choose **Play without updating** to use the installed version. An unavailable connection does not prevent playing. Updates preserve
 saves, settings, custom portraits and backgrounds; failed installations are rolled
 back. Opening the game executable directly also opens the launcher. The game
 itself does not check for updates.
@@ -155,15 +156,14 @@ may leave no report.
 
 ### Local maps
 
-On first launch, Renaissance prepares detailed local maps from your game files.
-Allow about **8 GB** for Arcanum and Vormantown, plus temporary working space.
-Choose **Play now** to use the original maps; preparation resumes next launch.
-Choose **Skip and don’t ask again** to disable automatic preparation.
-Use **Options > Graphics > HD maps > Start generation** to resume manually.
-Completed maps are reused.
+When HD maps are missing, Renaissance asks whether to generate them from your
+game files. Allow about **8 GB** for Arcanum and Vormantown, plus temporary
+working space. Choose **Play now** to use the original maps or **Skip and don’t
+ask again** to hide the prompt.
 
-If preparation fails, check `modern-ui/.map-work/generation.log` in the game
-folder. **Play now** remains available.
+Start or resume generation from **Options → Graphics → HD maps**. Completed
+tiles are reused. If preparation fails, check `modern-ui/.map-work/generation.log`
+in the game folder.
 
 ### Unofficial Arcanum Patch (UAP)
 
@@ -175,11 +175,8 @@ folder. **Play now** remains available.
   for **UAP 2.0.2 Base + Race Mod with hotfixes 1.2.0**, using the original English text. An existing
   UAP installation is detected and kept. Manual installation remains available
   for additional components. See [installation and restoration](docs/uap.md).
-- **Spanish** requires the English Renaissance UAP 2.0.2 with Hotfixes 1.2.0.
-  Open **Languages**, use the arrows to find **Español**, then choose **Install**.
-  The launcher verifies the [Spanish release](https://github.com/adraenor/arcanum-renaissance-spanish-pack/releases)
-  and selects it for the next launch. Voices keep their original language.
-  See [instalación en español](docs/uap-es.md).
+- On French-language systems, the launcher offers the [French pack](https://github.com/adraenor/arcanum-renaissance-french-pack)
+  automatically for the English edition. The original French edition needs no pack.
 - Recognized existing UAP 2.0.2 installations receive a separate optional offer
   for [Dergash’s UAP hotfixes](https://github.com/Dergash/arcanum-uap-hotfixes),
   with original English text or a French adaptation. Conflicting game data is
@@ -215,12 +212,12 @@ Choose an AZERTY or QWERTY preset or customize controls in **Options → Key bin
 shortcuts reactivate when you restock. **Transfer all** moves bag contents to
 or from a companion or container, leaving equipped and immovable items in place.
 
-**Companions.** Click a portrait to control a companion during exploration or
-real-time combat. Click the same portrait again or choose **Player** to return
-to your character. Outside combat, you can also right-click the world to
-return to your character. Use `=` or `/` on the portrait
-to regroup or detach them. Right-click a familiar’s portrait to give orders
-or dismiss it permanently.
+**Companions.** Click a portrait to control a companion during exploration
+and real-time combat. A grouped companion leads the party, including your
+hero, while selected. Outside combat, click `=` to detach or `/` to regroup
+without changing selection. Return to your hero with the same portrait,
+**Player**, or a right-click in the world outside combat. Right-click a
+familiar’s portrait to give orders or dismiss it permanently.
 
 **Combat** starts in turn-based mode. Use the initiative bar to switch between
 allies with consecutive turns and action points left. **End turn** affects only the
@@ -246,8 +243,13 @@ shows each companion’s status and last known location.
 
 ### Controllers and Steam Deck
 
-Adjust vibration, stick dead zone and pointer speed in
-**Options → Key bindings → Gamepad**.
+Open **Options → Key bindings → Gamepad**. On page 2, select **Confirm / Back**
+to swap the two buttons. On a Nintendo layout, choose **A / B** to confirm
+with A and go back with B. The prompts and tutorial follow your selection.
+This page also controls vibration, stick dead zone and pointer speed.
+
+The table shows the default Xbox and PlayStation controls. During exploration,
+a frame marks the object ahead and a prompt shows its name and interaction button.
 
 | Control | Action |
 | --- | --- |
@@ -257,12 +259,13 @@ Adjust vibration, stick dead zone and pointer speed in
 | A / Cross | Confirm or interact with the object ahead or under the pointer |
 | B / Circle | Cancel or go back |
 | X / Square | Open inventory or assign a quick slot in the inventory, spells or skills panel |
-| Y / Triangle | Ready weapons, use or transfer an item, or open orders from a companion’s portrait |
+| Y / Triangle | Ready weapons, equip or remove gear, use or transfer an item, or open orders from a companion’s portrait |
 | Hold LB / L1 | Open quick slots. Hold LT / L2 for the second bar. |
 | Hold RB / R1 | Open the menu wheel |
 | Right stick click | Cycle visible targets |
-| LB / RB in panels | Previous / next page where supported |
-| Left stick click | End the current combat turn |
+| LT / L2 on the character sheet | Hold the trigger and press up to add a point or down to remove one. Release the direction before adjusting again. Without the trigger, directions move the selection. |
+| LB / RB in panels | Cycle menu choices, tabs, journal chapters or schematic disciplines. In the bindings list, turn pages first. In the character sheet, jump between sections. In inventory, scroll. |
+| Left stick click | Take all available loot from a container or corpse, or end the current combat turn outside the loot panel |
 | Start / Options | Pause menu |
 | Back / View | Open the journal or skip an optional gamepad tutorial lesson |
 
@@ -274,7 +277,7 @@ to open the on-screen keyboard.
 
 Paths are relative to the game folder.
 
-In **Options → Graphics**, set **Camera** to **Follow Camera** to keep your character centered as you move with the keyboard. Select **Free** to pan manually. During turn-based combat, the tactical camera follows the active turn.
+In **Options → Graphics**, set **Camera** to **Follow Camera** to keep your character centered as you move with the keyboard or left stick. Select **Free** to pan manually. During turn-based combat, the tactical camera follows the active turn.
 
 In **Options → Graphics**, **Text size** adjusts the HUD, dialogues, descriptions
 and journal. **Button text** scales button labels independently. Both settings
@@ -373,6 +376,10 @@ no original game data in its standard packages.
   and translated the new interface and campaign content. The [Spanish pack
   repository](https://github.com/adraenor/arcanum-renaissance-spanish-pack)
   includes the original notices and source checksums.
+- [Russian pack](https://github.com/ginkokun/arcanum-renaissance-russian-pack) by ginkokun,
+  based on Grand Fix by Double G (Gentle_Giant) and eml78, with Thorn’s Mini Fix.
+- [Ukrainian pack](https://github.com/ginkokun/arcanum-renaissance-ukrainian-pack) by ginkokun,
+  based on [Arcanum UA](https://github.com/lu4nik/arcanum-ua) by Artem Sylchuk (lu4nik), CC BY-NC-SA 4.0.
 - **Noto fonts**: [SIL Open Font License](game/modern-ui/FONT-LICENSE.txt).
 - **FFmpeg**: LGPL 2.1 or later. Runtime packages include license notices;
   matching dependency sources and build scripts are distributed as separate

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Check animation skipping and walk/run preferences for any controlled ally."""
+"""Check turn-based movement for party members, AI companions and enemies."""
 from pathlib import Path
-import os, re, subprocess, tempfile
+import os, re, shlex, subprocess, tempfile
 
 root = Path(__file__).resolve().parents[1]/'source/src/game'
 def function(file, name):
@@ -20,20 +20,13 @@ code = r'''
 #define SDL_KMOD_CTRL 1
 #define SDL_KMOD_NUM 2
 #define MULTIPLAYER_ALWAYS_RUN 1
-#define AG_ATTACK 1
-#define OBJ_F_NPC_FLAGS 1
-#define ONF_BACKING_OFF 1
 static bool tactical_enabled=true,combat_turn_based_active=true,combat_fast_turn_based;
-static bool controlled[5]={false,true,true,false,true},armed,attacking,backing;
+static bool controlled[5]={false,true,true,false,true};
 static bool always_run,network;
 static int64_t actor=2;
 static int settings,modifiers;
 static bool combat_player_controls(int64_t obj){return controlled[obj]&&(obj==1||(tactical_enabled&&combat_turn_based_active));}
 static int64_t combat_turn_based_whos_turn_get(void){return actor;}
-static bool player_is_pc_obj(int64_t obj){return obj==1;}
-static bool combat_critter_is_combat_mode_active(int64_t obj){(void)obj;return armed;}
-static bool anim_is_current_goal_type(int64_t obj,int goal,void* id){(void)obj;(void)goal;(void)id;return attacking;}
-static int obj_field_int32_get(int64_t obj,int field){(void)obj;(void)field;return backing;}
 static bool tig_net_is_active(void){return network;}
 static int multiplayer_find_slot_from_obj(int64_t obj){return obj==1?0:-1;}
 static int multiplayer_flags_get(int slot){(void)slot;return 1;}
@@ -51,21 +44,27 @@ int main(void){
    always_run=run;assert(get_always_run(actor)==get_always_run(1));
   }
  }
- /* Enemy/forced AI behavior keeps the original animation policy. */
- actor=3;combat_fast_turn_based=false;assert(sub_4B8040(3));
- armed=true;assert(!sub_4B8040(3));armed=false;
- attacking=true;assert(!sub_4B8040(3));attacking=false;
- backing=true;assert(!sub_4B8040(3));backing=false;
- assert(!sub_4B8040(2));
- actor=2;controlled[2]=false;assert(sub_4B8040(2));controlled[2]=true;
+ /* Switching one ally to AI must not skip its route. Actor 3 is an enemy. */
+ controlled[2]=false;
+ for(actor=1;actor<=4;actor++){
+  for(int tactical=0;tactical<=1;tactical++)for(int fast=0;fast<=1;fast++){
+   tactical_enabled=tactical;combat_fast_turn_based=fast;
+   combat_turn_based_active=true;
+   assert(sub_4B8040(actor)==(!tactical&&fast));
+   assert(!sub_4B8040(actor==1?2:1));
+   combat_turn_based_active=false;
+   assert(!sub_4B8040(actor));
+  }
+ }
+ controlled[2]=true;
  /* Outside tactical combat, NPC preferences ignore the player's modifier. */
  combat_turn_based_active=false;always_run=true;modifiers=SDL_KMOD_CTRL;
  assert(get_always_run(2)&&!get_always_run(1));
  network=true;assert(get_always_run(1)&&!get_always_run(2));
- puts("PASS: multiple allies animate, enemy policy unchanged, player-equivalent walk/run controls, outside-combat and network isolation");
+ puts("PASS: manual and AI allies, enemies, Classic fast turns, walk/run controls and network isolation");
 }
 '''
 with tempfile.TemporaryDirectory(prefix='arcanum-movement-') as directory:
     p=Path(directory);(p/'test.c').write_text(code)
-    subprocess.run([os.environ.get('CC','cc'),'-std=c17','-Wall','-Wextra',str(p/'test.c'),'-o',str(p/'test')],check=True)
+    subprocess.run([*shlex.split(os.environ.get('CC','cc')),'-std=c17','-Wall','-Wextra',str(p/'test.c'),'-o',str(p/'test')],check=True)
     subprocess.run([str(p/'test')],check=True)

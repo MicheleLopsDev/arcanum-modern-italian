@@ -19,10 +19,97 @@ for row in catalogue["variants"]:
     if row["description"] not in quest_ids and row["effect"] in quest_ids:
         assert ('{%d,"%s"}' % (row["description"], row["guid"])) in adapter
 
+movement = adapter[adapter.index("typedef struct AiReach"):adapter.index('#include "modern_ai_spells.inc"')]
 fixture = r'''
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include "game/modern_ai_planner.h"
+
+/* A corridor with room to approach the leader. No hidden target lookup. */
+enum { MAX_STEPS=8, OF_DESTROYED=1, OF_OFF=2, PATH_FLAG_0x0002=2,
+       PATH_FLAG_0x0004=4, PATH_FLAG_0x0400=1024 };
+typedef uint64_t Uint64;
+typedef unsigned PathFlags;
+typedef struct { int64_t actor; int distance; bool ally, detached, locked; } Profile;
+typedef struct { int64_t last_seen, previous; } Memory;
+typedef struct {
+    Profile profile;
+    Memory* history;
+    AiBattlefield field;
+    int64_t enemies[AI_TARGETS], tiles[AI_TILES], origin;
+    int enemy_count, focus, points, step, range, budget_ms, regroup_distance;
+    Uint64 started;
+    bool realtime, root, run, flood_limited;
+} AiWorldSnapshot;
+typedef struct {
+    int64_t actor, from, to;
+    int capacity;
+    int8_t* rotations;
+    unsigned flags;
+    int extra;
+} PathCreateInfo;
+static bool reachable=true, dead;
+static int64_t hazard;
+#define SDL_min(a,b) ((a)<(b)?(a):(b))
+#define SDL_clamp(v,a,b) ((v)<(a)?(a):SDL_min(v,b))
+#define SDL_GetTicks() 0
+#define critter_pc_leader_get(actor) ((actor)==2 ? 1 : 0)
+#define obj_handle_is_valid(obj) ((obj)>0)
+#define player_is_local_pc_obj(obj) ((obj)==1)
+#define obj_field_int32_get(obj,field) 0
+#define critter_is_dead(obj) dead
+#define location_dist(a,b) llabs((a)-(b))
+#define LOCATION_GET_X(loc) (loc)
+#define LOCATION_GET_Y(loc) 0
+#define exposure(s,loc) 0
+#define terrain(s,loc) ((loc)==hazard ? 1000 : 0)
+#define affordable(s,cost) ((s)->points>=(cost))
+#define expired(s) false
+#define critter_can_open_portals(actor) true
+#define critter_can_jump_window(actor) false
+#define path_translate_flags(flags) (flags)
+#define attack_line(s,from,to) true
+#define tile_is_blocking(loc,loose) ((loc)==20)
+#define object_calc_traversal_cost(a,l,r,t,b,k,w) ((void)(t),(void)(k),0)
+static int64_t position(int64_t obj) {
+    assert(obj==1 || obj==3);
+    return obj==1 ? 20 : 24;
+}
+static bool location_in_dir(int64_t loc, int dir, int64_t* out) {
+    *out=loc+(dir ? -1 : 1);
+    return dir<2;
+}
+static int path_make_to_goals_timed(PathCreateInfo* path, int64_t* goals, int n, int ms) {
+    assert(n==2 && goals[1]==19 && ms>0);
+    path->rotations[0]=0;
+    return reachable ? 8 : 0;
+}
+''' + movement + r'''
+static void regroup(void)
+{
+    Memory history={0};
+    AiWorldSnapshot s={.profile={.actor=2,.ally=true},.history=&history,.origin=11,
+        .range=12,.points=13,.step=1,.budget_ms=16,.run=true};
+    s.profile.ally=false; assert(!movement_goal(&s));
+    s.profile.ally=true; s.realtime=true; assert(!movement_goal(&s));
+    s.realtime=false; s.profile.detached=true; assert(!movement_goal(&s));
+    s.profile.detached=false; s.profile.locked=true; assert(!movement_goal(&s));
+    s.profile.locked=false; dead=true; assert(!movement_goal(&s)); dead=false;
+    s.origin=18; assert(!movement_goal(&s)); s.origin=11;
+    history.last_seen=7; assert(movement_goal(&s)==7);
+    s.enemy_count=1; s.enemies[0]=3; assert(movement_goal(&s)==24);
+    assert(!s.regroup_distance);
+    s.enemy_count=0; history.last_seen=0;
+    s.root=true; positions(&s); assert(s.field.positions==1); s.root=false;
+    reachable=false; positions(&s); assert(s.field.positions==1); reachable=true;
+    hazard=12; positions(&s); assert(!ai_search(&s.field,13,30,2).first.kind); hazard=0;
+    positions(&s);
+    AiPlan plan=ai_search(&s.field,13,30,2);
+    assert(s.regroup_distance==9 && plan.first.kind==AI_MOVE);
+    assert(plan.first.location==12 && plan.first.cost<=13 && plan.points>=0);
+    assert(s.tiles[plan.first.destination]==18);
+}
 
 static AiAction hit(int cost, int damage, int shots)
 {
@@ -139,6 +226,7 @@ static int duel(unsigned seed, int first)
 
 int main(void)
 {
+    regroup();
     tied_targets();
     realtime_scenarios();
     scenarios();

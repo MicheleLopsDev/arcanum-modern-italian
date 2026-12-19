@@ -28,13 +28,15 @@ TUTORIAL_SPELLS	Ouvrez Magie. Faites glisser le sort du parchemin d’Agilité d
 TUTORIAL_SKILLS	Ouvrez Compétences. Faites glisser Vol à la tire vers la case 3 de la barre rapide.	Open Skills. Drag Pick Pocket to quick slot 3.
 TUTORIAL_SCHEMATICS	Ouvrez les schémas pour consulter les composants de fabrication.	Open the schematics panel to inspect crafting components.
 TUTORIAL_REST	Ouvrez le repos pour examiner les durées proposées, puis refermez le panneau.	Open the rest panel to review the available durations, then close it.
-TUTORIAL_SERVICES	Appuyez sur Échap pour ouvrir le menu des sauvegardes et des options, puis revenez au jeu. Cette étape se valide à votre retour.	Press Escape to open the save and options menu, then return to the game. This step completes when you return.
+TUTORIAL_SERVICES	Appuyez sur Échap et ouvrez les Options. Dans Graphismes, choisissez Libre ou Vue suivie sous Mode de caméra, puis revenez au jeu.	Press Escape and open Options. Under Graphics, set Camera mode to Free or Follow Camera, then return to the game.
 TUTORIAL_ROUTE	Les sorties sont ouvertes. Tracez un chemin vers la maison à l’est sur la carte, puis cliquez sur « Suivre le chemin tracé ».	The exits are open. Plot a route to the house to the east on the map, then click Follow the plotted route.
 TUTORIAL_FIGHT	Mission du garde : les sorties sont libres. Traversez vers l’est et combattez les trois loups en tour par tour.	Guard’s mission: the exits are open. Cross to the east and fight the three wolves in turn-based combat.
 TUTORIAL_TURN	L’initiative détermine l’ordre en haut. Survolez une cible pour prévisualiser le coût en PA, attaquez puis terminez le tour.	Initiative sets the order at the top. Hover over a target to preview the AP cost, attack, then end the turn.
 TUTORIAL_AI	Basculez le contrôle du compagnon. En manuel, deux alliés dont les tours se suivent peuvent se partager le tour.	Toggle companion control. In manual mode, allies with consecutive turns can share their turn.
 TUTORIAL_LOG	Consultez le journal de combat pour lire les attaques et leurs résultats. Battez les trois loups.	Open the combat log to read attacks and outcomes. Defeat all three wolves.
 TUTORIAL_DONE	Les deux secteurs sont sûrs. Vous pouvez explorer, ou revenir au menu pour rejouer le tutoriel.	Both sectors are safe. Explore the island or return to the menu to replay the tutorial.
+TUTORIAL_RETURN_PANEL	Fermez le panneau pour reprendre votre personnage.	Close the panel to return to your character.
+TUTORIAL_RETURN	Cliquez sur Personnage sous le portrait du garde pour reprendre le contrôle de votre héros.	Click Player below the guard’s portrait to control your hero again.
 INVITATION_01	Bienvenue sur l’île	Welcome to the island
 INVITATION_02	Découvrez les spécificités d’Arcanum Renaissance par rapport au jeu de base. Rencontrez le garde et apprenez à voyager et à combattre ensemble.	Discover what makes Arcanum Renaissance different from the base game. Meet the guard and learn to travel and fight together.
 INVITATION_03	Commencer le tutoriel	Start tutorial

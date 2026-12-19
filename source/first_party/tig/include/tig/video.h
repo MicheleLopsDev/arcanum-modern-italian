@@ -130,6 +130,7 @@ int tig_video_set_gamma(float gamma);
 int tig_video_buffer_create(TigVideoBufferCreateInfo* vb_create_info, TigVideoBuffer** video_buffer);
 int tig_video_buffer_destroy(TigVideoBuffer* video_buffer);
 int tig_video_buffer_data(TigVideoBuffer* video_buffer, TigVideoBufferData* video_buffer_data);
+int tig_video_color_depth(void);
 int tig_video_buffer_set_color_key(TigVideoBuffer* video_buffer, int color_key);
 int tig_video_buffer_lock(TigVideoBuffer* video_buffer);
 int tig_video_buffer_unlock(TigVideoBuffer* video_buffer);

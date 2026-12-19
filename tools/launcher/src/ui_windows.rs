@@ -79,6 +79,7 @@ struct Window {
     ui: RefCell<Controls>,
     labels: RefCell<HashMap<i32, String>>,
     launch: Cell<bool>,
+    picker_in_progress: Cell<bool>,
 }
 
 // A Win32 call can synchronously re-enter the window procedure. Keep the
@@ -164,7 +165,7 @@ impl Window {
             self.ui.borrow().prefs.auto_play as usize,
             0,
         );
-        button(LANGUAGE, 669, 33, 148, 28)?;
+        button(LANGUAGE, 486, 33, 331, 28)?;
         for (i, (x, w)) in [(82, 61), (151, 61), (220, 202), (430, 162), (600, 218)]
             .into_iter()
             .enumerate()
@@ -183,7 +184,9 @@ impl Window {
                 "Lancer le jeu automatiquement",
                 "Launch the game automatically",
             ),
-            LANGUAGE => ui.tr("Langues", "Languages"),
+            LANGUAGE if v.pack.picker_pending => ui.tr("Annuler", "Cancel"),
+            LANGUAGE if !v.pack.picker_title.is_empty() => v.pack.picker_title.clone(),
+            LANGUAGE => ui.tr("Langue du jeu", "Game language"),
             NOTES if v.pack.open => v.pack.text.clone(),
             NOTES => v.notes(lang),
             INSTALL => v.secondary_label(lang),
@@ -246,11 +249,50 @@ impl Window {
         for id in PACK..=119 {
             visible(id, v.pack.open);
         }
-        visible(AUTO, v.phase.offer().is_none());
-        visible(INSTALL, v.phase.offer().is_some());
+        visible(AUTO, !v.phase.has_offer());
+        visible(INSTALL, v.phase.has_offer());
         EnableWindow(self.control(PLAY), (!v.busy() && !v.phase.fatal()) as i32);
         EnableWindow(self.control(SEND), ui.can_send() as i32);
+        EnableWindow(self.control(LANGUAGE), (v.pack.picker_pending
+            || (v.ready && !v.busy() && !v.phase.has_offer() && !v.phase.fatal() && !ui.app.preview)) as i32);
         InvalidateRect(self.hwnd, null(), 0);
+        let popup = (v.pack.picker_open && !v.pack.working && !self.picker_in_progress.get())
+            .then(|| (v.pack.picker_choices.clone(), v.pack.picker_selected.clone()));
+        drop(ui);
+        if let Some((choices, selected)) = popup {
+            self.language_popup(&choices, &selected);
+        }
+    }
+
+    unsafe fn language_popup(&self, choices: &[crate::packs::LanguageChoice], selected: &str) {
+        self.picker_in_progress.set(true);
+        let menu = CreatePopupMenu();
+        let mut action = "close-picker".to_owned();
+        if !menu.is_null() {
+            for (index, choice) in choices.iter().enumerate() {
+                let flag = if !choice.id.is_empty() && choice.id == selected {
+                    MF_CHECKED
+                } else {
+                    0
+                };
+                let title = wide(&choice.title.replace('&', "&&"));
+                AppendMenuW(menu, MF_STRING | flag, index + 1, title.as_ptr());
+            }
+            let mut r: RECT = zeroed();
+            if GetWindowRect(self.control(LANGUAGE), &mut r) != 0 {
+                let index = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTALIGN, r.right, r.bottom, 0,
+                    self.hwnd, null());
+                if index > 0 {
+                    if let Some(choice) = choices.get(index as usize - 1) {
+                        action = choice.command();
+                    }
+                }
+            }
+            DestroyMenu(menu);
+        }
+        // Native menus dispatch messages. Do not retain a RefCell borrow.
+        self.ui.borrow_mut().action(&action);
+        self.picker_in_progress.set(false);
     }
 
     unsafe fn command(&self, id: i32) {
@@ -264,7 +306,8 @@ impl Window {
             INSTALL => "install",
             NEWS => "news",
             FEEDBACK => "feedback",
-            LANGUAGE => "language",
+            LANGUAGE if self.ui.borrow().view.pack.picker_pending => "cancel-picker",
+            LANGUAGE => "game-language",
             115..=119 => PACK_ACTIONS[(id - PACK) as usize],
             SEND => {
                 let mut buf = [0u16; 4097];
@@ -374,6 +417,16 @@ impl Window {
         let ui = self.ui.borrow();
         let v = &ui.view;
         let lang = &ui.prefs.language;
+        if !v.pack.picker_status.is_empty() {
+            Self::text(
+                memory,
+                &v.pack.picker_status,
+                self.rect(82, 208, 818, 236),
+                self.font,
+                MUTED,
+                DT_CENTER | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX,
+            );
+        }
         Self::text(
             memory,
             &status_text(v, lang),
@@ -554,6 +607,7 @@ unsafe fn create_window(app: &Arc<App>, prefs: Preferences) -> Result<Rc<Window>
         ui: RefCell::new(Controls::new(app, prefs)),
         labels: RefCell::new(HashMap::new()),
         launch: Cell::new(false),
+        picker_in_progress: Cell::new(false),
     }))
 }
 

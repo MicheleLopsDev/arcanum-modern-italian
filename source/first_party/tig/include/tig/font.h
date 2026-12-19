@@ -18,6 +18,8 @@ typedef uint32_t TigFontFlags;
 #define TIG_FONT_STRIKE_THROUGH 0x0020u
 #define TIG_FONT_NO_ALPHA_BLEND 0x0080u
 #define TIG_FONT_BLEND_ADD 0x0100u
+/* The caller already selected or converted the bitmap text. */
+#define TIG_FONT_BITMAP_ONLY 0x0200u
 
 typedef struct TigFont {
     /* 0000 */ TigFontFlags flags;
@@ -33,6 +35,17 @@ typedef struct TigFont {
     /* 0028 */ int field_28;
 } TigFont;
 
+/* An optional caller-owned text renderer. Returning false keeps the original
+ * bitmap path. The bitmap delegates never re-enter the backend. */
+typedef struct TigFontTextBackend {
+    bool (*measure)(TigFont* font, int (*line_height)(const TigFont*), void (*bitmap_measure)(TigFont*));
+    bool (*write)(TigVideoBuffer* buffer, const TigFont* font, int (*line_height)(const TigFont*),
+        const char* text, const TigRect* rect, TigRect* dirty,
+        int (*bitmap_write)(TigVideoBuffer*, const char*, const TigRect*, TigRect*),
+        int* result);
+} TigFontTextBackend;
+
+void tig_font_set_text_backend(const TigFontTextBackend* backend);
 int tig_font_init(TigInitInfo* init_info);
 void tig_font_exit(void);
 void tig_font_create(TigFont* font, tig_font_handle_t* font_handle_ptr);

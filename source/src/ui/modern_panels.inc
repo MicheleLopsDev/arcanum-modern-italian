@@ -4,7 +4,6 @@ static PanelRegion panel_regions[32];
 static int panel_region_count, selector, selector_college, panel_previous;
 static int dialogue_scroll, dialogue_max;
 static int written_scroll,written_max,written_step=3;
-static char dialogue_previous[1000];
 static SDL_FRect dialogue_view;
 static int dialogue_choice=-1;
 static struct { int kind,x,y,event; } panel_events[64];
@@ -286,7 +285,8 @@ static void inventory_grid(SDL_FRect r,int legacy_x,int legacy_y,int rows,int sc
         int64_t obj=modern_inventory_at(legacy_x+col*32+16,legacy_y+row*32+16);
         if(!obj || obj==inven_ui_drag_item_obj_get() || !inventory_match(obj))continue;
         bool duplicate=false;for(int k=0;k<seen_count;k++)if(seen[k]==obj)duplicate=true;
-        if(duplicate)continue;seen[seen_count++]=obj;
+        if (duplicate) continue;
+        seen[seen_count++] = obj;
         int loc=item_inventory_location_get(obj),iw,ih;item_inv_icon_size(obj,&iw,&ih);
         int rr=loc/10-scroll,cc=loc%10;
         SDL_FRect icon={r.x+cc*cell+3,r.y+rr*cell+3,iw*cell-6,ih*cell-6};
@@ -295,7 +295,25 @@ static void inventory_grid(SDL_FRect r,int legacy_x,int legacy_y,int rows,int sc
             inventory_hover=obj;
             fill(footprint,UI_RED_WASH);outline(footprint,UI_RED_BORDER);
         }
-        draw_art_id(obj_field_int32_get(obj,OBJ_F_ITEM_INV_AID),icon,true);
+        tig_art_id_t icon_id = obj_field_int32_get(obj, OBJ_F_ITEM_INV_AID);
+        ArtDrawResult art_result = draw_art_id(icon_id, icon, true);
+        if (art_result != ART_DRAW_SUBMITTED) {
+            /* The item is still present even when its artwork cannot be drawn. */
+            fill(icon, (SDL_Color){86, 64, 35, 255});
+            outline(icon, GOLD);
+            static bool logged_icon_fallback;
+            if (!logged_icon_fallback) {
+                logged_icon_fallback = true;
+                const char* reason = art_result == ART_DRAW_ARTWORK_UNAVAILABLE
+                    ? "artwork_unavailable" : "submission_refused";
+                char message[160];
+                snprintf(message, sizeof(message),
+                    "ticks_ms=%llu event=inventory_icon_fallback reason=%s aid=0x%08X fallback=attempted",
+                    (unsigned long long)SDL_GetTicks(), reason, (unsigned)icon_id);
+                modern_diagnostic_log_append("ArcanumModern/inventory-icons.log",
+                    "ArcanumModern/inventory-icons.previous.log", message);
+            }
+        }
         int quantity_field;
         if(sub_462410(obj,&quantity_field)!=-1) {
             char quantity[32];snprintf(quantity,sizeof(quantity),"%d",obj_field_int32_get(obj,quantity_field));
@@ -508,7 +526,13 @@ static void draw_inventory(void)
     if(inv.transfer_all) {
         bool ready=!inven_ui_drag_item_obj_get() && combat_input_actor()==inv.pc
             && (!combat_turn_based_is_active() || combat_input_ready(inv.pc));
-        menu_button((SDL_FRect){left,y+748,cw,32},2407,tr("Tout transférer >","Transfer all >"),ready);
+        const char* take=tr("Tout transférer >","Transfer all >");
+        char prompt[256];
+        if(ready && inv.mode==INVEN_UI_MODE_LOOT && gamepad.active && gamepad.enabled && gamepad.device) {
+            snprintf(prompt,sizeof(prompt),"[%s] %s",modern_pad_button_name(&gamepad,SDL_GAMEPAD_BUTTON_LEFT_STICK),take);
+            take=prompt;
+        }
+        menu_button((SDL_FRect){left,y+748,cw,32},2407,take,ready);
         menu_button((SDL_FRect){right,y+748,cw,32},2408,tr("< Tout transférer","< Transfer all"),ready);
     }
     if(mainmenu_ui_is_active())menu_button((SDL_FRect){left+140,y+footer,220,48},737,menu_text(7002),true);
@@ -549,14 +573,47 @@ static void written_book_picture(const char* text,SDL_FRect rect,int offset,int 
     SDL_RenderTexture(renderer,art->texture,&src,&dst);
     SDL_SetTextureColorMod(art->texture,255,255,255);
 }
-static int written_document_page(SDL_FRect rect,int offset,SDL_Color color)
+/* Keep the original note newlines and inline telegram separators. Convert
+ * each bounded fragment first, then lay out the entire body without the
+ * single-entry conversion cap. At most ten entries and ten separators. */
+static char* written_utf8_body(void)
+{
+    if (!modern_written_has_long_text()) return NULL;
+
+    int count = 0;
+    size_t size = 0;
+    const char* text;
+    while ((text = modern_written_body_fragment(count)) != NULL) {
+        size += strlen(game_text(text));
+        count++;
+    }
+
+    char* body = SDL_malloc(size + 1);
+    if (!body) return NULL;
+    char* dst = body;
+    for (int i = 0; i < count; i++) {
+        const char* fragment = game_text(modern_written_body_fragment(i));
+        size_t length = strlen(fragment);
+        if (length > size) {
+            SDL_free(body);
+            return NULL;
+        }
+        memcpy(dst, fragment, length);
+        dst += length;
+        size -= length;
+    }
+    *dst = '\0';
+    return body;
+}
+
+static int written_document_page(SDL_FRect rect,int offset,SDL_Color color,const char* telegram_body)
 {
     int row=0,visible_rows=(int)(rect.h/text_line_height());
     for(int i=0;i<modern_written_paragraph_count();i++) {
         bool centered_text=false;int font=0;
         const char* source=modern_written_book_paragraph(i,&centered_text,&font);
         if(!source)continue;
-        const char* text=game_text(source);
+        const char* text=telegram_body && i==MODERN_WRITTEN_TELEGRAM_BODY?telegram_body:game_text(source);
         int rows=(font==744 || font==488)?(int)ceilf(162/text_line_height()):menu_paragraph(text,(SDL_FRect){0,0,rect.w,0},0,INK);
         int skip=offset>row?offset-row:0,start=row>offset?row-offset:0;
         if(start<visible_rows && skip<rows) {
@@ -569,7 +626,7 @@ static int written_document_page(SDL_FRect rect,int offset,SDL_Color color)
     return row>0?row-1:0;
 }
 static int written_book_page(SDL_FRect rect,int offset)
-{return written_document_page(rect,offset,INK);}
+{return written_document_page(rect,offset,INK,NULL);}
 static void draw_written_document(void)
 {
     bool news=modern_written_kind()==WRITTEN_TYPE_NEWSPAPER;
@@ -598,15 +655,17 @@ static void draw_written_document(void)
     SDL_FRect page={x+40,y+top,column_width,h-top-25};
     int rows=(int)(page.h/text_line_height());if(rows<1)rows=1;
     written_step=rows*columns;
-    int total=written_document_page((SDL_FRect){0,0,column_width,0},0,ink);
+    char* telegram_body=modern_written_kind()==WRITTEN_TYPE_TELEGRAM?written_utf8_body():NULL;
+    int total=written_document_page((SDL_FRect){0,0,column_width,0},0,ink,telegram_body);
     written_max=total>0?((total-1)/written_step)*written_step:0;
     if(written_scroll>written_max)written_scroll=written_max;
     written_scroll=(written_scroll/written_step)*written_step;
     for(int i=0;i<columns;i++){
-        written_document_page(page,written_scroll+i*rows,ink);
+        written_document_page(page,written_scroll+i*rows,ink,telegram_body);
         if(i+1<columns)fill((SDL_FRect){page.x+page.w+21,page.y,1,page.h},(SDL_Color){108,94,68,180});
         page.x+=column_width+44;
     }
+    SDL_free(telegram_body);
     menu_button((SDL_FRect){x+15,y+h+12,80,42},991,"<",written_scroll>0);
     menu_button((SDL_FRect){x+w-95,y+h+12,80,42},992,">",written_scroll<written_max);
     menu_button((SDL_FRect){x+w/2-115,y+h+12,230,42},990,menu_text(4003),true);
@@ -642,7 +701,8 @@ static void draw_written(void)
     if(modern_written_is_book()){draw_written_book();return;}
     if(modern_written_kind()!=WRITTEN_TYPE_NOTE){draw_written_document();return;}
     written_step=3;
-    const char* text=game_text(modern_written_text());
+    char* body=written_utf8_body();
+    const char* text=body?body:game_text(modern_written_text());
     float w=fminf(880,canvas_w-80),h=canvas_h-90,x=(canvas_w-w)/2,y=30;
     fill((SDL_FRect){0,0,canvas_w,canvas_h},(SDL_Color){10,8,6,150});
     frame((SDL_FRect){x-12,y-12,w+24,h+24});
@@ -652,6 +712,7 @@ static void draw_written(void)
     written_max=rows-(int)(content.h/text_line_height());if(written_max<0)written_max=0;
     if(written_scroll>written_max)written_scroll=written_max;
     menu_paragraph(text,content,written_scroll,INK);
+    SDL_free(body);
     if(written_max) {
         menu_button((SDL_FRect){x+w-48,y+20,36,42},991,"^",written_scroll>0);
         menu_button((SDL_FRect){x+w-48,y+h-120,36,42},992,"v",written_scroll<written_max);
@@ -1095,13 +1156,25 @@ static void draw_world_bubbles(void)
         dialogue_paragraph(text,rect,0,colors[b->type>=0 && b->type<4?b->type:0]);
     }
 }
+/* A page is what the player sees: speaker, reply and options. A new page opens
+ * at the top even when the reply repeats; redraws and returning from barter to
+ * the same page keep the scroll. */
+static bool dialogue_page_changed(const DialogState* state)
+{
+    static struct { int64_t npc; int count; char reply[1000]; char options[5][1000]; } page;
+    int count=state->num_options<0?0:state->num_options>5?5:state->num_options;
+    bool same=page.npc==state->npc_obj && page.count==count && !strcmp(page.reply,state->reply);
+    for(int i=0;same && i<count;i++)same=!strcmp(page.options[i],state->options[i]);
+    if(same)return false;
+    page.npc=state->npc_obj;page.count=count;
+    SDL_strlcpy(page.reply,state->reply,sizeof(page.reply));
+    for(int i=0;i<count;i++)SDL_strlcpy(page.options[i],state->options[i],sizeof(page.options[i]));
+    return true;
+}
 static void draw_dialogue(void)
 {
     const DialogState* state=modern_dialog_state();if(!state)return;
-    if(strcmp(dialogue_previous,state->reply)) {
-        SDL_strlcpy(dialogue_previous,state->reply,sizeof(dialogue_previous));
-        dialogue_scroll=dialogue_reply_scroll=0;dialogue_choice=-1;
-    }
+    if(dialogue_page_changed(state)){dialogue_scroll=dialogue_reply_scroll=0;dialogue_choice=-1;}
     float width=fminf(1000,canvas_w-140),x=(canvas_w-width)/2;
     float choices_height=0;
     for(int i=0;i<state->num_options && i<5;i++)

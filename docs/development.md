@@ -437,10 +437,11 @@ game/modern-ui/local-maps/
 └── ...
 ```
 
-Normal launches prepare this cache automatically using the engine itself. The
-worker runs in an isolated folder under `modern-ui/.map-work/`, leaving saves
-out of the rendering process. Missing or damaged tiles are repaired; changes to
-the source assets trigger regeneration. Finished maps become usable individually.
+The game offers to prepare missing maps at startup. Generation starts when
+the player accepts or selects **Options → Graphics → HD maps**. The worker
+runs in an isolated folder under `modern-ui/.map-work/`, leaving saves
+out of the rendering process. It repairs missing or damaged tiles and rebuilds
+maps when source assets change. Finished maps become usable individually.
 If preparation fails or is skipped, incomplete maps use the original artwork.
 The game folder must be writable.
 

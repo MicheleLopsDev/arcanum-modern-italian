@@ -1,6 +1,7 @@
 """Run the production combat logger against damage, deletion and I/O failures."""
 from pathlib import Path
 import os
+import shlex
 import subprocess
 import tempfile
 
@@ -15,7 +16,14 @@ code = r'''
 #include <errno.h>
 #include <time.h>
 #include <sys/stat.h>
+#ifdef _WIN32
+#include <direct.h>
+#include <io.h>
+#define mkdir(path,mode) _mkdir(path)
+#define unlink _unlink
+#else
 #include <unistd.h>
+#endif
 enum {OBJ_F_TYPE,OBJ_F_SPELL_FLAGS,OBJ_F_CRITTER_FLAGS,OBJ_F_CRITTER_FLAGS2,OBJ_F_NPC_COMBAT_FOCUS};
 #define OBJ_TYPE_NPC 16
 #define OSF_SHIELDED 0x400
@@ -38,7 +46,11 @@ static int64_t obj_field_handle_get(int64_t obj,int field){assert(obj_handle_is_
 static int object_hp_current(int64_t obj){assert(obj_handle_is_valid(obj));return hp[obj];}
 static int critter_fatigue_current(int64_t obj){assert(obj_handle_is_valid(obj));return 40;}
 static bool combat_critter_is_combat_mode_active(int64_t obj){assert(obj_handle_is_valid(obj));return true;}
-static bool combat_turn_based_is_active(void){return true;}
+static bool turn_based=true;
+static bool combat_turn_based_is_active(void){return turn_based;}
+static int combat_turn_based_turn_get(void){return 3;}
+static int combat_action_points_get(void){return 12;}
+static bool combat_player_controls(int64_t obj){return obj==1;}
 static bool sub_423300(int64_t obj,AnimID* id){assert(obj_handle_is_valid(obj));id->slot_num=17;return true;}
 static bool anim_id_to_run_info(AnimID* id,AnimRunInfo** out){assert(id->slot_num==17);*out=&run;return true;}
 static bool sub_459170(int64_t obj,int flag,int* index){assert(obj_handle_is_valid(obj)&&flag==OSF_SHIELDED);*index=0;return true;}
@@ -62,6 +74,30 @@ int main(void){
  char control[4096];read_log(control,sizeof(control));
  assert(strstr(control,"event=party_control")&&strstr(control,"detail=portrait"));
  assert(strstr(control," a={obj=1 valid=1")&&strstr(control," t={obj=2 valid=1"));
+ assert(unlink("ArcanumModern/combat-events.log")==0);
+ turn_based=false;combat_log_movement(2,5,false);turn_based=true;
+ combat_log_movement(2,1,false);
+ combat_log_movement(2,5,false);
+ read_log(control,sizeof(control));
+ assert(strstr(control,"event=movement tb=1")&&strstr(control," a={obj=2 valid=1"));
+ assert(strstr(control,"round=3 ap=12 steps=5 controlled=0 motion=animated"));
+ assert(unlink("ArcanumModern/combat-events.log")==0);
+ combat_log_movement(1,4,true);
+ read_log(control,sizeof(control));
+ assert(strstr(control,"steps=4 controlled=1 motion=instant"));
+ assert(unlink("ArcanumModern/combat-events.log")==0);
+ combat_log_engagement(1,2,"attack");
+ read_log(control,sizeof(control));
+ assert(strstr(control,"event=engagement tb=1")&&strstr(control,"detail=attack "));
+ assert(strstr(control," a={obj=1 valid=1")&&strstr(control," t={obj=2 valid=1"));
+ assert(unlink("ArcanumModern/combat-events.log")==0);
+ combat_log_engagement(1,2,"dialog_interrupted");
+ read_log(control,sizeof(control));
+ assert(strstr(control,"detail=dialog_interrupted ")&&strstr(control," t={obj=2 valid=1"));
+ assert(unlink("ArcanumModern/combat-events.log")==0);
+ alive=false;combat_log_engagement(1,2,"cancelled");alive=true;
+ read_log(control,sizeof(control));
+ assert(strstr(control,"detail=cancelled ")&&strstr(control," t={obj=2 valid=0"));
  assert(unlink("ArcanumModern/combat-events.log")==0);
  errno=ERANGE;combat_dmg(&hit);assert(errno==EDOM&&calls==2&&hp[2]==70);
  char line[4096];read_log(line,sizeof(line));
@@ -98,7 +134,7 @@ int main(void){
 with tempfile.TemporaryDirectory(prefix='combat-diagnostics-') as folder:
     binary = Path(folder) / 'test'
     binary.with_suffix('.c').write_text(code)
-    subprocess.run([os.environ.get('CC', 'cc'), '-std=c17', '-Wall', '-Wextra',
+    subprocess.run([*shlex.split(os.environ.get('CC', 'cc')), '-std=c17', '-Wall', '-Wextra',
                     '-fsanitize=undefined', '-fno-sanitize-recover=all',
                     str(binary.with_suffix('.c')), '-o', str(binary)], check=True)
     subprocess.run([str(binary)], cwd=folder, check=True)

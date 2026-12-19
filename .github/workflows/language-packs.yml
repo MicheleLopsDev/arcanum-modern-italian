@@ -14,6 +14,9 @@ on:
       - 'tools/build-rust.py'
       - 'tools/build-launcher.py'
       - 'tools/build-uap.py'
+      - 'resources/aid/descriptions.json'
+      - 'source/src/ui/modern_aid_literal_keys.inc'
+      - 'tools/generate-aid.py'
       - 'source/src/ui/modern_version.h'
       - 'source/src/ui/map_tiles.rs'
       - 'tools/language-packs/**'
@@ -30,6 +33,9 @@ on:
       - 'tools/build-rust.py'
       - 'tools/build-launcher.py'
       - 'tools/build-uap.py'
+      - 'resources/aid/descriptions.json'
+      - 'source/src/ui/modern_aid_literal_keys.inc'
+      - 'tools/generate-aid.py'
       - 'source/src/ui/modern_version.h'
       - 'source/src/ui/map_tiles.rs'
       - 'tools/language-packs/**'
@@ -64,3 +70,13 @@ jobs:
         env:
           RENAISSANCE_PACK_TEST: github
         run: cargo test --locked --release -p renaissance-launcher published_pack -- --nocapture
+      - name: Install French texts and speech on the English edition
+        if: github.event_name != 'pull_request'
+        env:
+          RENAISSANCE_FRENCH_PACK_TEST: github
+        run: cargo test --locked --release -p renaissance-launcher published_french_pack -- --nocapture
+      - name: Install Russian and Ukrainian packs on the English edition
+        if: github.event_name != 'pull_request'
+        env:
+          RENAISSANCE_CYRILLIC_PACK_TEST: github
+        run: cargo test --locked --release -p renaissance-launcher published_cyrillic_packs -- --nocapture

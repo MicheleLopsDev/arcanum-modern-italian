@@ -536,6 +536,11 @@ int tig_video_buffer_destroy(TigVideoBuffer* video_buffer)
     return TIG_OK;
 }
 
+int tig_video_color_depth(void)
+{
+    return tig_video_bpp;
+}
+
 // 0x5203E0
 int tig_video_buffer_data(TigVideoBuffer* video_buffer, TigVideoBufferData* video_buffer_data)
 {

@@ -88,6 +88,9 @@ static void check_gamepad_ui(void)
     check_pad_tap(SDL_GAMEPAD_BUTTON_EAST);check_pad_pulses=0;
     assert(!mainmenu_ui_is_active() && native_panel()==0);
     mainmenu_ui_window_type_set(MM_WINDOW_MAINMENU);mainmenu_ui_open();check_pad_frame(NULL);
+    int first=pad_focus_index;
+    check_pad_tap(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);assert(pad_focus_index==pad_focus_count-1);
+    check_pad_tap(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);assert(pad_focus_index==first && mainmenu_ui_window_type_get()==MM_WINDOW_MAINMENU);
     int main_pulses=check_pad_pulses;
     check_pad_tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);assert(check_pad_pulses==main_pulses+1);
     SDL_Delay(60);check_pad_frame("gamepad-main-menu-1280x800");assert(check_pad_pulses==main_pulses+1);
@@ -133,9 +136,23 @@ static void check_gamepad_ui(void)
     check_pad_tap(SDL_GAMEPAD_BUTTON_DPAD_UP);assert(pad_focus_nodes[pad_focus_index].action==692);
     int strength_before=stat_base_get(sheet_pc,STAT_STRENGTH);
     check_pad_tap(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+    assert(pad_focus_nodes[pad_focus_index].action==696);
+    check_pad_tap(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
+    assert(pad_focus_nodes[pad_focus_index].action==692 && stat_base_get(sheet_pc,STAT_UNSPENT_POINTS)==10);
+    check_pad_press(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+    assert(SDL_SetJoystickVirtualAxis(check_pad_joystick,SDL_GAMEPAD_AXIS_LEFT_TRIGGER,32767));check_pad_frame(NULL);
+    SDL_Delay(380);check_pad_frame(NULL);
+    check_pad_release(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+    assert(pad_focus_nodes[pad_focus_index].action==693 && stat_base_get(sheet_pc,STAT_UNSPENT_POINTS)==10);
+    check_pad_focus_action(692);
+    check_pad_press(SDL_GAMEPAD_BUTTON_DPAD_UP);SDL_Delay(400);check_pad_frame(NULL);
     assert(stat_base_get(sheet_pc,STAT_STRENGTH)==strength_before+1 && stat_base_get(sheet_pc,STAT_UNSPENT_POINTS)==9);
+    assert(SDL_SetJoystickVirtualAxis(check_pad_joystick,SDL_GAMEPAD_AXIS_LEFT_TRIGGER,-32768));check_pad_frame(NULL);
+    check_pad_release(SDL_GAMEPAD_BUTTON_DPAD_UP);
     assert(pad_focus_nodes[pad_focus_index].action==692);
-    check_pad_tap(SDL_GAMEPAD_BUTTON_DPAD_LEFT);assert(stat_base_get(sheet_pc,STAT_STRENGTH)==strength_before);
+    assert(SDL_SetJoystickVirtualAxis(check_pad_joystick,SDL_GAMEPAD_AXIS_LEFT_TRIGGER,32767));check_pad_frame(NULL);
+    check_pad_tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);assert(stat_base_get(sheet_pc,STAT_STRENGTH)==strength_before);
+    assert(SDL_SetJoystickVirtualAxis(check_pad_joystick,SDL_GAMEPAD_AXIS_LEFT_TRIGGER,-32768));check_pad_frame(NULL);
     for(int i=0;i<9;i++)check_pad_tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
     assert(pad_focus_nodes[pad_focus_index].action==691);
     check_pad_tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);assert(pad_focus_nodes[pad_focus_index].action==651);
@@ -146,8 +163,15 @@ static void check_gamepad_ui(void)
     check_pad_tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);check_pad_tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
     assert(pad_focus_nodes[pad_focus_index].action==660);
     int skill_before=basic_skill_points_get(sheet_pc,sheet_skills[0]);
-    check_pad_tap(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);assert(basic_skill_points_get(sheet_pc,sheet_skills[0])>skill_before);
-    check_pad_tap(SDL_GAMEPAD_BUTTON_DPAD_LEFT);assert(basic_skill_points_get(sheet_pc,sheet_skills[0])==skill_before);
+    check_pad_tap(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+    assert(basic_skill_points_get(sheet_pc,sheet_skills[0])==skill_before);
+    check_pad_focus_action(660);
+    assert(SDL_SetJoystickVirtualAxis(check_pad_joystick,SDL_GAMEPAD_AXIS_LEFT_TRIGGER,32767));check_pad_frame(NULL);
+    assert(SDL_SetJoystickVirtualAxis(check_pad_joystick,SDL_GAMEPAD_AXIS_LEFTY,-24000));check_pad_frame(NULL);
+    assert(basic_skill_points_get(sheet_pc,sheet_skills[0])>skill_before);
+    assert(SDL_SetJoystickVirtualAxis(check_pad_joystick,SDL_GAMEPAD_AXIS_LEFTY,0));check_pad_frame(NULL);
+    check_pad_tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);assert(basic_skill_points_get(sheet_pc,sheet_skills[0])==skill_before);
+    assert(SDL_SetJoystickVirtualAxis(check_pad_joystick,SDL_GAMEPAD_AXIS_LEFT_TRIGGER,-32768));check_pad_frame(NULL);
     check_pad_tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);assert(pad_focus_nodes[pad_focus_index].action==661);
     check_pad_frame("gamepad-character-1280x800");
     assert(SDL_SetWindowSize(window,800,600));text_scale=150;check_pad_frame("gamepad-character-800x600-150");
@@ -218,7 +242,12 @@ static void check_gamepad_ui(void)
         assert(SDL_SetJoystickVirtualAxis(check_pad_joystick,SDL_GAMEPAD_AXIS_RIGHTX,0));
         assert(SDL_SetJoystickVirtualAxis(check_pad_joystick,SDL_GAMEPAD_AXIS_RIGHTY,0));check_pad_frame(NULL);
         if(native_panel()!=expected_panel[entry])fprintf(stderr,"Wheel entry %d panel=%d expected=%d\n",entry,native_panel(),expected_panel[entry]);
-        assert(native_panel()==expected_panel[entry]);if(entry==1)assert(journal);
+        assert(native_panel()==expected_panel[entry]);if(entry==1) {
+            assert(journal);
+            int before=chapter;
+            check_pad_tap(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);assert(chapter==(before+7)%8);
+            check_pad_tap(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);assert(chapter==before);
+        }
         if(entry==2) {
             check_pad_frame(NULL);check_pad_frame(NULL);
             assert(map_camera_active);
@@ -236,6 +265,14 @@ static void check_gamepad_ui(void)
             assert(SDL_SetJoystickVirtualAxis(check_pad_joystick,SDL_GAMEPAD_AXIS_LEFTX,0));
             assert(SDL_SetJoystickVirtualAxis(check_pad_joystick,SDL_GAMEPAD_AXIS_LEFTY,0));
             check_pad_frame("gamepad-map-pan-1280x800");
+        }
+        if(entry==6) {
+            ModernSchematic scheme;assert(modern_schematic_state(&scheme));
+            int before=scheme.tech;
+            check_pad_tap(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
+            assert(modern_schematic_state(&scheme) && scheme.tech==(before+1)%8);
+            check_pad_tap(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
+            assert(modern_schematic_state(&scheme) && scheme.tech==before);
         }
         if(entry==4)assert(selector==2);if(entry==5)assert(selector==1);
         if(entry==4) {
@@ -262,9 +299,21 @@ static void check_gamepad_ui(void)
     int64_t pc=player_get_local_pc_obj(),front,chest;
     object_set_current_aid(pc,tig_art_id_rotation_set(obj_field_int32_get(pc,OBJ_F_CURRENT_AID),0));
     assert(location_in_dir(obj_field_int64_get(pc,OBJ_F_LOCATION),0,&front));
+    int64_t ground,corpse;
+    assert(object_create(sub_4685A0(BP_DAGGER),front,&ground));
+    pad_cursor_mode=false;pad_target=0;check_pad_frame(NULL);
+    assert(pad_front_target(pc)==ground);check_pad_frame("gamepad-ground-preview");
+    object_flags_set(ground,OF_OFF);
+    assert(object_create(sub_4685A0(BP_BASIC_MALE_NPC),front,&corpse));
+    obj_field_int32_set(corpse,OBJ_F_HP_DAMAGE,32000);
+    assert(critter_is_dead(corpse) && pad_front_target(pc)==corpse);
+    object_flags_set(corpse,OF_OFF);
     assert(object_create(sub_4685A0(BP_WOOD_CHEST_1),front,&chest));
     obj_field_int32_set(chest,OBJ_F_CONTAINER_FLAGS,0);
     pad_cursor_mode=false;pad_target=0;check_pad_frame(NULL);assert(pad_front_target(pc)==chest);
+    check_pad_frame("gamepad-front-preview");
+    int64_t loot,owner;
+    assert(object_create(sub_4685A0(BP_DAGGER),front,&loot) && item_transfer(loot,chest));
     object_set_current_aid(pc,tig_art_id_rotation_set(obj_field_int32_get(pc,OBJ_F_CURRENT_AID),4));
     assert(pad_front_target(pc)!=chest);
     object_set_current_aid(pc,tig_art_id_rotation_set(obj_field_int32_get(pc,OBJ_F_CURRENT_AID),0));
@@ -272,6 +321,9 @@ static void check_gamepad_ui(void)
     check_pad_tap(SDL_GAMEPAD_BUTTON_SOUTH);
     for(int i=0;i<150 && !inven_ui_is_created();i++){SDL_Delay(20);tig_ping();gamelib_ping();check_pad_frame(NULL);}
     assert(inven_ui_is_created());check_pad_frame("gamepad-front-chest-1280x800");
+    assert(item_parent(loot,&owner) && owner==chest);
+    check_pad_tap(SDL_GAMEPAD_BUTTON_LEFT_STICK);
+    assert(item_parent(loot,&owner) && owner==pc && native_panel()==2);
     check_pad_tap(SDL_GAMEPAD_BUTTON_EAST);assert(!native_panel());object_flags_set(chest,OF_OFF);
     int64_t entrance;assert(object_create(sub_4685A0(BP_SMALL_STONE),front,&entrance));
     assert(pad_front_target(pc)!=entrance);
@@ -295,6 +347,8 @@ static void check_gamepad_ui(void)
     gamepad.rumble=false;modern_health_change(pc,0,5);check_pad_frame(NULL);assert(check_pad_pulses==1);gamepad.rumble=true;
 
     /* Analog magnitude chooses walking/running without changing Always Run. */
+    follow_camera=false;
+    assert(gamepad.active && !modern_follow_camera_active());
     int64_t walk_from=obj_field_int64_get(pc,OBJ_F_LOCATION);
     bool always=get_always_run(pc);set_always_run(true);
     pad_cursor_mode=true;
@@ -317,7 +371,7 @@ static void check_gamepad_ui(void)
     assert(follow_walk.pc==pc && !pad_cursor_mode);AnimRunInfo* run=follow_walk_animation();assert(run && run->goals[0].type==AG_MOVE_TO_TILE);
     assert(get_always_run(pc));
     assert(SDL_SetJoystickVirtualAxis(check_pad_joystick,SDL_GAMEPAD_AXIS_LEFTX,32767));check_pad_frame(NULL);
-    run=follow_walk_animation();assert(run && run->goals[0].type==AG_RUN_TO_TILE);
+    run=follow_walk_animation();assert(run && run->goals[0].type==AG_RUN_TO_TILE && !modern_follow_camera_active());
     assert(SDL_SetJoystickVirtualAxis(check_pad_joystick,SDL_GAMEPAD_AXIS_LEFTX,0));
     assert(SDL_SetJoystickVirtualAxis(check_pad_joystick,SDL_GAMEPAD_AXIS_LEFTY,0));check_pad_frame(NULL);assert(!follow_walk.pc);
     set_always_run(always);
@@ -325,6 +379,8 @@ static void check_gamepad_ui(void)
     for(int i=0;i<40;i++){SDL_Delay(20);tig_ping();gamelib_ping();}
     assert(obj_field_int64_get(pc,OBJ_F_LOCATION)!=walk_from);
 
+    follow_camera=true;
+    assert(modern_follow_camera_active());
     /* Frame-by-frame world zoom with the actual follow camera. The actor must
      * remain centred during the resize, not merely settle after release. */
     location_origin_set(obj_field_int64_get(pc,OBJ_F_LOCATION));
@@ -413,13 +469,20 @@ static void check_gamepad_ui(void)
         assert(modern_options_state(index,&after) && after.value==before.value);
         check_pad_tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
         if(tab==0 && index==1) {
-            /* The level cap and XP rate follow difficulty in the in-game list. */
+            /* The two AI choices precede the progression controls. */
+            assert(pad_focus_nodes[pad_focus_index].action==685);
+            check_pad_tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);assert(pad_focus_nodes[pad_focus_index].action==687);
+            check_pad_tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
             assert(pad_focus_nodes[pad_focus_index].action==477);
             check_pad_tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);assert(pad_focus_nodes[pad_focus_index].action==479);
         } else assert(pad_focus_nodes[pad_focus_index].action==action+2);
         check_pad_frame(option_captures[tab]);
     }
-    options_tab=3;key_gamepad=true;pad_options_page=0;
+    check_pad_tap(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);assert(options_tab==3);
+    check_pad_tap(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);assert(options_tab==-1);
+    check_pad_tap(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);assert(options_tab==3);
+    check_pad_focus_action(461);check_pad_tap(SDL_GAMEPAD_BUTTON_SOUTH);
+    assert(key_gamepad && !pad_options_page);
     check_pad_frame("gamepad-options-controls-1280x800");
     check_pad_tap(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);assert(pad_options_page==1);
     check_pad_frame("gamepad-options-settings-1280x800");
@@ -427,12 +490,26 @@ static void check_gamepad_ui(void)
     check_pad_tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);assert(pad_focus_nodes[pad_focus_index].action==464);
     check_pad_tap(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);assert(!gamepad.rumble);
     check_pad_tap(SDL_GAMEPAD_BUTTON_DPAD_LEFT);assert(gamepad.rumble);
+    check_pad_tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);assert(pad_focus_nodes[pad_focus_index].action==472);
+    check_pad_press(SDL_GAMEPAD_BUTTON_SOUTH);assert(gamepad.swap_confirm);
+    check_pad_release(SDL_GAMEPAD_BUTTON_SOUTH);assert(pad_options() && gamepad.swap_confirm);
+    gamepad.swap_confirm=false;pad_load();assert(gamepad.swap_confirm);
+    char hint[64];tutorial_pad_prompt(hint,sizeof(hint),"[A] [B]");
+    char expected[64];snprintf(expected,sizeof(expected),"[%s] [%s]",modern_pad_button_name(&gamepad,SDL_GAMEPAD_BUTTON_EAST),
+        modern_pad_button_name(&gamepad,SDL_GAMEPAD_BUTTON_SOUTH));
+    assert(!strcmp(hint,expected));
+    check_pad_frame("gamepad-confirm-swapped");
+    check_pad_tap(SDL_GAMEPAD_BUTTON_EAST);assert(!gamepad.swap_confirm);
     check_pad_tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);assert(pad_focus_nodes[pad_focus_index].action==466);
     int deadzone_before=gamepad.deadzone;check_pad_tap(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);assert(gamepad.deadzone==deadzone_before+1);
     check_pad_tap(SDL_GAMEPAD_BUTTON_DPAD_LEFT);assert(gamepad.deadzone==deadzone_before);
     gamepad.deadzone=22;gamepad.cursor_speed=125;pad_save();gamepad.deadzone=5;pad_load();assert(gamepad.deadzone==22 && gamepad.cursor_speed==125);
     assert(SDL_SetWindowSize(window,800,600));text_scale=150;check_pad_frame("gamepad-options-settings-800x600-150");
     assert(SDL_SetWindowSize(window,1280,800));text_scale=100;
+    check_pad_focus_action(472);check_pad_tap(SDL_GAMEPAD_BUTTON_SOUTH);
+    assert(gamepad.swap_confirm);
+    check_pad_focus_action(471);check_pad_tap(SDL_GAMEPAD_BUTTON_EAST);
+    assert(!gamepad.swap_confirm && gamepad.rumble && gamepad.deadzone==18 && gamepad.cursor_speed==100);
     mainmenu_ui_close(false);check_pad_frame(NULL);
     for(int i=0;i<2;i++) {
         mainmenu_ui_window_type_set(i?MM_WINDOW_SAVE_GAME:MM_WINDOW_LOAD_GAME);mainmenu_ui_open();check_pad_frame(NULL);

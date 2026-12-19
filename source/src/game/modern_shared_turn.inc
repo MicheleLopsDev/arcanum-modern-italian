@@ -168,6 +168,21 @@ static ObjectNode* shared_turn_order(const int64_t* order,int count,int first)
     return *cursor;
 }
 
+/* Give the initiator the opening move before any NPC scripts run.
+ * Move the existing node only. Everyone else keeps their relative order. */
+static void shared_turn_opening(int64_t actor)
+{
+    if(!actor || paused_turn.count || !obj_handle_is_valid(actor)
+        || !critter_is_active(actor) || sub_4B7DC0(actor))return;
+    for(ObjectNode* node=combat_critter_list.head;node;node=node->next){
+        if(node->obj==actor){
+            shared_turn_order(&actor,1,0);
+            if(combat_party_control_eligible(actor))combat_mode_actor=actor;
+            return;
+        }
+    }
+}
+
 /* Selection may change the cursor within a shared turn, never initiative. */
 static void shared_turn_prefer(int64_t actor)
 {

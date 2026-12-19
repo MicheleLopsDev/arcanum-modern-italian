@@ -104,6 +104,18 @@ static void reset(void){
     combat_critter_list.head=nodes;combat_turn_based_whos_turn_set(1);
 }
 int main(void){
+    /* A fresh opening moves just one actor, including with automatic allies.
+     * An enemy opener never becomes a player-controlled actor. */
+    reset();companion_ai_enabled=true;shared_turn_opening(2);
+    assert(combat_mode_actor==2 && combat_player_controls(2));
+    assert(combat_critter_list.head==&nodes[1] && nodes[1].next==nodes && nodes[0].next==&nodes[2]);
+    reset();shared_turn_opening(3);
+    assert(!combat_mode_actor && !combat_player_controls(3));
+    assert(combat_critter_list.head==&nodes[2] && nodes[2].next==nodes && nodes[1].next==&nodes[3]);
+    reset();active[2]=false;shared_turn_opening(2);shared_turn_opening(9);
+    assert(combat_critter_list.head==nodes && !combat_mode_actor);
+    active[2]=true;paused_turn.count=3;shared_turn_opening(2);
+    assert(combat_critter_list.head==nodes && !combat_mode_actor);
     /* Repeated mode switches, including a save in real time, must not grant AP. */
     reset();combat_action_points=4;assert(combat_shared_turn_select(2));combat_action_points=3;
     for(int i=0;i<5;i++){

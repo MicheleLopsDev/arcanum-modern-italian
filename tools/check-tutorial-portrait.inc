@@ -1,8 +1,9 @@
 /* Native lesson transitions in the harness's isolated game fixture. */
-static void check_tutorial_portrait(int64_t pc)
+static void check_tutorial_portrait(int64_t pc, bool party_fixture)
 {
     int64_t guide;
-    assert(object_create(sub_4685A0(BP_BASIC_MALE_NPC),location_make(32,30),&guide));
+    if(party_fixture)assert(modern_followers_get(&guide,1)==1);
+    else assert(object_create(sub_4685A0(BP_BASIC_MALE_NPC),location_make(32,30),&guide));
     ObjectID id;
     assert(objid_id_from_str(&id,"G_9446D492_810B_D640_A404_25CBFAC90F01"));
     obj_pool_perm_oid_set(id,guide);
@@ -10,7 +11,30 @@ static void check_tutorial_portrait(int64_t pc)
     obj_arrayfield_script_set(guide,OBJ_F_SCRIPTS_IDX,SAP_DIALOG,&script);
     tutorial_available=true;tutorial_starting=tutorial_new_session=false;
     int original=portrait_get(pc);
-    assert(charedit_open(pc,CHAREDIT_MODE_ACTIVE));
+    if(party_fixture){
+        script_local_counter_set(guide,SAP_DIALOG,1,31);
+        script_local_counter_set(guide,SAP_DIALOG,0,TUTORIAL_DETACH);
+        capture_frame(NULL);click_action(2600);capture_frame(NULL);
+        assert(modern_party_detached(guide));
+        click_action(1800);capture_frame(NULL);
+        assert(modern_party_selected()==guide && tutorial_step==TUTORIAL_POSITION);
+        sub_43E770(guide,location_make(32,30),0,0);
+        capture_frame(NULL);capture_frame("tutorial-mouse-return");
+        assert(tutorial_step==TUTORIAL_REGROUP && !tutorial_voice_id);
+        /* Regrouping first still requires an explicit return to the hero. */
+        click_action(2600);capture_frame(NULL);
+        assert(modern_party_selected()==guide && !modern_party_detached(guide));
+        assert((script_local_counter_get(guide,SAP_DIALOG,0)&255)==TUTORIAL_REGROUP);
+        click_action(2730);capture_frame(NULL);capture_frame(NULL);
+        assert(tutorial_step==TUTORIAL_MAP && !modern_party_selected());
+        /* Skipping regroup must not leave the next sheet on the guard. */
+        click_action(1800);assert(modern_party_selected()==guide);
+        script_local_counter_set(guide,SAP_DIALOG,0,TUTORIAL_SHEET);
+        click_action(1);capture_frame("tutorial-mouse-guard-sheet");
+        assert(native_panel()==1 && (script_local_counter_get(guide,SAP_DIALOG,0)&255)==TUTORIAL_SHEET);
+        charedit_close();
+        click_action(2730);click_action(1);
+    }else assert(charedit_open(pc,CHAREDIT_MODE_ACTIVE));
     script_local_counter_set(guide,SAP_DIALOG,0,TUTORIAL_SHEET);
     capture_frame(NULL);
     assert((script_local_counter_get(guide,SAP_DIALOG,0)&255)==TUTORIAL_PORTRAIT);

@@ -161,8 +161,8 @@ int main(int argc,char** argv)
     assert(combat_input_actor()==ally);
     capture(argv[3],"narrow-melee");
     combat_critter_deactivate_combat_mode(pc);
-    assert(!combat_realtime_active() && !combat_is_turn_based() && modern_party_detached(ally));
-    assert(modern_party_set_grouped(ally,true));
+    assert(!combat_realtime_active() && !combat_is_turn_based() && !modern_party_detached(ally));
+    assert(modern_party_selected()==ally && modern_party_select(OBJ_HANDLE_NULL));
     assert(gamelib_save("SlotMode","Combat mode test"));
     assert(gamelib_load("SlotMode"));sub_5412D0();intgame_mode_set(INTGAME_MODE_MAIN);
     pc=player_get_local_pc_obj();object_flags_unset(pc,OF_OFF);

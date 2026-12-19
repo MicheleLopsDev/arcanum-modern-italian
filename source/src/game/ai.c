@@ -354,7 +354,7 @@ void ai_process(int64_t obj)
         return;
     }
 
-    if (modern_party_detached(obj) || (!ai_heal(&ai) && !ai_look_for_item(&ai))) {
+    if (obj == modern_party_selected() || modern_party_detached(obj) || (!ai_heal(&ai) && !ai_look_for_item(&ai))) {
         sub_4A92D0(&ai, false);
     }
 
@@ -1052,6 +1052,7 @@ void ai_attack(int64_t source_obj, int64_t target_obj, int loudness, unsigned in
 
             if ((flags & 0x02) == 0) {
                 if (target_obj_type == OBJ_TYPE_PC) {
+                    combat_party_engage(source_obj, target_obj);
                     sub_4A9AD0(target_obj, source_obj);
                 }
 
@@ -1129,7 +1130,7 @@ void ai_attack(int64_t source_obj, int64_t target_obj, int loudness, unsigned in
             source_obj,
             NULL);
     }
-    combat_party_engage(source_obj, target_obj);
+    if (target_obj_type != OBJ_TYPE_PC) combat_party_engage(source_obj, target_obj);
 }
 
 // 0x4A9AD0
@@ -2514,8 +2515,9 @@ void ai_action_perform_non_combat(Ai* ai)
             return;
         }
 
-        if (modern_party_detached(ai->obj)) return;
-        anim_goal_follow_obj(ai->obj, ai->leader_obj);
+        int64_t target = modern_party_follow_target(ai->obj, ai->leader_obj);
+        if (!target) return;
+        anim_goal_follow_obj(ai->obj, target);
 
         if (!sub_423300(ai->obj, NULL)) {
             rc = ai_check_follow(ai->obj, ai->leader_obj, true);
@@ -3099,7 +3101,7 @@ bool ai_follower_catchup(int64_t obj)
         return false;
     }
 
-    if (obj == modern_party_selected()) return false;
+    if (obj == modern_party_selected() || modern_party_detached(obj)) return false;
 
     pc_leader_obj = critter_pc_leader_get(obj);
     if (pc_leader_obj == OBJ_HANDLE_NULL) {

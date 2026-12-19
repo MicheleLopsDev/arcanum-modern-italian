@@ -26,6 +26,19 @@
 #include "ui/inven_ui.h"
 #include "ui/tb_ui.h"
 
+/* Interrupt only automatic following, never an attack, dialogue or manual move. */
+static void party_stop_following(int64_t obj)
+{
+    AnimID id;
+    AnimRunInfo* run;
+    if (!sub_423300(obj, &id) || !anim_id_to_run_info(&id, &run)) return;
+    AnimGoalData* goal = &run->goals[0];
+    if ((goal->params[AGDATA_FLAGS_DATA].data & 0x1000)
+        && (goal->type == AG_FOLLOW || goal->type == AG_MOVE_NEAR_OBJ || goal->type == AG_RUN_NEAR_OBJ)) {
+        sub_424070(obj, 3, false, false);
+    }
+}
+
 #include "ui/modern_party_control.inc"
 
 /**
@@ -543,7 +556,7 @@ void follower_ui_exit(void)
  */
 void follower_ui_reset(void)
 {
-    party_detached_count=0;party_selected=OBJ_HANDLE_NULL;
+    party_detached_count=0;party_selected=party_last_guide=OBJ_HANDLE_NULL;
     int index;
 
     follower_ui_visible = true;

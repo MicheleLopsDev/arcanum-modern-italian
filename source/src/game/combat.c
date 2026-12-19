@@ -58,7 +58,7 @@ static int combat_weapon_loudness(int64_t weapon_obj);
 static void sub_4B2F60(CombatContext* combat);
 static void combat_process_melee_attack(CombatContext* combat);
 static void combat_process_ranged_attack(CombatContext* combat);
-static void combat_critter_toggle_combat_mode(int64_t obj);
+static void combat_critter_toggle_combat_mode(int64_t obj, int64_t opener);
 static int64_t combat_critter_armor(int64_t critter_obj, int hit_loc);
 static void combat_apply_weapon_wear(CombatContext* combat);
 static void combat_remove_blood_splotch(int64_t loc);
@@ -71,9 +71,9 @@ static void combat_apply_resistance(CombatContext* combat);
 static int combat_play_hit_fx(CombatContext* combat);
 static void combat_process_taunts(CombatContext* combat);
 static void sub_4B7080(void);
-static bool combat_turn_based_start(void);
+static bool combat_turn_based_start(int64_t opener);
 static void combat_turn_based_end(void);
-static bool combat_turn_based_begin_turn(void);
+static bool combat_turn_based_begin_turn(int64_t opener);
 static void combat_recalc_perception_range(void);
 static bool sub_4B7580(ObjectNode* object_node);
 static void combat_turn_based_subturn_start(void);
@@ -228,15 +228,19 @@ void combat_party_engage(int64_t source_obj, int64_t target_obj)
     int64_t pc = player_get_local_pc_obj();
     if (pc == OBJ_HANDLE_NULL) return;
     int64_t participants[] = { source_obj, target_obj };
-    bool companion_involved = false;
+    bool companion[2] = {false, false};
     for (int i = 0; i < 2; i++) {
         int64_t obj = participants[i];
         if (obj != OBJ_HANDLE_NULL && obj_handle_is_valid(obj)
             && obj_field_int32_get(obj, OBJ_F_TYPE) == OBJ_TYPE_NPC
-            && critter_pc_leader_get(obj) == pc) companion_involved = true;
+            && critter_pc_leader_get(obj) == pc) companion[i] = true;
     }
-    if (!companion_involved) return;
-    combat_critter_activate_combat_mode(pc);
+    bool incoming = (target_obj == pc || companion[1]) && !companion[0]
+        && source_obj && obj_handle_is_valid(source_obj) && obj_field_int32_get(source_obj, OBJ_F_TYPE) == OBJ_TYPE_NPC;
+    if (!companion[0] && !companion[1] && !incoming) return;
+    int64_t opener = incoming || (companion[0] && source_obj == modern_party_selected()) ? source_obj : OBJ_HANDLE_NULL;
+    if (!combat_critter_is_combat_mode_active(pc))
+        combat_critter_toggle_combat_mode(pc, opener);
     if (!combat_turn_based_active) return;
     for (int i = 0; i < 2; i++) {
         int64_t obj = participants[i];
@@ -280,6 +284,18 @@ int64_t combat_input_actor(void)
     }
     int64_t actor = combat_turn_based_whos_turn_get();
     return combat_player_controls(actor) ? actor : OBJ_HANDLE_NULL;
+}
+
+bool combat_attacks_party(int64_t target, int64_t actor)
+{
+    bool npc = obj_field_int32_get(target, OBJ_F_TYPE) == OBJ_TYPE_NPC;
+    if (critter_is_dead(target) || (npc && ai_surrendered(target, NULL))) return false;
+    if (anim_is_attacking(target, NULL, actor)) return true;
+
+    // A turn transition can interrupt the attack animation without ending hostility.
+    if (!npc || !ai_is_fighting(target)) return false;
+    int64_t focus = obj_field_handle_get(target, OBJ_F_NPC_COMBAT_FOCUS);
+    return focus == actor || (focus && obj_handle_is_valid(focus) && critter_party_same(focus, actor));
 }
 
 bool combat_input_ready(int64_t obj)
@@ -444,7 +460,7 @@ bool combat_load(GameLoadInfo* load_info)
     saved_action_points = combat_action_points;
     combat_turn_based_active = false;
 
-    if (!combat_turn_based_start()) {
+    if (!combat_turn_based_start(OBJ_HANDLE_NULL)) {
         return false;
     }
 
@@ -1482,7 +1498,7 @@ void combat_stop_party_object_attacks(int64_t pc)
 void combat_critter_deactivate_combat_mode(int64_t obj)
 {
     if (combat_critter_is_combat_mode_active(obj)) {
-        combat_critter_toggle_combat_mode(obj);
+        combat_critter_toggle_combat_mode(obj, OBJ_HANDLE_NULL);
     }
 }
 
@@ -1490,13 +1506,14 @@ void combat_critter_deactivate_combat_mode(int64_t obj)
 void combat_critter_activate_combat_mode(int64_t obj)
 {
     if (!combat_critter_is_combat_mode_active(obj)) {
-        combat_critter_toggle_combat_mode(obj);
+        int64_t opener = tactical_enabled && player_is_local_pc_obj(obj) ? modern_party_selected() : OBJ_HANDLE_NULL;
+        combat_critter_toggle_combat_mode(obj, opener);
     }
     if (combat_critter_is_combat_mode_active(obj)) combat_party_engage(obj, OBJ_HANDLE_NULL);
 }
 
 // 0x4B3F80
-void combat_critter_toggle_combat_mode(int64_t obj)
+void combat_critter_toggle_combat_mode(int64_t obj, int64_t opener)
 {
     bool v1 = false;
     bool combat_mode_is_active;
@@ -1583,17 +1600,21 @@ void combat_critter_toggle_combat_mode(int64_t obj)
         art_id = tig_art_critter_id_weapon_set(art_id, TIG_ART_WEAPON_TYPE_UNARMED);
 
         if (is_pc && is_tb) {
+            if (combat_turn_based_active || tig_net_is_active() || gamelib_in_load()) opener = OBJ_HANDLE_NULL;
             sub_40FED0();
 
-            if (!combat_turn_based_start()) {
+            if (!combat_turn_based_start(opener)) {
                 return;
             }
 
             combat_callbacks.field_4();
 
-            if (combat_turn_based_active) {
+            if (combat_turn_based_active && !opener) {
                 combat_turn_based_whos_turn_set(obj);
             }
+            if (opener && combat_turn_based_active)
+                combat_log_control(opener, combat_turn_based_whos_turn_get(),
+                    combat_turn_based_whos_turn_get() == opener ? "opening" : "opening_fallback");
         }
 
         gsound_start_combat_music(obj);
@@ -1615,6 +1636,10 @@ void combat_critter_toggle_combat_mode(int64_t obj)
     if (combat_mode_is_active) {
         if (is_pc) {
             combat_callbacks.field_0(0);
+            if (!is_tb && tactical_enabled && !in_combat_reset) {
+                int64_t selected = modern_party_selected();
+                if (selected) combat_log_control(selected, combat_input_actor(), "realtime_end");
+            }
         }
 
         if (!v1 && anim_is_fidgeting(obj)) {
@@ -3166,7 +3191,7 @@ bool sub_4B6C90(bool turn_based)
 
     combat_turn_based = true;
     combat_callbacks.field_4();
-    if (combat_turn_based_start()) return true;
+    if (combat_turn_based_start(OBJ_HANDLE_NULL)) return true;
 
     combat_turn_based = false;
     combat_callbacks.field_8();
@@ -3425,7 +3450,7 @@ bool combat_tb_timeevent_process(TimeEvent* timeevent)
 }
 
 // 0x4B71E0
-bool combat_turn_based_start(void)
+bool combat_turn_based_start(int64_t opener)
 {
     int64_t loc;
     LocRect loc_rect;
@@ -3466,7 +3491,7 @@ bool combat_turn_based_start(void)
 
     combat_turn_based_active = true;
 
-    return combat_turn_based_begin_turn();
+    return combat_turn_based_begin_turn(opener);
 }
 
 // 0x4B7300
@@ -3513,7 +3538,7 @@ void combat_turn_based_end(void)
 }
 
 // 0x4B73A0
-bool combat_turn_based_begin_turn(void)
+bool combat_turn_based_begin_turn(int64_t opener)
 {
     int64_t pc_obj;
     int64_t pc_loc;
@@ -3539,6 +3564,9 @@ bool combat_turn_based_begin_turn(void)
 
     sort_combat_list();
 
+    if (opener && obj_handle_is_valid(opener) && critter_is_active(opener) && !sub_4B7DC0(opener))
+        combat_turn_based_add_critter(opener);
+    shared_turn_opening(opener);
     dword_5FC250 = 0;
     dword_5FC240 = paused_turn.count
         ? shared_turn_order(paused_turn.order, paused_turn.count, paused_turn.first)
@@ -3678,7 +3706,7 @@ void combat_turn_based_end_turn(void)
     combat_debug(OBJ_HANDLE_NULL, "TB End Turn");
     sub_45A950(&datetime, 1000);
     timeevent_inc_datetime(&datetime);
-    combat_turn_based_begin_turn();
+    combat_turn_based_begin_turn(OBJ_HANDLE_NULL);
 }
 
 // 0x4B7780
@@ -4102,41 +4130,10 @@ void sort_combat_list(void)
 // 0x4B8040
 bool sub_4B8040(int64_t obj)
 {
-    if (!combat_turn_based_active) {
-        return false;
-    }
-
-    if (combat_turn_based_whos_turn_get() != obj) {
-        return false;
-    }
-
-    /* The NPC shortcut consumes a whole path without rendering its frames.
-     * Manually controlled allies need the same visible movement as the PC. */
-    if (tactical_enabled && combat_player_controls(obj)) {
-        return false;
-    }
-
-    if (combat_fast_turn_based) {
-        return true;
-    }
-
-    if (player_is_pc_obj(obj)) {
-        return false;
-    }
-
-    if (combat_critter_is_combat_mode_active(obj)) {
-        return false;
-    }
-
-    if (anim_is_current_goal_type(obj, AG_ATTACK, NULL)) {
-        return false;
-    }
-
-    if ((obj_field_int32_get(obj, OBJ_F_NPC_FLAGS) & ONF_BACKING_OFF) != 0) {
-        return false;
-    }
-
-    return true;
+    /* Only Classic's explicit fast turns may consume a whole path at once.
+     * AI turns can start moving before the actor draws a weapon. */
+    return combat_turn_based_active && !tactical_enabled && combat_fast_turn_based
+        && combat_turn_based_whos_turn_get() == obj;
 }
 
 // 0x4B80D0

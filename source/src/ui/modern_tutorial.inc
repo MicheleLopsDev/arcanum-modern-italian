@@ -20,7 +20,7 @@ static int tutorial_last_menu = -1;
 static int64_t tutorial_origin;
 static bool tutorial_departure, tutorial_skip, tutorial_new_session;
 static SDL_FRect tutorial_next_rect;
-static bool tutorial_pause_seen,tutorial_route_started;
+static bool tutorial_camera_options_seen,tutorial_route_started;
 static tig_sound_handle_t tutorial_voice=TIG_SOUND_HANDLE_INVALID;
 static const char* tutorial_voice_id;
 static Uint64 tutorial_hello_started;
@@ -196,7 +196,7 @@ static void tutorial_begin(bool controller)
     tutorial_new_session=true;
     tutorial_departure=true;
     tutorial_skip=false;
-    tutorial_pause_seen=tutorial_route_started=false;
+    tutorial_camera_options_seen=tutorial_route_started=false;
     tutorial_last_menu=-1;
     tutorial_step=TUTORIAL_GUIDE;
 }
@@ -206,7 +206,9 @@ static bool tutorial_menu_tick(int type)
     tutorial_check();
     if (!tutorial_available) return false;
     tutorial_voice_stop();
-    if(tutorial_step==TUTORIAL_SERVICES && (type==MM_WINDOW_MAINMENU_IN_PLAY || type==MM_WINDOW_MAINMENU_IN_PLAY_LOCKED))tutorial_pause_seen=true;
+    // Visiting Graphics is enough. Players can keep their preferred camera mode.
+    if(tutorial_step==TUTORIAL_SERVICES && type==MM_WINDOW_OPTIONS && options_tab<0)
+        tutorial_camera_options_seen=true;
     if(tutorial_choosing){
         int choice=pending_action;
         pending_action=-1;

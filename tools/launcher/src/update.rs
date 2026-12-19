@@ -171,12 +171,12 @@ pub fn history_text(items: &[Release]) -> String {
     items
         .iter()
         .map(|r| {
-            format!(
-                "{}\r\n{}\r\n{}",
-                r.tag_name,
-                "—".repeat(24),
-                release_text(&r.body)
-            )
+            let notes = release_text(r.body.trim());
+            if !notes.is_empty() && !notes.contains('\n') && notes.chars().count() <= 80 {
+                format!("{} · {notes}", r.tag_name)
+            } else {
+                format!("{}\r\n{}\r\n{notes}", r.tag_name, "—".repeat(24))
+            }
         })
         .collect::<Vec<_>>()
         .join("\r\n\r\n")
@@ -680,6 +680,16 @@ mod tests {
         )?;
         assert!(read_remote(RELEASES_URL, 1, CHECK, || true).is_err());
         Ok(())
+    }
+
+    #[test]
+    fn short_release_keeps_the_previous_highlight_visible() {
+        let history = history_text(&[
+            Release::preview("v2.6.1", "**Game language** menu.\n".into()),
+            Release::preview("v2.6.0", "## Expert AI\n\nDetails".into()),
+        ]);
+        assert_eq!(history.lines().next(), Some("v2.6.1 · Game language menu."));
+        assert_eq!(history.lines().nth(4), Some("Expert AI"));
     }
 
     #[test]

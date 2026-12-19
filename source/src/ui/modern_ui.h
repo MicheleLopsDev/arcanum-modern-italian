@@ -29,6 +29,7 @@ bool modern_spell_stop(int64_t actor, int id);
 /* Runtime HP changes only; presentation never modifies health. */
 void modern_health_change(int64_t actor,int old_damage,int new_damage);
 void modern_health_reset(void);
+size_t modern_ui_classic_trim_offset(const char* text, size_t length);
 bool modern_ui_init(void);
 bool modern_ui_prepare_maps(const char* executable);
 SDL_Texture* modern_ui_loading_label(SDL_Renderer* target,const char* text,float size);
@@ -49,6 +50,9 @@ bool modern_ui_open_selector(bool spells);
 const char* modern_written_text(void);
 void modern_written_sync(bool enabled);
 bool modern_written_is_book(void);
+bool modern_written_has_long_text(void);
+enum { MODERN_WRITTEN_TELEGRAM_BODY = 11 };
+const char* modern_written_body_fragment(int index);
 int modern_written_kind(void);
 int modern_written_paragraph_count(void);
 const char* modern_written_heading(int index);
@@ -71,7 +75,8 @@ typedef struct ModernCharacter {
     int portrait, index, count, description_kind;
     bool editable, gender_editable;
     char name[64];
-    const char *gender, *race, *background, *description;
+    const char *gender, *race, *description;
+    const char* background_text; // Loaded MES record: name, newline, body.
 } ModernCharacter;
 bool modern_mainmenu_character(ModernCharacter* character, int description);
 void modern_mainmenu_gender(int direction);
@@ -179,6 +184,7 @@ typedef struct ModernInventory {
 bool modern_inventory_state(ModernInventory* state);
 int64_t modern_inventory_at(int x,int y);
 void modern_inventory_mouse(int x,int y,int event);
+bool modern_inventory_gamepad_equip(int64_t item);
 void modern_inventory_gamepad_activate(int x,int y,bool secondary);
 void modern_inventory_action(int action);
 void modern_inventory_scroll(int direction);

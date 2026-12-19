@@ -1,4 +1,5 @@
 #include "game/anim.h"
+#include "ui/follower_ui.h"
 #include "ui/modern_ui.h"
 
 #include <stdio.h>
@@ -7,6 +8,7 @@
 #include "game/ai.h"
 #include "game/modern_combat_ai.h"
 #include "game/animfx.h"
+#include "game/combat.h"
 #include "game/critter.h"
 #include "game/descriptions.h"
 #include "game/gamelib.h"
@@ -8130,6 +8132,12 @@ bool sub_42AF00(AnimRunInfo* run_info)
 
     if (!tig_net_is_active()
         || tig_net_is_host()) {
+        // A neutral NPC can start attacking while the speaker walks into range.
+        // Let that attack proceed without running the queued dialogue script.
+        if (combat_attacks_party(target_obj, source_obj)) {
+            combat_log_engagement(source_obj, target_obj, "dialog_interrupted");
+            return false;
+        }
         sub_460410(source_obj, target_obj);
     }
 
@@ -8578,6 +8586,7 @@ bool sub_42B9C0(AnimRunInfo* run_info)
 
     combat_critter_activate_combat_mode(source_obj);
 
+    combat_party_engage(source_obj, target_obj);
     if (player_is_pc_obj(target_obj)) {
         combat_critter_activate_combat_mode(target_obj);
     } else {
@@ -10510,7 +10519,9 @@ bool sub_42E9B0(AnimRunInfo* run_info)
         return false;
     }
 
-    if (sub_4B8040(obj)) {
+    bool instant = sub_4B8040(obj);
+    combat_log_movement(obj, run_info->path.max, instant);
+    if (instant) {
         loc = obj_field_int64_get(obj, OBJ_F_LOCATION);
         while (combat_action_points_get() > 0) {
             if (!sub_430FC0(run_info)) {
@@ -13903,8 +13914,9 @@ bool anim_goal_follow_obj(int64_t source_obj, int64_t target_obj)
         return false;
     }
 
-    if (obj_field_int32_get(source_obj, OBJ_F_TYPE) != OBJ_TYPE_NPC) {
-        tig_debug_printf("Anim: anim_goal_follow_obj: ERROR: Goal only valid on NPCs!\n");
+    bool npc = obj_field_int32_get(source_obj, OBJ_F_TYPE) == OBJ_TYPE_NPC;
+    if (!npc && (!player_is_local_pc_obj(source_obj) || !target_obj
+            || target_obj != modern_party_follow_target(source_obj, OBJ_HANDLE_NULL))) {
         return false;
     }
 
@@ -13930,7 +13942,7 @@ bool anim_goal_follow_obj(int64_t source_obj, int64_t target_obj)
     goal_data.params[AGDATA_TARGET_OBJ].obj = target_obj;
 
     range = 4;
-    if ((obj_field_int32_get(source_obj, OBJ_F_NPC_FLAGS) & ONF_AI_SPREAD_OUT) != 0) {
+    if (npc && (obj_field_int32_get(source_obj, OBJ_F_NPC_FLAGS) & ONF_AI_SPREAD_OUT) != 0) {
         range = 7;
     }
 
