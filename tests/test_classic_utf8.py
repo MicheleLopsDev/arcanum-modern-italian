@@ -20,6 +20,9 @@ opts = parser.parse_args()
 stb = root / 'source/third_party/stb'
 font = root / 'game/modern-ui/Book.ttf'
 header = (tig / 'include/tig/font.h').read_text().replace('#include "tig/types.h"', '')
+color_header = (tig / 'include/tig/color.h').read_text()
+color_add_start = color_header.index('static inline tig_color_t tig_color_add(')
+color_add = color_header[color_add_start:color_header.index('\n}', color_add_start) + 2]
 encoding = (ui / 'modern_encoding.h').read_text().replace('#include <SDL3/SDL.h>', '')
 floating = (ui / 'modern_floating_text.inc').read_text()
 classic = (ui / 'modern_classic_text.inc').read_text()
@@ -109,6 +112,8 @@ static Uint32 SDL_StepUTF8(const char** s,size_t* n){(void)n;return (unsigned ch
 static char* SDL_UCS4ToUTF8(Uint32 c,char* d){*d++=(char)c;return d;}
 static const char* SDL_getenv(const char* name){(void)name;return NULL;}
 static void SDL_Log(const char* format,...){(void)format;}
+static const unsigned tig_color_red_mask=0xFF0000u, tig_color_green_mask=0x00FF00u;
+static const unsigned tig_color_blue_mask=0x0000FFu, tig_color_alpha_mask=0xFF000000u;
 static bool settings_loaded=true;
 static unsigned char* book_font_data;
 static size_t book_font_size;
@@ -119,6 +124,7 @@ probe = r'''
 #define H 256
 #define BG 0xAA00BB00u
 static uint32_t pixels[W*H];
+static uint32_t background=BG;
 static TigVideoBuffer buffer={W,H,W*4,32,0,pixels};
 static TigFont font;
 static const TigRect box={9,13,140,151};
@@ -126,7 +132,7 @@ typedef struct {int width,height,dirty_w,dirty_h,rc;uint32_t hash;} Receipt;
 
 static Receipt render(const char* str,int limit,TigRect rect,unsigned flags)
 {
-    for(size_t i=0;i<sizeof(pixels)/sizeof(*pixels);i++) pixels[i]=BG;
+    for(size_t i=0;i<sizeof(pixels)/sizeof(*pixels);i++) pixels[i]=background;
     font.flags=flags;
     TigFont query={.str=str,.width=limit};
     TigRect dirty={0};
@@ -198,6 +204,36 @@ int main(void)
         if(c>=0x0400) assert(stbtt_FindGlyphIndex(&floating_font,c)>0);
     }
     assert(render(ru,140,box,0).hash!=byte_ru.hash);
+
+    /* Each foreground pixel must match a literal stock-style RGB sum over a
+     * known nonblack destination; untouched pixels and alpha are also checked.
+     * The pair varies which channels saturate, not just the rendered hash. */
+    const uint32_t backgrounds[] = {0xFF427EF0u, 0xFFE82050u};
+    const uint32_t foregrounds[] = {0xFF081023u, 0xFF607020u};
+    const uint32_t expected_ink[] = {0xFF4A8EFFu, 0xFFFF9070u};
+    static bool ink_mask[W*H];
+    for(size_t k=0;k<sizeof(backgrounds)/sizeof(*backgrounds);k++) {
+        background=backgrounds[k];
+        tig_font_pop();tig_font_destroy(handle);
+        font.flags=0;font.color=foregrounds[k];
+        tig_font_create(&font,&handle);tig_font_push(handle);
+        assert(render(uk,140,box,0).rc==TIG_OK);
+        size_t count=0;
+        for(size_t i=0;i<W*H;i++) {
+            ink_mask[i]=pixels[i]!=background;
+            if(ink_mask[i]) { assert(pixels[i]==foregrounds[k]);count++; }
+        }
+        assert(count>0 && count<W*H);
+        tig_font_pop();tig_font_destroy(handle);
+        font.flags=TIG_FONT_BLEND_ADD;
+        tig_font_create(&font,&handle);tig_font_push(handle);
+        assert(render(uk,140,box,TIG_FONT_BLEND_ADD).rc==TIG_OK);
+        for(size_t i=0;i<W*H;i++) assert(pixels[i]==(ink_mask[i]?expected_ink[k]:background));
+    }
+    background=BG;
+    tig_font_pop();tig_font_destroy(handle);
+    font.flags=0;font.color=0xffdddd99;
+    tig_font_create(&font,&handle);tig_font_push(handle);
     for(int w=16;w<=160;w+=11) {
         TigRect clip=box;clip.width=w;
         Receipt r=render(uk,w,clip,0);
@@ -263,7 +299,7 @@ int main(void)
 
 def run(work, engine, baseline):
     source = '\n'.join(l for l in engine.splitlines() if not l.startswith('#include "tig/'))
-    modern = '' if baseline else encoding + '\n' + floating + '\n' + classic
+    modern = '' if baseline else color_add + '\n' + encoding + '\n' + floating + '\n' + classic
     stem = 'baseline' if baseline else 'candidate'
     test = work / (stem + '.c')
     test.write_text('\n'.join((shim, header, source, modern, probe)), encoding='utf-8')

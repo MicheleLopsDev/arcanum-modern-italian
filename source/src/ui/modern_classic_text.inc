@@ -183,13 +183,13 @@ static ClassicGlyph* classic_cached_glyph(int code, int height, float scale)
 }
 
 static void classic_put_pixel(const TigVideoBufferData* buffer, const TigRect* clip,
-    int64_t x, int64_t y, uint32_t color)
+    int64_t x, int64_t y, uint32_t color, bool add)
 {
     if (x < 0 || x >= buffer->width || y < 0 || y >= buffer->height
         || x < clip->x || x >= (int64_t)clip->x + clip->width
         || y < clip->y || y >= (int64_t)clip->y + clip->height) return;
     uint32_t* row = (uint32_t*)((unsigned char*)buffer->pixels + (size_t)y * (size_t)buffer->pitch);
-    row[x] = color;
+    row[x] = add ? tig_color_add(row[x], color) : color;
 }
 
 static bool classic_write(TigVideoBuffer* buffer, const TigFont* font,
@@ -234,6 +234,7 @@ static bool classic_write(TigVideoBuffer* buffer, const TigFont* font,
         clip.height = SDL_min(height + shadow, rect->height - row);
         for (int offset = shadow; offset >= 0; offset--) {
             uint32_t color = offset ? tig_color_make(10, 10, 10) : font->color;
+            bool add = !offset && (font->flags & TIG_FONT_BLEND_ADD) != 0;
             int64_t pen = left;
             for (const char* q = p; q < line.end;) {
                 int code = floating_text_step(&q);
@@ -243,7 +244,7 @@ static bool classic_write(TigVideoBuffer* buffer, const TigFont* font,
                         for (int x = 0; x < glyph->w; x++) {
                             if (glyph->mask[y * glyph->w + x] >= 128)
                                 classic_put_pixel(&data, &clip, pen + glyph->x + x + offset,
-                                    baseline + glyph->y + y + offset, color);
+                                    baseline + glyph->y + y + offset, color, add);
                         }
                     }
                 }
@@ -252,10 +253,10 @@ static bool classic_write(TigVideoBuffer* buffer, const TigFont* font,
             for (int i = 0; i < line.width; i++) {
                 if (font->flags & TIG_FONT_UNDERLINE)
                     classic_put_pixel(&data, &clip, left + i + offset,
-                        (int64_t)clip.y + height - 1 + offset, offset ? color : font->underline_color);
+                        (int64_t)clip.y + height - 1 + offset, offset ? color : font->underline_color, false);
                 if (font->flags & TIG_FONT_STRIKE_THROUGH)
                     classic_put_pixel(&data, &clip, left + i + offset,
-                        (int64_t)clip.y + height / 2 + offset, offset ? color : font->strike_through_color);
+                        (int64_t)clip.y + height / 2 + offset, offset ? color : font->strike_through_color, false);
             }
         }
         row += height;
