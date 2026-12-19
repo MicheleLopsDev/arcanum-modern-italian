@@ -110,6 +110,8 @@ int modern_logbook_entry(int index, char* text, size_t capacity);
 const char* modern_logbook_state_label(int state);
 const char* modern_logbook_tab_label(int tab);
 const char* modern_ui_translate(const char* fr,const char* en);
+/* Warning after a load restored default progression rules, in the game's encoding. */
+const char* modern_ui_progression_recovered_notice(char* buffer,size_t capacity);
 bool modern_ui_item_description(int64_t object,char* result,size_t capacity);
 /* Floating text: the classic font selects a glyph per byte. Returns the text
  * to give it, or NULL when only the native face can show this UTF-8 line. */

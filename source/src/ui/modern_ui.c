@@ -398,6 +398,18 @@ const char* modern_ui_translate(const char* fr, const char* en)
 #include "modern_floating_text.inc"
 #include "modern_classic_text.inc"
 
+/* The engine's message line carries text in the game's encoding; Modern
+ * decodes it again for the HUD. Classic shows it too, so like floating text
+ * this reads only the encoding and never reloads the other settings. */
+const char* modern_ui_progression_recovered_notice(char* buffer, size_t capacity)
+{
+    const char* text = modern_ui_translate(
+        "Sauvegarde chargée. Niveau sans limite, gains d'XP à 100 %. Réglages : Options > Jeu.",
+        "Save loaded. Level cap reset to uncapped and XP gain to 100%. Change them in Options > Game.");
+    to_encoding(floating_text_encoding(), text, buffer, capacity);
+    return buffer;
+}
+
 static SDL_Texture* rgba_texture(int w, int h, Uint32* pixels)
 {
     SDL_Texture* t = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888,

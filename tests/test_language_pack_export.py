@@ -15,7 +15,8 @@ with tempfile.TemporaryDirectory(prefix='arcanum-export-') as directory:
     subprocess.run([sys.executable, root/'tools/language-packs/pack.py', '--export', output], check=True)
     keys = {line.split('\t', 1)[0] for line in output.read_text(encoding='utf-8').splitlines()}
 
-for key in ('Follow the plotted route', 'S', 'W'):
+for key in ('Follow the plotted route', 'S', 'W',
+            'Save loaded. Level cap reset to uncapped and XP gain to 100%. Change them in Options > Game.'):
     assert key in keys, key
 
 # Scan Rust call sites independently of the Spanish fallback table used by the exporter.

@@ -1,5 +1,7 @@
 /* Native v1 progression sidecar. Award IDs stay opaque: the caller maps them
  * to game objects, while this unit owns file layout, validation and the tail. */
+#include <stdio.h>
+
 #define PROGRESSION_XP_MAX 2000000000
 #define PROGRESSION_GROUPS 128
 #define ENCOUNTER_GRACE_MS 5000
@@ -16,6 +18,7 @@ static bool valid_rules(ProgressionRules rules)
 
 typedef enum ProgressionFileResult {
     PROGRESSION_FILE_OK,
+    PROGRESSION_FILE_RECOVERED_RULES,
     PROGRESSION_FILE_OPEN_FAILED,
     PROGRESSION_FILE_INVALID,
 } ProgressionFileResult;
@@ -72,22 +75,44 @@ static ProgressionFileResult progression_file_load(const char* path,
             && award(id, amount);
     }
 
+    ProgressionFileResult result = PROGRESSION_FILE_OK;
     if (ok) {
-        int position = tig_file_ftell(file), length = tig_file_filelength(file);
+        int position = tig_file_ftell(file);
+        int length = tig_file_filelength(file);
         if (position < 0 || length < position) {
             ok = false;
         } else if (length > position) {
+            enum { XPR1_SIZE = 16 };
+            _Static_assert(sizeof(rules_tag) + 2 * sizeof(int) + sizeof(unsigned) == XPR1_SIZE,
+                "XPR1 must retain the native v1 wire layout");
             char tag[sizeof(rules_tag)];
-            ok = tig_file_fread(tag, sizeof(tag), 1, file) == 1 && memcmp(tag, rules_tag, sizeof(tag)) == 0
-                && tig_file_fread(&rules->cap, sizeof(int), 1, file) == 1
-                && tig_file_fread(&rules->rate, sizeof(int), 1, file) == 1 && valid_rules(*rules)
-                && tig_file_fread(remainder, sizeof(*remainder), 1, file) == 1
-                && *remainder < 100 && *remainder % 25 == 0 && tig_file_ftell(file) == length;
+            ProgressionRules loaded;
+            unsigned loaded_remainder;
+            // Establish the whole block and its tag before interpreting any field.
+            ok = length - position == XPR1_SIZE
+                && tig_file_fread(tag, sizeof(tag), 1, file) == 1
+                && tig_file_fread(&loaded.cap, sizeof(loaded.cap), 1, file) == 1
+                && tig_file_fread(&loaded.rate, sizeof(loaded.rate), 1, file) == 1
+                && tig_file_fread(&loaded_remainder, sizeof(loaded_remainder), 1, file) == 1
+                && memcmp(tag, rules_tag, sizeof(tag)) == 0;
+            if (ok) {
+                if (valid_rules(loaded) && loaded_remainder < 100 && loaded_remainder % 25 == 0) {
+                    *rules = loaded;
+                    *remainder = loaded_remainder;
+                } else {
+                    // The legacy defaults replace all three values together.
+                    result = PROGRESSION_FILE_RECOVERED_RULES;
+                }
+            }
         }
+        // Require a real clean EOF as well as the length reported by TIG.
+        // In particular a narrowed length cannot disguise extra bytes.
+        ok = ok && tig_file_ftell(file) == length && tig_file_fgetc(file) == EOF
+            && tig_file_feof(file) && !tig_file_ferror(file);
     }
 
     if (tig_file_fclose(file) != 0) ok = false;
     if (!ok) return PROGRESSION_FILE_INVALID;
     *grace_out = grace;
-    return PROGRESSION_FILE_OK;
+    return result;
 }

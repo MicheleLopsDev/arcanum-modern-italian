@@ -114,6 +114,8 @@ void gamelib_save_log(const char* event, const char* detail);
 const char* gamelib_save_read_refusal_detail(TigFile* stream, const char* unreadable_detail, const char* truncated_detail);
 bool gamelib_save(const char* name, const char* description);
 bool gamelib_load(const char* name);
+bool gamelib_last_load_recovered_progression(void);
+void gamelib_begin_new_campaign(void);
 bool gamelib_delete(const char* name);
 const char* gamelib_last_save_name(void);
 bool gamelib_in_save(void);

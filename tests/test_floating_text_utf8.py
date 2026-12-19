@@ -27,6 +27,13 @@ temp = tempfile.TemporaryDirectory(prefix='arcanum-floating-text-')
 work = Path(temp.name)
 
 encoding = (ui / 'modern_encoding.h').read_text(encoding='utf-8').replace('#include <SDL3/SDL.h>', '')
+# The save-recovery warning uses the same encoding choice for the engine's message line.
+modern_ui = (ui / 'modern_ui.c').read_text(encoding='utf-8')
+start = modern_ui.index('const char* modern_ui_progression_recovered_notice(')
+notice = modern_ui[start:modern_ui.index('\n}\n', start) + 3]
+gamelib = (root / 'source/src/game/gamelib.c').read_text(encoding='utf-8')
+assert 'modern_ui_progression_recovered_notice(notice, sizeof(notice))' in gamelib
+assert 'Save loaded.' not in gamelib
 
 code = r'''
 #include <assert.h>
@@ -42,8 +49,37 @@ typedef uint16_t Uint16;
 typedef uint32_t Uint32;
 #define SDL_arraysize(a) (sizeof(a)/sizeof((a)[0]))
 #define SDL_strcasecmp strcasecmp
-static Uint32 SDL_StepUTF8(const char** s, size_t* n){(void)n;return (unsigned char)*(*s)++;}
-static char* SDL_UCS4ToUTF8(Uint32 c, char* d){*d++=(char)c;return d;}
+/* Real UTF-8 for to_encoding(); the floater has its own strict decoder. */
+static Uint32 SDL_StepUTF8(const char** s, size_t* n)
+{
+    (void)n;
+    const unsigned char* p = (const unsigned char*)*s;
+    Uint32 c = *p++;
+    int extra = c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : c >= 0xC0 ? 1 : 0;
+    if (extra) c &= 0x3Fu >> extra;
+    while (extra--) c = (c << 6) | (*p++ & 0x3Fu);
+    *s = (const char*)p;
+    return c;
+}
+static char* SDL_UCS4ToUTF8(Uint32 c, char* d)
+{
+    if (c < 0x80) {
+        *d++ = (char)c;
+    } else if (c < 0x800) {
+        *d++ = (char)(0xC0 | c >> 6);
+        *d++ = (char)(0x80 | (c & 0x3F));
+    } else if (c < 0x10000) {
+        *d++ = (char)(0xE0 | c >> 12);
+        *d++ = (char)(0x80 | (c >> 6 & 0x3F));
+        *d++ = (char)(0x80 | (c & 0x3F));
+    } else {
+        *d++ = (char)(0xF0 | c >> 18);
+        *d++ = (char)(0x80 | (c >> 12 & 0x3F));
+        *d++ = (char)(0x80 | (c >> 6 & 0x3F));
+        *d++ = (char)(0x80 | (c & 0x3F));
+    }
+    return d;
+}
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-function"
 #pragma GCC diagnostic ignored "-Wunused-variable"
@@ -89,6 +125,13 @@ static void load_book(void)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wmissing-prototypes"
 ''' + floating + r'''
+static const char* translation;
+static const char* modern_ui_translate(const char* fr, const char* en)
+{
+    (void)fr;
+    return translation ? translation : en;
+}
+''' + notice + r'''
 #pragma GCC diagnostic pop
 
 #define BG 0xFF0000FFu
@@ -203,7 +246,38 @@ int main(void)
     free(book_font_data);
     book_font_data = NULL;
     assert(modern_ui_floating_text(&buffer, hit, 0, 0, W, GLYPH, red, &width) == 0);
+
+    /* The save-recovery warning reaches the message line in the game's
+     * encoding: Modern decodes it for the HUD, Classic draws the bytes. */
+    char line_text[512];
+    const char* english = "Save loaded. Level cap reset to uncapped and XP gain to 100%. Change them in Options > Game.";
+    const char* french = "Sauvegarde chargée. Niveau sans limite, gains d'XP à 100 %. Réglages : Options > Jeu.";
+    game_encoding = GAME_TEXT_CP1252;
+    translation = french;
+    assert(modern_ui_progression_recovered_notice(line_text, sizeof(line_text)) == line_text);
+    assert(strstr(line_text, "charg\xe9" "e.") && strstr(line_text, "\xe0 100 %") && strstr(line_text, "R\xe9glages")
+        && !strchr(line_text, '\xc3'));
+    translation = "Partida cargada. Límite de nivel eliminado. Opciones > Juego.";
+    modern_ui_progression_recovered_notice(line_text, sizeof(line_text));
+    assert(!strcmp(line_text, "Partida cargada. L\xedmite de nivel eliminado. Opciones > Juego."));
+    translation = NULL;
+    assert(!strcmp(modern_ui_progression_recovered_notice(line_text, sizeof(line_text)), english));
+    game_encoding = GAME_TEXT_UTF8;
+    translation = french;
+    assert(!strcmp(modern_ui_progression_recovered_notice(line_text, sizeof(line_text)), french));
+    /* Classic before settings load: the configured encoding, settings untouched. */
+    settings_loaded = false;
+    floating_encoding_read = false;
+    environment_encoding = "windows-1251";
+    game_encoding = GAME_TEXT_CP1252;
+    translation = "Сохранение загружено.";
+    modern_ui_progression_recovered_notice(line_text, sizeof(line_text));
+    assert(!strcmp(line_text, "\xd1\xee\xf5\xf0\xe0\xed\xe5\xed\xe8\xe5 \xe7\xe0\xe3\xf0\xf3\xe6\xe5\xed\xee."));
+    assert(!settings_loaded && game_encoding == GAME_TEXT_CP1252);
+    settings_loaded = true;
+    translation = NULL;
     puts("PASS: floating text keeps legacy bytes, maps French, draws RU/UK/CS/PL natively");
+    puts("PASS: save-recovery warning in Windows-1252 (FR/ES), Windows-1251 and UTF-8");
     return 0;
 }
 '''
