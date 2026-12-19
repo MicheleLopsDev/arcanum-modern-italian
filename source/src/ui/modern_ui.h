@@ -29,6 +29,7 @@ bool modern_spell_stop(int64_t actor, int id);
 /* Runtime HP changes only; presentation never modifies health. */
 void modern_health_change(int64_t actor,int old_damage,int new_damage);
 void modern_health_reset(void);
+size_t modern_ui_classic_trim_offset(const char* text, size_t length);
 bool modern_ui_init(void);
 bool modern_ui_prepare_maps(const char* executable);
 SDL_Texture* modern_ui_loading_label(SDL_Renderer* target,const char* text,float size);

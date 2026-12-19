@@ -396,6 +396,7 @@ const char* modern_ui_translate(const char* fr, const char* en)
 
 #include "modern_encoding.h"
 #include "modern_floating_text.inc"
+#include "modern_classic_text.inc"
 
 static SDL_Texture* rgba_texture(int w, int h, Uint32* pixels)
 {
@@ -3603,6 +3604,7 @@ bool modern_ui_init(void)
     tig_video_set_cursor_overlay(render_cursor);
     tig_message_set_native_filter(handle_event);
     tig_debug_printf("Arcanum Modern: native interface initialized.\n");
+    tig_font_set_text_backend(&classic_text_backend);
     return true;
 }
 
@@ -3838,6 +3840,7 @@ void modern_ui_message(const char* text)
 
 void modern_ui_exit(void)
 {
+    classic_text_exit();
     save_directory_shutdown();
     modern_pad_exit(&gamepad);
     modern_health_reset();

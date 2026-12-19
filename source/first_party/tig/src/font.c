@@ -102,8 +102,10 @@ void tig_font_pop(void)
     }
 }
 
+static const TigFontTextBackend* text_backend;
+
 // 0x535390
-void tig_font_measure(TigFont* font)
+static void tig_font_bitmap_measure(TigFont* font)
 {
     const char* str;
     int width;
@@ -192,7 +194,7 @@ void tig_font_measure(TigFont* font)
 }
 
 // 0x535570
-int tig_font_write(TigVideoBuffer* video_buffer, const char* str, const TigRect* rect, TigRect* dirty_rect)
+static int tig_font_bitmap_write(TigVideoBuffer* video_buffer, const char* str, const TigRect* rect, TigRect* dirty_rect)
 {
     TigArtBlitInfo blit_info;
     TigRect dst_rect;
@@ -340,6 +342,49 @@ int tig_font_write(TigVideoBuffer* video_buffer, const char* str, const TigRect*
     }
 
     return TIG_OK;
+}
+
+void tig_font_set_text_backend(const TigFontTextBackend* backend)
+{
+    text_backend = backend;
+}
+
+static int tig_font_text_line_height(const TigFont* font)
+{
+    int width, height, dx, dy;
+    return tig_font_glyph_data(font->art_id, ' ', &width, &height, &dx, &dy) ? height : 0;
+}
+
+void tig_font_measure(TigFont* font)
+{
+    if (text_backend != NULL && text_backend->measure != NULL && font->str != NULL) {
+        TigFont request = *tig_font_stack[tig_font_stack_index];
+        if ((request.flags & TIG_FONT_BITMAP_ONLY) != 0) {
+            tig_font_bitmap_measure(font);
+            return;
+        }
+        request.str = font->str;
+        request.width = font->width;
+        request.height = font->height;
+        if (text_backend->measure(&request, tig_font_text_line_height, tig_font_bitmap_measure)) {
+            *font = request;
+            return;
+        }
+    }
+    tig_font_bitmap_measure(font);
+}
+
+int tig_font_write(TigVideoBuffer* buffer, const char* text, const TigRect* rect, TigRect* dirty)
+{
+    const TigFont* font = tig_font_stack[tig_font_stack_index];
+    int result;
+    if (text_backend != NULL && text_backend->write != NULL && text != NULL
+        && (font->flags & TIG_FONT_BITMAP_ONLY) == 0
+        && text_backend->write(buffer, font, tig_font_text_line_height, text, rect, dirty,
+            tig_font_bitmap_write, &result)) {
+        return result;
+    }
+    return tig_font_bitmap_write(buffer, text, rect, dirty);
 }
 
 // 0x535850

@@ -4315,11 +4315,11 @@ bool intgame_message_window_write_text(tig_window_handle_t window_handle, char* 
 
             pos = strlen(str);
             while (rc != TIG_OK && pos > 0) {
-                ch = str[pos - 1];
-                str[pos - 1] = '\0';
+                pos = modern_ui_classic_trim_offset(str, pos);
+                ch = str[pos];
+                str[pos] = '\0';
                 rc = tig_window_text_write(window_handle, str, &text_rect);
-                str[pos - 1] = ch;
-                pos--;
+                str[pos] = ch;
             }
         }
     }
