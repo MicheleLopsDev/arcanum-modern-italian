@@ -35,6 +35,12 @@ for path in sorted((root/'tools/launcher/src').rglob('*.rs')):
             assert en in keys, (path.name, en)
             launcher.add(en)
 assert {'Unavailable', 'Changes unavailable', 'List changed. Please select again.'} <= launcher
+# SDL-only static captions are looked up as a group rather than via tr().
+unix = (root/'tools/launcher/src/ui_unix.rs').read_text(encoding='utf-8')
+chrome = re.search(r'const CHROME_LABELS: \[&str; 8\] = \[(.*?)\];', unix, re.S)
+assert chrome is not None
+chrome_keys = {json.loads(label) for label in re.findall(literal, chrome.group(1))}
+assert len(chrome_keys) == 8 and chrome_keys <= keys
 print(f'PASS: {len(keys)} exported keys, {len(launcher)} distinct launcher labels')
 
 # This AID key is rendered as prose; its percent is not a conversion.

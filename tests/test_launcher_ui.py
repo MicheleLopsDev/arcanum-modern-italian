@@ -1,6 +1,7 @@
 """Exercise the real SDL launcher renderer without a desktop session."""
 import argparse
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -80,3 +81,101 @@ with tempfile.TemporaryDirectory(prefix='renaissance-ui-test-') as directory:
     )
     assert output.splitlines()[1:] == ['game-language', 'pick:local:uk', 'pick:download:ru', 'close-picker', 'cancel-picker'], output
     print('PASS: game language dropdown keyboard choice, pointer choice, dismissal and held activation')
+
+    # Captions and the dynamic action/status lines are sent in one generation.
+    # Keep the latter byte-identical across RU/UK to test label-only switches.
+    fixed_labels = ['News', 'Feedbacks', 'Remove', 'Refresh',
+                    'Older releases on GitHub', 'Send', 'Privacy', 'You like it? Star it on GitHub!']
+    labels = {
+        'ru': ['Новости', 'Отклики', 'Удалить', 'Обновить список',
+               'Прежние выпуски', 'Отправить', 'Личные данные', 'Поставить звезду'],
+        'uk': ['Новини', 'Відгуки', 'Видалити', 'Оновити список',
+               'Попередні випуски', 'Надіслати', 'Особисті дані', 'Поставити зірку'],
+    }
+    realizations = {}
+
+    def scene(mode, code=0, suffix=''):
+        return (f'100 false true true 0 {mode} 1 0 {code}{suffix}\nГотово\nVersion 2.5.2\n'
+                'Вибрати\nГрати\nAutomatic\nAn ordinary line\nAnd its continuation.')
+
+    def extension(captions):
+        return '\tlabels-v1\t' + '\t'.join(captions)
+
+    def store_scene(name, data):
+        file = Path(directory)/(name + '.txt')
+        file.write_text(data, encoding='utf-8')
+        realizations[name] = file
+
+    shown = {0: [0, 1, 4], 1: [0, 1, 5, 6, 7], 2: [0, 1, 2, 3]}
+    for mode, visible in shown.items():
+        store_scene(f'legacy-{mode}', scene(mode))
+        store_scene(f'en-{mode}', scene(mode, suffix=extension(fixed_labels)))
+        for locale, captions in labels.items():
+            store_scene(f'{locale}-{mode}', scene(mode, suffix=extension(captions)))
+            for index in visible:
+                alternatives = captions.copy()
+                alternatives[index] = fixed_labels[index]
+                store_scene(f'{locale}-{mode}-{index}', scene(mode, suffix=extension(alternatives)))
+
+    store_scene('empty-uk', scene(2, suffix=extension([''] + labels['uk'][1:])))
+    store_scene('expected-empty-uk', scene(2, suffix=extension([fixed_labels[0]] + labels['uk'][1:])))
+    store_scene('future', scene(2, suffix=extension(labels['uk']).replace('labels-v1', 'labels-v2')))
+    store_scene('partial', scene(2, suffix=extension(labels['uk'][:-1])))
+    store_scene('excess', scene(2, suffix=extension(labels['uk'] + ['Extra'])))
+    store_scene('legacy-es', scene(2, code=2))
+    store_scene('partial-es', scene(2, code=2, suffix=extension(labels['uk'][:-1])))
+    store_scene('truncated-state', '100 false true true 0 2 1 0 0\tlabels-v1\tOnly one line')
+
+    def check_frames_sequence(names):
+        files = [str(realizations[n]) for n in names]
+        output = subprocess.check_output(
+            [str(args.renderer.resolve()), files[0], str(args.background.resolve()), str(args.font.resolve()),
+             '--check-label-states', *files[1:]], text=True,
+            env=dict(os.environ, SDL_VIDEO_DRIVER='dummy', SDL_RENDER_DRIVER='software'),
+        )
+        lines = output.splitlines()
+        assert len(lines) == len(files), output
+        return lines
+
+    order = list(realizations)
+    # Reject invalid whole state without using pointers into the discarded buffer.
+    order.remove('truncated-state')
+    order.insert(order.index('uk-2') + 1, 'truncated-state')
+    pixels = dict(zip(order, check_frames_sequence(order)))
+    for mode, visible in shown.items():
+        assert pixels[f'en-{mode}'] == pixels[f'legacy-{mode}']
+        assert pixels[f'ru-{mode}'] != pixels[f'uk-{mode}']
+        for locale in labels:
+            assert pixels[f'{locale}-{mode}'] != pixels[f'legacy-{mode}']
+            for index in visible:
+                assert pixels[f'{locale}-{mode}-{index}'] != pixels[f'{locale}-{mode}'], (locale, mode, index)
+
+    assert pixels['truncated-state'] == pixels['uk-2']
+    assert pixels['empty-uk'] == pixels['expected-empty-uk']
+    assert pixels['legacy-es'] == pixels['partial-es'] != pixels['legacy-2']
+    for fallback in ('future', 'partial', 'excess'):
+        assert pixels[fallback] == pixels['legacy-2']
+    switched = check_frames_sequence(['legacy-2', 'ru-2', 'uk-2', 'legacy-2', 'ru-2', 'future'])
+    assert switched == [pixels[n] for n in ('legacy-2', 'ru-2', 'uk-2', 'legacy-2', 'ru-2', 'legacy-2')]
+    print('PASS: all stock captions paint in RU/UK; one-process switches, legacy and incomplete metadata')
+
+    # This regular translation measures 152.89 logical pixels in the shipped
+    # font, just over the 150 px Privacy control. No characters may be clipped.
+    long_labels = fixed_labels.copy()
+    long_labels[6] = 'Условия приватности'
+    store_scene('long-privacy', scene(1, suffix=extension(long_labels)))
+    files = [str(realizations[n]) for n in ('legacy-1', 'long-privacy')]
+    output = subprocess.check_output(
+        [str(args.renderer.resolve()), files[0], str(args.background.resolve()), str(args.font.resolve()),
+         '--check-label-fit', files[1]], text=True,
+        env=dict(os.environ, SDL_VIDEO_DRIVER='dummy', SDL_RENDER_DRIVER='software'),
+    ).splitlines()
+    assert len(output) == 2, output
+    pattern = r'privacy ([\d.]+) fitted ([\d.]+) guard ([a-f0-9]+)$'
+    stock, translated = (re.search(pattern, line).groups() for line in output)
+    assert stock[0] == stock[1], stock
+    assert 150 < float(translated[0]) < 160, translated
+    assert 130 < float(translated[1]) <= 138, translated
+    assert stock[2] == translated[2], output  # real readbacks: borders and neighbors are unchanged
+    assert output[0].split('),')[0] != output[1].split('),')[0], output
+    print('PASS: long Cyrillic Privacy caption fits; button border, neighbors and click target stay intact')

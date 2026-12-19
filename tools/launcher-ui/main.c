@@ -24,6 +24,23 @@ static int packs_tab, feedback_tab, community_available, community_busy, languag
 static int picker_tab, picker_index, picker_scroll, picker_enabled, picker_pending;
 static char picker_caption[256] = "Game language";
 static char picker_status[512], picker_cancel[64] = "Cancel";
+/* Match the order of CHROME_LABELS in the Rust state producer. */
+enum ChromeLabel {
+    LABEL_NEWS, LABEL_FEEDBACKS, LABEL_REMOVE, LABEL_REFRESH,
+    LABEL_RELEASES, LABEL_SEND, LABEL_PRIVACY, LABEL_GITHUB, LABEL_COUNT
+};
+enum { LABEL_LIMIT = 128 };
+static const char* chrome_labels[LABEL_COUNT];
+static const char* const default_labels[LABEL_COUNT][3] = {
+    {"News", "Actualités", "Noticias"},
+    {"Feedbacks", "Feedbacks", "Opiniones"},
+    {"Remove", "Retirer", "Quitar"},
+    {"Refresh", "Actualiser", "Actualizar lista"},
+    {"Older releases on GitHub", "Versions plus anciennes sur GitHub", "Versiones anteriores en GitHub"},
+    {"Send", "Envoyer", "Enviar"},
+    {"Privacy", "Confidentialité", "Privacidad"},
+    {"You like it? Star it on GitHub!", "Ça vous plaît ? Une étoile sur GitHub !", "¿Te gusta? ¡Dale una estrella en GitHub!"},
+};
 static char feedback_text[8001];
 static SDL_FRect news_tab={82,303,130,30}, feedback_tab_button={222,303,140,30}, feedback_field={82,343,736,102}, send_button={608,489,210,26}, privacy_button={82,489,150,26}, github_button={244,489,350,26};
 static SDL_FRect play_button = {562,525,256,42}, auto_button = {82,530,430,32}, language_button = {486,33,331,28}, install_button = {82,525,210,42};
@@ -61,8 +78,9 @@ static float advance(unsigned c)
 }
 static float width(const char* text)
 {float w=0;while(*text && *text!='\n'){unsigned c=codepoint(&text);w+=advance(c);}return w;}
-static void text(const char* str,float x,float y,SDL_Color color)
+static void text_scaled(const char* str,float x,float y,SDL_Color color,float scale)
 {
+    const float origin_x=x;
     SDL_Texture* current_atlas = NULL;
     while(*str && *str!='\n'){
         unsigned c=codepoint(&str);stbtt_aligned_quad q;float baseline=y+18;
@@ -75,18 +93,100 @@ static void text(const char* str,float x,float y,SDL_Color color)
         }
         stbtt_GetBakedQuad(chars,FONT_SIZE,FONT_SIZE,index,&x,&baseline,&q,1);
         SDL_FRect src={q.s0*FONT_SIZE,q.t0*FONT_SIZE,(q.s1-q.s0)*FONT_SIZE,(q.t1-q.t0)*FONT_SIZE};
-        SDL_FRect dst={q.x0,q.y0,q.x1-q.x0,q.y1-q.y0};SDL_RenderTexture(renderer,atlas,&src,&dst);
+        SDL_FRect dst={q.x0,q.y0,q.x1-q.x0,q.y1-q.y0};
+        if(scale<1) {
+            dst.x=origin_x+(dst.x-origin_x)*scale;dst.y=y+(dst.y-y)*scale;
+            dst.w*=scale;dst.h*=scale;
+        }
+        SDL_RenderTexture(renderer,atlas,&src,&dst);
     }
 }
+static void text(const char* str,float x,float y,SDL_Color color)
+{
+    text_scaled(str,x,y,color,1);
+}
 static void fill(SDL_FRect r,SDL_Color c){SDL_SetRenderDrawColor(renderer,c.r,c.g,c.b,c.a);SDL_RenderFillRect(renderer,&r);}
-static void button(SDL_FRect r,const char* label,int focused,int enabled)
+static float caption_center(const char* label)
+{
+    float top=0,bottom=0;
+    while(*label) {
+        int index;
+        const stbtt_bakedchar* chars=glyph(codepoint(&label),NULL,&index);
+        const stbtt_bakedchar* g=&chars[index];
+        if(g->x1>g->x0 && g->y1>g->y0) {
+            if(g->yoff<top) top=g->yoff;
+            float last=g->yoff+g->y1-g->y0;
+            if(last>bottom) bottom=last;
+        }
+    }
+    return 18+(top+bottom)/2;
+}
+static void draw_button(SDL_FRect r,const char* label,int focused,int enabled,float label_width,float scale)
 {
     fill(r,(SDL_Color){44,34,21,255});SDL_SetRenderDrawColor(renderer,156,130,92,255);SDL_RenderRect(renderer,&r);
-    text(label,r.x+(r.w-width(label))/2,r.y+(r.h-22)/2,enabled?(SDL_Color){241,206,159,255}:(SDL_Color){115,112,103,255});
+    // Center fitted ink, not the legacy line offset (which can put
+    // descenders over the bottom of the small button's focus ring).
+    float center=scale<1?caption_center(label):11;
+    text_scaled(label,r.x+(r.w-label_width*scale)/2,r.y+(r.h-2*center*scale)/2,
+        enabled?(SDL_Color){241,206,159,255}:(SDL_Color){115,112,103,255},scale);
     if(focused){r.x+=4;r.y+=4;r.w-=8;r.h-=8;SDL_RenderRect(renderer,&r);}
+}
+static void button(SDL_FRect r,const char* label,int focused,int enabled)
+{
+    draw_button(r,label,focused,enabled,width(label),1);
 }
 static void action(const char* name){puts(name);fflush(stdout);}
 static int inside(SDL_FRect r,float x,float y){return x>=r.x&&x<r.x+r.w&&y>=r.y&&y<r.y+r.h;}
+static const char* default_chrome_label(enum ChromeLabel label)
+{
+    return default_labels[label][language == 2 ? 2 : language ? 1 : 0];
+}
+static const char* chrome_label(enum ChromeLabel label)
+{
+    return chrome_labels[label] ? chrome_labels[label] : default_chrome_label(label);
+}
+
+enum { CHROME_LABEL_PADDING = 6 };
+static float chrome_label_scale(SDL_FRect rect,enum ChromeLabel label,float label_width)
+{
+    float space=rect.w-2*CHROME_LABEL_PADDING;
+    // Keep stock labels at their original size. Fit the full translated
+    // caption inside the same control and its existing keyboard focus ring.
+    if(label_width>space && strcmp(chrome_label(label),default_chrome_label(label)))
+        return space/label_width;
+    return 1;
+}
+static void chrome_button(SDL_FRect rect,enum ChromeLabel label,int focused,int enabled)
+{
+    const char* caption=chrome_label(label);
+    float label_width=width(caption);
+    draw_button(rect,caption,focused,enabled,label_width,chrome_label_scale(rect,label,label_width));
+}
+
+static void read_chrome_labels(char* header)
+{
+    static const char prefix[] = "\tlabels-v1\t";
+    memset(chrome_labels, 0, sizeof(chrome_labels));
+    char* field = strchr(header, '\t');
+    if (!field || strncmp(field, prefix, sizeof(prefix) - 1) != 0) return;
+    field += sizeof(prefix) - 1;
+    const char* next_labels[LABEL_COUNT] = {0};
+    for (int i = 0; i < LABEL_COUNT; ++i) {
+        char* end = strchr(field, '\t');
+        if ((end != NULL) != (i < LABEL_COUNT - 1)) return;
+        if (end) *end = 0;
+        if (strlen(field) > LABEL_LIMIT || strchr(field, '\r')) return;
+        for (const char* scan = field; *scan;) {
+            const char* before = scan;
+            if (SDL_StepUTF8(&scan, NULL) == SDL_INVALID_UNICODE_CODEPOINT && scan == before + 1)
+                return;
+        }
+        if (*field) next_labels[i] = field;
+        if (end) field = end + 1;
+    }
+    memcpy(chrome_labels, next_labels, sizeof(chrome_labels));
+}
+
 static void read_picker(const char* path)
 {
     char sidecar[4096];
@@ -119,16 +219,36 @@ static void read_state(const char* path)
     read_picker(path);
     size_t length=0;char* data=SDL_LoadFile(path,&length);if(!data||length>4*1024*1024){SDL_free(data);return;}
     if(state && strcmp(state,data)==0){SDL_free(data);return;}
-    /* Keep an untouched copy for change detection; pointers refer into a second copy. */
+    /* Keep an untouched copy for change detection; publish only a complete
+     * state and keep its strings alive as one generation. */
     static char* parsed;
-    SDL_free(state);state=data;SDL_free(parsed);parsed=SDL_strdup(data);if(!parsed)return;
-    char* fields[7];char* cursor=parsed;
-    for(int i=0;i<6;i++){fields[i]=cursor;char* newline=strchr(cursor,'\n');if(!newline)return;*newline=0;cursor=newline+1;}fields[6]=cursor;
-    char a[8],p[8],c[8];int old_offer=offer;offer=0;if(sscanf(fields[0],"%d %7s %7s %7s %d %d %d %d %d",&percent,a,p,c,&offer,&feedback_tab,&community_available,&community_busy,&language)<4)return;
-    int old_packs=packs_tab, old_picker=picker_tab;
-    packs_tab=feedback_tab==2;picker_tab=feedback_tab==3;feedback_tab=feedback_tab==1;
-    if(old_offer!=offer || old_packs!=packs_tab){scroll_line=0;focus_item=0;}
-    if(old_picker!=picker_tab){picker_scroll=picker_index=0;focus_item=2;}
+    char* next = SDL_strdup(data);
+    if (!next) { SDL_free(data); return; }
+    char* fields[7];
+    char* cursor = next;
+    for (int i = 0; i < 6; ++i) {
+        fields[i] = cursor;
+        char* newline = strchr(cursor, '\n');
+        if (!newline) { SDL_free(next); SDL_free(data); return; }
+        *newline = 0;
+        cursor = newline + 1;
+    }
+    fields[6] = cursor;
+    char a[8], p[8], c[8];
+    int next_percent, next_offer=0, next_tab=0, next_available=0, next_busy=0, next_language=0;
+    if (sscanf(fields[0], "%d %7s %7s %7s %d %d %d %d %d", &next_percent, a, p, c, &next_offer,
+        &next_tab, &next_available, &next_busy, &next_language) < 4) {
+        SDL_free(next);
+        SDL_free(data);
+        return;
+    }
+    SDL_free(state); state = data;
+    SDL_free(parsed); parsed = next;
+    read_chrome_labels(fields[0]);
+    if (offer != next_offer || packs_tab != (next_tab == 2)) {scroll_line=0;focus_item=0;}
+    if(picker_tab!=(next_tab==3)){picker_scroll=picker_index=0;focus_item=2;}
+    percent=next_percent;offer=next_offer;packs_tab=next_tab==2;picker_tab=next_tab==3;feedback_tab=next_tab==1;
+    community_available=next_available;community_busy=next_busy;language=next_language;
     automatic=strcmp(a,"true")==0;playable=strcmp(p,"true")==0;closable=strcmp(c,"true")==0;
     status_text=fields[1];version_text=fields[2];heading=fields[3];play_text=fields[4];auto_text=fields[5];notes=fields[6];
 }
@@ -233,23 +353,25 @@ static void draw(void)
     SDL_Color gold={241,206,159,255},muted={158,153,131,255};
     if(status_text)text(status_text,450-width(status_text)/2,242,gold);
     fill((SDL_FRect){80,282,740,5},(SDL_Color){60,48,38,255});if(percent>0)fill((SDL_FRect){80,282,740*(percent>100?100:percent)/100.0f,5},(SDL_Color){193,153,97,255});
-    button(news_tab,language==2?"Noticias":language?"Actualités":"News",focus_item==3,1);button(feedback_tab_button,language==2?"Opiniones":"Feedbacks",focus_item==4,1);
+    chrome_button(news_tab,LABEL_NEWS,focus_item==3,1);chrome_button(feedback_tab_button,LABEL_FEEDBACKS,focus_item==4,1);
     if(picker_tab) {
         fill((SDL_FRect){82,343,736,138},(SDL_Color){23,17,12,255});
     } else if(packs_tab){
         draw_notes();
-        const char* labels[]={"<",">",heading,language==2?"Quitar":language?"Retirer":"Remove",language==2?"Actualizar lista":language?"Actualiser":"Refresh"};
-        for(int i=0;i<5;i++)button(pack_buttons[i],labels[i],focus_item==5+i,closable);
-    }else if(!feedback_tab){SDL_Rect heading_clip={382,303,436,30};SDL_SetRenderClipRect(renderer,&heading_clip);if(heading)text(heading,382,308,muted);SDL_SetRenderClipRect(renderer,NULL);draw_notes();button(releases_button,language==2?"Versiones anteriores en GitHub":language?"Versions plus anciennes sur GitHub":"Older releases on GitHub",focus_item==5,1);}else {
+        const char* labels[]={"<",">",heading};
+        for(int i=0;i<3;i++)button(pack_buttons[i],labels[i],focus_item==5+i,closable);
+        chrome_button(pack_buttons[3],LABEL_REMOVE,focus_item==8,closable);
+        chrome_button(pack_buttons[4],LABEL_REFRESH,focus_item==9,closable);
+    }else if(!feedback_tab){SDL_Rect heading_clip={382,303,436,30};SDL_SetRenderClipRect(renderer,&heading_clip);if(heading)text(heading,382,308,muted);SDL_SetRenderClipRect(renderer,NULL);draw_notes();chrome_button(releases_button,LABEL_RELEASES,focus_item==5,1);}else {
         fill(feedback_field,(SDL_Color){23,17,12,255});SDL_Rect clip={82,343,736,102};SDL_SetRenderClipRect(renderer,&clip);
         /* End-of-text editor: keep the last four wrapped lines visible. */
         int lines=0;float measure=92;for(const char* q=feedback_text;*q;){if(*q=='\n'){q++;measure=92;lines++;continue;}unsigned c=codepoint(&q);if(measure+advance(c)>800){measure=92;lines++;}measure+=advance(c);}
         float x=92,y=347-(lines>3?(lines-3)*23:0);for(const char* q=feedback_text;*q;){if(*q=='\n'){q++;x=92;y+=23;continue;}const char* previous=q;unsigned c=codepoint(&q);if(x+advance(c)>800){x=92;y+=23;}char letter[8]={0};memcpy(letter,previous,(size_t)(q-previous));text(letter,x,y,gold);x+=advance(c);}
         if(focus_item==5)fill((SDL_FRect){x,y+2,1,20},gold);
         SDL_SetRenderClipRect(renderer,NULL);clip=(SDL_Rect){82,449,736,38};SDL_SetRenderClipRect(renderer,&clip);if(notes)text(notes,82,449,muted);SDL_SetRenderClipRect(renderer,NULL);
-        button(send_button,language==2?"Enviar":language?"Envoyer":"Send",focus_item==6,community_available&&!community_busy);
-        button(privacy_button,language==2?"Privacidad":language?"Confidentialité":"Privacy",focus_item==7,1);
-        button(github_button,language==2?"¿Te gusta? ¡Dale una estrella en GitHub!":language?"Ça vous plaît ? Une étoile sur GitHub !":"You like it? Star it on GitHub!",focus_item==8,1);
+        chrome_button(send_button,LABEL_SEND,focus_item==6,community_available&&!community_busy);
+        chrome_button(privacy_button,LABEL_PRIVACY,focus_item==7,1);
+        chrome_button(github_button,LABEL_GITHUB,focus_item==8,1);
     }
     button(play_button,play_text?play_text:"Play",focus_item==0,playable);button(language_button,picker_pending?picker_cancel:picker_caption,focus_item==2,picker_pending||picker_enabled);
     if(*picker_status && !picker_tab) {
@@ -263,20 +385,39 @@ static void draw(void)
 }
 
 /* Check mode compares visible pixels, not only successful SDL calls. */
-static bool report_render(void)
+static bool report_render(bool check_fit)
 {
     SDL_Surface* pixels = SDL_RenderReadPixels(renderer, NULL);
     if (!pixels) return false;
     SDL_Surface* rgba = SDL_ConvertSurface(pixels, SDL_PIXELFORMAT_RGBA32);
     SDL_DestroySurface(pixels);
     if (!rgba) return false;
-    Uint32 hash = 2166136261u;
+    Uint32 hash=2166136261u, guard=2166136261u;
+    SDL_FRect viewport;
+    if(check_fit && !SDL_GetRenderLogicalPresentationRect(renderer,&viewport)) {
+        SDL_DestroySurface(rgba);
+        return false;
+    }
     for (int y = 0; y < rgba->h; y++) {
         const unsigned char* row = (const unsigned char*)rgba->pixels + y*rgba->pitch;
-        for (int x = 0; x < rgba->w*4; x++) hash = (hash ^ row[x])*16777619u;
+        for (int x = 0; x < rgba->w*4; x++) {
+            hash=(hash^row[x])*16777619u;
+            if(check_fit) {
+                const float logical_x=(x/4+.5f-viewport.x)*900/viewport.w;
+                const float logical_y=(y+.5f-viewport.y)*620/viewport.h;
+                const SDL_FRect interior={privacy_button.x+1,privacy_button.y+1,privacy_button.w-2,privacy_button.h-2};
+                if(!inside(interior,logical_x,logical_y)) guard=(guard^row[x])*16777619u;
+            }
+        }
     }
     SDL_DestroySurface(rgba);
-    printf("PASS: launcher background, UTF-8 text, notes and controls rendered (%08x), status width %.2f\n", (unsigned)hash, width(status_text));
+    printf("PASS: launcher background, UTF-8 text, notes and controls rendered (%08x), status width %.2f", (unsigned)hash, width(status_text));
+    if(check_fit) {
+        float natural=width(chrome_label(LABEL_PRIVACY));
+        printf(", privacy %.2f fitted %.2f guard %08x",natural,
+            natural*chrome_label_scale(privacy_button,LABEL_PRIVACY,natural),(unsigned)guard);
+    }
+    puts("");
     return true;
 }
 static bool picker_event(const SDL_Event* event)
@@ -387,7 +528,7 @@ static void community_action(int item,const char* path,SDL_Window* window)
     if(item==6 && community_available && !community_busy){fputs("feedback:",stdout);for(const unsigned char* p=(unsigned char*)feedback_text;*p;p++)printf("%02x",*p);puts("");fflush(stdout);return;}
     if(item==7){
         char notice_path[4096];snprintf(notice_path,sizeof(notice_path),"%s.privacy",path);char* notice=SDL_LoadFile(notice_path,NULL);if(!notice)return;
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION,language==2?"Privacidad":language?"Confidentialité":"Privacy",notice,window);
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION,chrome_label(LABEL_PRIVACY),notice,window);
         SDL_free(notice);
     }
 }
@@ -416,7 +557,11 @@ static SDL_Texture* font_atlas(const void* data, int first, int count, stbtt_bak
 int main(int argc,char** argv)
 {
     bool check_picker = argc==5 && strcmp(argv[4],"--check-picker")==0;
-    bool check = check_picker || (argc==5 && strcmp(argv[4],"--check-render")==0);
+    bool fit = argc>=6 && strcmp(argv[4],"--check-label-fit")==0;
+    bool sequence = fit || (argc>=6 && strcmp(argv[4],"--check-label-states")==0);
+    int next_state=5;
+    const char* state_path=argv[1];
+    bool check = check_picker || sequence || (argc==5 && strcmp(argv[4],"--check-render")==0);
     if(argc!=4 && !check)return 2;
     if(!SDL_Init(SDL_INIT_VIDEO)){fprintf(stderr,"%s\n",SDL_GetError());return 1;}
     SDL_Rect usable={0,0,1000,760};SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(),&usable);
@@ -437,18 +582,33 @@ int main(int argc,char** argv)
     // A missing second texture must not prevent use of the original Latin atlas.
     if (!cyrillic_font) SDL_Log("Launcher Cyrillic atlas unavailable; using fallback glyphs");
     SDL_StartTextInput(window);
-    bool running=true;while(running){read_state(argv[1]);SDL_Event event;
+    bool running=true;while(running){read_state(state_path);SDL_Event event;
+        if(fit) {
+            // Route a hidden-window synthetic click through the real hit test.
+            SDL_Event click={.type=SDL_EVENT_MOUSE_BUTTON_UP};
+            click.button.button=SDL_BUTTON_LEFT;click.button.windowID=SDL_GetWindowID(window);
+            if(!feedback_tab || !SDL_RenderCoordinatesToWindow(renderer,
+                privacy_button.x+privacy_button.w/2,privacy_button.y+privacy_button.h/2,
+                &click.button.x,&click.button.y) || !SDL_PushEvent(&click)) return 1;
+        }
         while(SDL_PollEvent(&event)){SDL_ConvertEventToRenderCoordinates(renderer,&event);
             if(language_event(&event)) continue;
             if(event.type==SDL_EVENT_QUIT){if(closable){action("quit");running=false;}}
             else if(event.type==SDL_EVENT_MOUSE_WHEEL){scroll_line-=(int)(event.wheel.y*3);if(scroll_line<0)scroll_line=0;}
             else if(event.type==SDL_EVENT_TEXT_INPUT && feedback_tab && focus_item==5){size_t n=strlen(feedback_text),add=strlen(event.text.text);if(n+add<sizeof(feedback_text))memcpy(feedback_text+n,event.text.text,add+1);}
-            else if(event.type==SDL_EVENT_MOUSE_BUTTON_UP&&event.button.button==SDL_BUTTON_LEFT){float x=event.button.x,y=event.button.y;if(inside(play_button,x,y)&&playable)action("play");else if(inside(offer?install_button:auto_button,x,y))action("auto");else if(inside(language_button,x,y))activate_language();else {int item=-1;if(inside(news_tab,x,y))item=3;else if(inside(feedback_tab_button,x,y))item=4;else if(packs_tab){for(int i=0;i<5;i++)if(inside(pack_buttons[i],x,y))item=5+i;}else if(!feedback_tab&&inside(releases_button,x,y))item=5;else if(feedback_tab){if(inside(feedback_field,x,y))item=5;else if(inside(send_button,x,y))item=6;else if(inside(privacy_button,x,y))item=7;else if(inside(github_button,x,y))item=8;}if(item>=0){focus_item=item;community_action(item,argv[1],window);}}}
+            else if(event.type==SDL_EVENT_MOUSE_BUTTON_UP&&event.button.button==SDL_BUTTON_LEFT){float x=event.button.x,y=event.button.y;if(inside(play_button,x,y)&&playable)action("play");else if(inside(offer?install_button:auto_button,x,y))action("auto");else if(inside(language_button,x,y))activate_language();else {int item=-1;if(inside(news_tab,x,y))item=3;else if(inside(feedback_tab_button,x,y))item=4;else if(packs_tab){for(int i=0;i<5;i++)if(inside(pack_buttons[i],x,y))item=5+i;}else if(!feedback_tab&&inside(releases_button,x,y))item=5;else if(feedback_tab){if(inside(feedback_field,x,y))item=5;else if(inside(send_button,x,y))item=6;else if(inside(privacy_button,x,y))item=7;else if(inside(github_button,x,y))item=8;}if(item>=0){focus_item=item;if(!fit)community_action(item,state_path,window);}}}
             else if(event.type==SDL_EVENT_KEY_DOWN){
                 if(feedback_tab&&focus_item==5){size_t n=strlen(feedback_text);if(event.key.key==SDLK_V&&(event.key.mod&(SDL_KMOD_CTRL|SDL_KMOD_GUI))){char* pasted=SDL_GetClipboardText();if(pasted){size_t add=strlen(pasted);if(n+add<sizeof(feedback_text))memcpy(feedback_text+n,pasted,add+1);SDL_free(pasted);}continue;}if(event.key.key==SDLK_BACKSPACE&&n){do{n--;}while(n&&((unsigned char)feedback_text[n]&0xc0)==0x80);feedback_text[n]=0;continue;}if(event.key.key==SDLK_RETURN&&n+1<sizeof(feedback_text)){feedback_text[n]='\n';feedback_text[n+1]=0;continue;}if(event.key.key==SDLK_SPACE)continue;}
                 switch(event.key.key){case SDLK_ESCAPE:if(closable){action("quit");running=false;}break;case SDLK_TAB:focus_item=(focus_item+1)%(packs_tab?10:feedback_tab?9:6);break;case SDLK_RETURN:case SDLK_SPACE:if(focus_item==0){if(playable)action("play");}else if(focus_item==1)action("auto");else community_action(focus_item,argv[1],window);break;case SDLK_DOWN:scroll_line++;break;case SDLK_UP:if(scroll_line>0)scroll_line--;break;case SDLK_PAGEDOWN:scroll_line+=6;break;case SDLK_PAGEUP:scroll_line-=6;if(scroll_line<0)scroll_line=0;break;}}
         }
-        draw();if(check){if(!status_text||!notes||!report_render()||(check_picker&&!probe_picker_input()))return 1;running=false;}SDL_RenderPresent(renderer);SDL_Delay(33);
+        draw();
+        if(check) {
+            if(!status_text || !notes || (fit && focus_item!=7) || !report_render(fit)
+                || (check_picker && !probe_picker_input())) return 1;
+            if(sequence && next_state<argc) state_path=argv[next_state++];
+            else running=false;
+        }
+        SDL_RenderPresent(renderer);SDL_Delay(33);
     }
     SDL_DestroyTexture(cyrillic_font);SDL_DestroyTexture(font);SDL_DestroyTexture(background);SDL_DestroyRenderer(renderer);SDL_DestroyWindow(window);SDL_Quit();return 0;
 }
