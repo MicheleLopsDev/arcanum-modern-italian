@@ -1,9 +1,12 @@
 # Feedback relay
 
-This service receives `POST /feedback` with two JSON strings, `message` and
-`version`. It sends the message to one configured recipient using Amazon SES.
+This service receives `POST /feedback` with required JSON strings `message` and
+`version` and an optional `email` string. It sends the message to one configured
+recipient using Amazon SES.
+One ASCII email address (up to 254 characters) sets the message's Reply-To header.
+Omitted or blank addresses leave the header unset. The address is unverified.
 The client does not choose the recipient or sender. Messages contain 10–2000
-characters; the request body is bounded. Responses contain no provider error
+characters. The request body is bounded. Responses contain no provider error
 details, addresses or credentials.
 
 ## Deployment
@@ -43,8 +46,9 @@ message text, email address, player identifier or provider error description.
 There are no API access logs and the Lambda role has no CloudWatch logging
 permissions. The handler does not print request contents or network addresses.
 AWS necessarily handles network metadata to serve HTTPS requests. Messages are
-not stored by the API or database; delivered messages remain in the developer's
-mailbox. The operator must maintain an appropriate mailbox retention policy and
+not stored by the API or database. Delivered messages and optional reply
+addresses remain in the developer's mailbox. The operator must maintain an
+appropriate mailbox retention policy and
 handle deletion requests. Do not attach game logs, saves or identifiers without
 a separate explicit player action and updated notice.
 

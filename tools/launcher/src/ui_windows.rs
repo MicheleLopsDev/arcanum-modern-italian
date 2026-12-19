@@ -15,7 +15,7 @@ use windows_sys::Win32::{
     System::LibraryLoader::GetModuleHandleW,
     UI::{
         Controls::{DRAWITEMSTRUCT, EM_SETLIMITTEXT, EM_SETMARGINS},
-        Input::KeyboardAndMouse::EnableWindow,
+        Input::KeyboardAndMouse::{EnableWindow, VK_RETURN},
         Shell::ShellExecuteW,
         WindowsAndMessaging::*,
     },
@@ -30,11 +30,13 @@ const NEWS: i32 = 106;
 const FEEDBACK: i32 = 107;
 const EDIT: i32 = 108;
 const SEND: i32 = 109;
+const EMAIL: i32 = 110;
 const PRIVACY: i32 = 111;
 const STATUS: i32 = 112;
 const GITHUB: i32 = 113;
 const RELEASES: i32 = 114;
 const PACK: i32 = 115;
+const EMAIL_LABEL: i32 = 120;
 const PACK_ACTIONS: [&str; 5] = ["previous", "next", "apply", "remove", "refresh"];
 const GOLD: u32 = 0x9fcef1;
 const MUTED: u32 = 0x83999e;
@@ -140,9 +142,14 @@ impl Window {
         button(RELEASES, 82, 489, 736, 26)?;
         button(NEWS, 82, 303, 130, 30)?;
         button(FEEDBACK, 222, 303, 140, 30)?;
-        let feedback = create(EDIT, "EDIT", edit | ES_WANTRETURN as u32, 82, 343, 736, 102)?;
+        let feedback = create(EDIT, "EDIT", edit | ES_WANTRETURN as u32, 82, 343, 736, 78)?;
         SendMessageW(feedback, EM_SETLIMITTEXT, 4000, 0);
-        create(STATUS, "STATIC", 0, 82, 449, 736, 38)?;
+        create(EMAIL_LABEL, "STATIC", 0, 82, 430, 310, 24)?;
+        let email = create(
+            EMAIL, "EDIT", WS_TABSTOP | ES_AUTOHSCROLL as u32, 400, 427, 418, 26,
+        )?;
+        SendMessageW(email, EM_SETLIMITTEXT, 1024, 0);
+        create(STATUS, "STATIC", 0, 82, 458, 736, 28)?;
         button(PRIVACY, 82, 489, 150, 26)?;
         button(GITHUB, 244, 489, 350, 26)?;
         button(SEND, 608, 489, 210, 26)?;
@@ -192,6 +199,7 @@ impl Window {
             INSTALL => v.secondary_label(lang),
             NEWS => ui.tr("Actualités", "News"),
             FEEDBACK => ui.tr("Feedbacks", "Feedbacks"),
+            EMAIL_LABEL => ui.email_label(),
             SEND => ui.tr("Envoyer", "Send"),
             PRIVACY => ui.tr("Confidentialité", "Privacy"),
             STATUS => ui.feedback_label(),
@@ -223,8 +231,8 @@ impl Window {
         let ui = self.ui.borrow();
         let v = &ui.view;
         // Don't reset the scroll position or replace the player's draft.
-        for id in PLAY..=119 {
-            if id == EDIT || id == 110 {
+        for id in PLAY..=EMAIL_LABEL {
+            if id == EDIT || id == EMAIL {
                 continue;
             }
             let label = Self::label(&ui, id);
@@ -243,7 +251,7 @@ impl Window {
         };
         visible(NOTES, !ui.feedback);
         visible(RELEASES, !ui.feedback && !v.pack.open);
-        for id in [EDIT, SEND, PRIVACY, GITHUB, STATUS] {
+        for id in [EDIT, EMAIL_LABEL, EMAIL, SEND, PRIVACY, GITHUB, STATUS] {
             visible(id, ui.feedback);
         }
         for id in PACK..=119 {
@@ -310,11 +318,13 @@ impl Window {
             LANGUAGE => "game-language",
             115..=119 => PACK_ACTIONS[(id - PACK) as usize],
             SEND => {
-                let mut buf = [0u16; 4097];
-                let n = GetWindowTextW(self.control(EDIT), buf.as_mut_ptr(), buf.len() as i32);
-                self.ui
-                    .borrow_mut()
-                    .send(String::from_utf16_lossy(&buf[..n as usize]));
+                let draft = |id| {
+                    let mut buf = [0u16; 4097];
+                    let n = GetWindowTextW(self.control(id), buf.as_mut_ptr(), buf.len() as i32);
+                    String::from_utf16_lossy(&buf[..n as usize])
+                };
+                let (body, email) = (draft(EDIT), draft(EMAIL));
+                self.ui.borrow_mut().send(body, email);
                 self.refresh();
                 return;
             }
@@ -624,6 +634,12 @@ unsafe fn message_loop(window: &Window) -> Result<()> {
             0 => return Ok(()),
             -1 => return Err(io::Error::last_os_error().into()),
             _ => {}
+        }
+        // Enter in the single-line field must not trigger the default Play command.
+        if msg.message == WM_KEYDOWN && msg.wParam == VK_RETURN as usize
+            && msg.hwnd == window.control(EMAIL)
+        {
+            continue;
         }
         if IsDialogMessageW(window.hwnd, &msg) == 0 {
             TranslateMessage(&msg);

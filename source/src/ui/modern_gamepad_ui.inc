@@ -226,6 +226,8 @@ static void pad_collect_focus(void)
     int screen=pad_screen();
     for(int i=0;i<pad_focus_count;i++) {
         PadFocus* n=&pad_focus_nodes[i];
+        if(screen!=pad_draw_context && tutorial_gamepad && tutorial_step==TUTORIAL_SERVICES
+            && n->action==429 && pad_graphics()){pad_focus_index=i;break;}
         if(screen==pad_draw_context && n->action==previous.action && n->x==previous.x && n->y==previous.y){pad_focus_index=i;break;}
     }
     if(tutorial_choosing && screen!=pad_draw_context && gamepad.active && pad_focus_count==2)
@@ -234,17 +236,30 @@ static void pad_collect_focus(void)
     if(pad_focus_index<0 && pad_focus_count)pad_focus_index=0;
 }
 
+static void pad_sheet_adjust(int dy)
+{
+    if(pad_cursor_mode || pad_draw_context!=pad_screen()
+        || pad_focus_index<0 || pad_focus_index>=pad_focus_count)return;
+    int action=pad_focus_nodes[pad_focus_index].action;
+    int pair;
+    if(action>=690 && action<700)pair=620+(action-690)*2;
+    else if(sheet_category==1 && action>=660 && action<664)pair=600+(action-660)*2;
+    else if(action==641)pair=640;
+    else return;
+    int adjust=pair+(dy<0);
+    if(pad_action_available(adjust)){
+        pending_action=adjust;
+        modern_pad_log("sheet-adjust",action,adjust);
+    }else modern_pad_log("sheet-adjust-disabled",action,adjust);
+}
+
 static void pad_move_focus(int dx,int dy)
 {
     SDL_FRect rects[PAD_FOCUS_CAPACITY];
     for(int i=0;i<pad_focus_count;i++)rects[i]=pad_focus_nodes[i].rect;
     int action=pad_focus_index>=0?pad_focus_nodes[pad_focus_index].action:-1,desired=-1;
     int before=pad_focus_index;
-    int pair=pad_value_pair(action);
-    if(pad_sheet()) {
-        if(action>=690 && action<700)pair=620+(action-690)*2;
-        if(sheet_category==1 && action>=660 && action<664)pair=600+(action-660)*2;
-    }
+    int pair=pad_sheet()?-1:pad_value_pair(action);
     bool toggle=pad_options() && ((pad_graphics() && action==429)
         || (options_tab==0 && (action==447 || action==417 || action==419))
         || (options_tab==3 && key_gamepad && (action==463 || action==464 || action==472)));
@@ -307,10 +322,15 @@ static void pad_move_focus(int dx,int dy)
 static void pad_activate_focus(bool secondary)
 {
     if(pad_draw_context!=pad_screen())return;
+    /* The carried item wins even when the pointer has left the grid. */
+    if(secondary && inven_ui_drag_item_obj_get()){
+        modern_inventory_gamepad_equip(inven_ui_drag_item_obj_get());
+        return;
+    }
     if(pad_cursor_mode) {
         /* Pointing is optional: trackpads/mouse can still reach maps and text. */
         int action=hit(mouse_x,mouse_y);
-        if(action>=0){pending_action=action;return;}
+        if(action>=0){if(!secondary)pending_action=action;return;}
         pad_focus_index=-1;
         for(int i=0;i<pad_focus_count;i++)if(inside(pad_focus_nodes[i].rect,mouse_x,mouse_y)) {pad_focus_index=i;break;}
         if(native_panel()==3) {
@@ -326,12 +346,14 @@ static void pad_activate_focus(bool secondary)
     if(n->action>=0) {
         if(!secondary){
             int action=n->action;
+            if(pad_sheet() && action==641)return; /* merged +/- row, adjusted with LT */
             if(pad_value_pair(action)>=0 && !pad_action_available(action))action--;
             menu_button_sound(action,TIG_BUTTON_STATE_RELEASED);pending_action=action;modern_pad_log("activate",pad_screen(),action);
         }
     } else {
         int64_t item=modern_inventory_at(n->x,n->y);
         if(n->action==-2 && !inven_ui_drag_item_obj_get() && item && !inventory_match(item))return;
+        if(secondary && modern_inventory_gamepad_equip(item))return;
         modern_inventory_gamepad_activate(n->x,n->y,secondary);
     }
 }
@@ -682,7 +704,13 @@ static void pad_ui_tick(void)
             else dy=gamepad.left.y<0?-1:1;
         }
         int direction=dx || dy?(dy+1)*3+dx+1:-1;
-        if(direction>=0 && (direction!=pad_repeat_direction || now>=pad_repeat_at)) {
+        /* Spend at most one point per stroke. Squeezing LT during navigation
+         * or releasing it before the direction must not trigger another action. */
+        const int sheet_stroke=9; /* above the eight encoded directions */
+        if(direction>=0 && pad_sheet() && (gamepad.left_trigger || pad_repeat_direction==sheet_stroke)){
+            if(pad_repeat_direction<0 && dy && !dx)pad_sheet_adjust(dy);
+            direction=sheet_stroke;
+        }else if(direction>=0 && (direction!=pad_repeat_direction || now>=pad_repeat_at)) {
             pad_move_focus(dx,dy);pad_repeat_at=now+(direction!=pad_repeat_direction?350:110);
         }
         pad_repeat_direction=direction;
@@ -813,7 +841,7 @@ static void pad_draw(void)
         button_label(0,tr("Cible suivante","Next target"),(SDL_FRect){first+686,y+2,286,36},true,GOLD);
     }
     if(pad_sheet()) {
-        button_label(0,tr("Haut/bas : ligne · Gauche/droite : valeur · LB/RB : zone","Up/down: row · Left/right: value · LB/RB: section"),
+        button_label(0,tr("LT + haut/bas : régler les points · LB/RB : changer de zone","LT + up/down: adjust points · LB/RB: switch sections"),
             (SDL_FRect){x+365,y+2,width-373,36},true,MUTED);
     } else if(pad_options()) {
         button_label(0,tr("Haut/bas : ligne · Gauche/droite : régler · LB/RB : onglets","Up/down: row · Left/right: adjust · LB/RB: tabs"),

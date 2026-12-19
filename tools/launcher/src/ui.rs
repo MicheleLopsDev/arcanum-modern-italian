@@ -93,15 +93,26 @@ impl Controls {
         }
     }
 
-    fn send(&mut self, body: String) {
+    fn email_label(&self) -> String {
+        self.tr("E-mail pour la réponse (facultatif)", "Email for replies (optional)")
+    }
+
+    fn send(&mut self, body: String, email: String) {
         if !self.can_send() {
+            return;
+        }
+        if !crate::valid_feedback_email(&email) {
+            self.feedback_status = self.tr(
+                "Saisissez une adresse e-mail valide ou laissez le champ vide.",
+                "Enter a valid email address or leave it blank.",
+            );
             return;
         }
         let (tx, rx) = mpsc::channel();
         self.sending = Some(rx);
         let lang = self.prefs.language.clone();
         thread::spawn(move || {
-            let status = if send_feedback(&body).is_ok() {
+            let status = if send_feedback(&body, &email).is_ok() {
                 localized(
                     &lang,
                     "Merci, votre retour a été envoyé.",

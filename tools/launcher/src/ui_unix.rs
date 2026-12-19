@@ -112,7 +112,8 @@ impl Controls {
             }).collect::<Vec<_>>().join("\n");
             (3, v.pack.picker_status.clone(), options)
         } else if self.feedback {
-            (1, self.tr("Feedbacks", "Feedbacks"), self.feedback_label())
+            let labels = format!("{}\n{}", self.feedback_label(), self.email_label());
+            (1, self.tr("Feedbacks", "Feedbacks"), labels)
         } else {
             (0, v.heading(lang), v.notes(lang))
         };
@@ -156,13 +157,11 @@ impl Controls {
     }
 
     fn renderer_action(&mut self, action: &str) {
-        if let Some(hex) = action.strip_prefix("feedback:") {
-            if let Some(body) = hex::decode(hex)
-                .ok()
-                .and_then(|b| String::from_utf8(b).ok())
-            {
-                self.send(body);
+        if let Some(fields) = action.strip_prefix("feedback:") {
+            if let Some((body, email)) = decode_feedback(fields) {
+                self.send(body, email);
             }
+            return;
         }
         if matches!(action, "github" | "releases") {
             let url = if action == "github" {
@@ -181,6 +180,12 @@ impl Controls {
         }
         self.action(action);
     }
+}
+
+fn decode_feedback(fields: &str) -> Option<(String, String)> {
+    let (body, email) = fields.split_once(':').unwrap_or((fields, ""));
+    let decode = |hex: &str| String::from_utf8(hex::decode(hex).ok()?).ok();
+    Some((decode(body)?, decode(email)?))
 }
 
 fn write_state(dir: &Path, text: &str, language: &str, picker: &str) -> io::Result<()> {
@@ -304,6 +309,20 @@ fn attempt(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn feedback_fields_are_separate_and_optional() {
+        let body = "Feedback: première ligne\nSecond line";
+        let email = "a+b@example.org";
+        let hex = hex::encode(body);
+        assert_eq!(decode_feedback(&hex), Some((body.into(), String::new())));
+        assert_eq!(
+            decode_feedback(&format!("{hex}:{}", hex::encode(email))),
+            Some((body.into(), email.into()))
+        );
+        assert!(decode_feedback(&format!("{hex}:ff")).is_none());
+        assert!(decode_feedback(&format!("{hex}:00:00")).is_none());
+    }
 
     #[test]
     fn legacy_renderer_protocol() -> Result<()> {

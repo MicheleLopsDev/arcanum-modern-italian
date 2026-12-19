@@ -61,13 +61,19 @@ class TutorialContentTests(unittest.TestCase):
         self.assertNotRegex(script, r'\[[ABXY]\]')
         self.assertEqual(script.count('View'), 1)
         self.assertIn('View', script.split('\n\n')[0])
-        self.assertEqual(ids, {'TUTORIAL_PAD_' + name for name in (
-            'HELLO MOVE CAMERA SEARCH TRANSFER HOTBAR BANK DETACH ZOOM NOTE '
-            'PORTRAIT SPELLS SKILLS SERVICES ROUTE').split()})
+        # Both keyboard comparison states share a single controller prompt.
+        lessons = {key.removesuffix('_1').removesuffix('_2')
+                   for key in self.builder.expected_voice_ids() if key not in {'TUTORIAL_DONE', 'TUTORIAL_RETURN_PANEL'}}
+        self.assertEqual(ids, {key.replace('TUTORIAL_', 'TUTORIAL_PAD_') for key in lessons})
+        self.assertIn('[TUTORIAL_PAD_RETURN]\nSelect Player below', script)
+        keyboard = (ROOT / 'tutorial/doublage/tutoriel-en.txt').read_text(encoding='utf-8-sig')
+        self.assertIn('[TUTORIAL_RETURN]\nClick Player below', keyboard)
+        self.assertIn('[TUTORIAL_RETURN_PANEL]\nClose the panel', keyboard)
+        self.assertIn('Press Start and open Options. Under Graphics, set Camera mode', script)
         res = self.work / 'res'
         shutil.copytree(ROOT / 'resources/tutorial', res)
         self.builder.build(self.work / 'out', resources=res)
-        for voice in ids:
+        for voice in ids | {'TUTORIAL_SERVICES', 'TUTORIAL_DONE'}:
             name = voice + '.mp3'
             packed = self.work / 'out/base/sound/tutorial' / name
             self.assertEqual((res / 'sound' / name).read_bytes(), packed.read_bytes())

@@ -259,10 +259,11 @@ a frame marks the object ahead and a prompt shows its name and interaction butto
 | A / Cross | Confirm or interact with the object ahead or under the pointer |
 | B / Circle | Cancel or go back |
 | X / Square | Open inventory or assign a quick slot in the inventory, spells or skills panel |
-| Y / Triangle | Ready weapons, use or transfer an item, or open orders from a companion’s portrait |
+| Y / Triangle | Ready weapons, equip or remove gear, use or transfer an item, or open orders from a companion’s portrait |
 | Hold LB / L1 | Open quick slots. Hold LT / L2 for the second bar. |
 | Hold RB / R1 | Open the menu wheel |
 | Right stick click | Cycle visible targets |
+| LT / L2 on the character sheet | Hold the trigger and press up to add a point or down to remove one. Release the direction before adjusting again. Without the trigger, directions move the selection. |
 | LB / RB in panels | Cycle menu choices, tabs, journal chapters or schematic disciplines. In the bindings list, turn pages first. In the character sheet, jump between sections. In inventory, scroll. |
 | Left stick click | Take all available loot from a container or corpse, or end the current combat turn outside the loot panel |
 | Start / Options | Pause menu |

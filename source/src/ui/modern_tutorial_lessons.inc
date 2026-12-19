@@ -106,7 +106,7 @@ static void tutorial_draw_lesson(void)
         portrait_seen=search_seen=false;
         if(tutorial_step==TUTORIAL_HELLO)tutorial_hello_started=SDL_GetTicks();
         if(tutorial_step==TUTORIAL_ROUTE)tutorial_route_started=false;
-        if(tutorial_step==TUTORIAL_SERVICES)tutorial_pause_seen=false;
+        if(tutorial_step==TUTORIAL_SERVICES)tutorial_camera_options_seen=false;
         initial_guide_loc=obj_field_int64_get(guide,OBJ_F_LOCATION);
         initial_weapon=weapon;initial_armor=armor;initial_slot=tutorial_bound_slot();
         initial_zoom=tutorial_step==TUTORIAL_CAMERA?world_zoom:map_camera.scale;
@@ -130,18 +130,20 @@ static void tutorial_draw_lesson(void)
     const char* voice=NULL;
     bool return_to_player=tutorial_needs_player(tutorial_step) && modern_party_selected();
     if(return_to_player){
-        tutorial_voice_stop();
         if(panel || journal){
-            line=tutorial_gamepad?tr("Fermez le panneau [B] pour reprendre votre personnage.",
-                                     "Close the panel [B] to return to your character."):
-                                  tr("Fermez le panneau pour reprendre votre personnage.",
-                                     "Close the panel to return to your character.");
+            voice="TUTORIAL_RETURN_PANEL";
+            line=tr("Fermez le panneau pour reprendre votre personnage.",
+                    "Close the panel to return to your character.");
+            if(tutorial_gamepad)line=tr("Fermez le panneau [B] pour reprendre votre personnage.",
+                                       "Close the panel [B] to return to your character.");
         }else{
             target=2730;
-            line=tutorial_gamepad?tr("Sous le portrait du garde, sélectionnez Personnage [A] pour reprendre le contrôle de votre héros.",
-                                     "Select Player [A] below the guard’s portrait to control your hero again."):
-                                  tr("Cliquez sur Personnage sous le portrait du garde pour reprendre le contrôle de votre héros.",
-                                     "Click Player below the guard’s portrait to control your hero again.");
+            if(tutorial_gamepad)line=tutorial_pad_return_line(&voice);
+            else{
+                voice="TUTORIAL_RETURN";
+                line=tr("Cliquez sur Personnage sous le portrait du garde pour reprendre le contrôle de votre héros.",
+                        "Click Player below the guard’s portrait to control your hero again.");
+            }
         }
     }else switch(tutorial_step){
     case TUTORIAL_HELLO:
@@ -350,9 +352,9 @@ static void tutorial_draw_lesson(void)
         break;
     case TUTORIAL_SERVICES:
         voice="TUTORIAL_SERVICES";
-        line=tr("Appuyez sur Échap pour ouvrir le menu des sauvegardes et des options, puis revenez au jeu. Cette étape se valide à votre retour.",
-                "Press Escape to open the save and options menu, then return to the game. This step completes when you return.");
-        target=-1; complete=tutorial_pause_seen;
+        line=tr("Appuyez sur Échap et ouvrez les Options. Dans Graphismes, choisissez Libre ou Vue suivie sous Mode de caméra, puis revenez au jeu.",
+                "Press Escape and open Options. Under Graphics, set Camera mode to Free or Follow Camera, then return to the game.");
+        target=-1; complete=tutorial_camera_options_seen;
         break;
     case TUTORIAL_FIGHT:
         voice="TUTORIAL_FIGHT";
@@ -406,15 +408,16 @@ static void tutorial_draw_lesson(void)
         return;
     }
     tutorial_skip=false;
+    if(tutorial_gamepad && !return_to_player){
+        const char* pad_line=tutorial_pad_line(tutorial_step,&voice);
+        if(pad_line)line=pad_line;
+    }
     if(tutorial_step==TUTORIAL_POSITION && modern_party_selected()==guide){
         target=-1;
         line=tutorial_gamepad?tr("Déplacez le garde vers la cheminée avec le stick gauche.",
                                  "Move the guard towards the fireplace with the left stick."):
                               tr("Cliquez près de la cheminée pour y envoyer le garde.",
                                  "Click near the fireplace to move the guard there.");
-    }else if(tutorial_gamepad && !return_to_player){
-        const char* pad_line=tutorial_pad_line(tutorial_step,&voice);
-        if(pad_line)line=pad_line;
     }
     if(voice)tutorial_voice_play(voice);
     if(tutorial_gamepad && party_menu_obj)return;
@@ -438,7 +441,8 @@ static void tutorial_draw_lesson(void)
     int rows=menu_paragraph(hint,(SDL_FRect){0,0,text_width,0},0,GOLD);
     float height=fmaxf(60.0f,rows*text_line_height()+16.0f);
     float top=112;
-    if(tutorial_gamepad)top=tactical_active()?240:top_bar_rect(0,0,0,TOP_BAR_SOURCE_HEIGHT).h+92;
+    // A connected controller can still show its HUD during keyboard lessons.
+    if(tutorial_gamepad || (gamepad.active && gamepad.enabled && gamepad.device))top=tactical_active()?240:top_bar_rect(0,0,0,TOP_BAR_SOURCE_HEIGHT).h+92;
     /* Journal filters sit below the book. Other panels put their controls
      * at the bottom of the screen, including the map's route button. */
     float footer=tutorial_gamepad && panel && !journal?128:5;

@@ -29,6 +29,9 @@
 #include "game/location.h"
 #include "game/magictech.h"
 #include "game/map.h"
+#ifdef SDL_PLATFORM_MACOS
+#include "game/modern_diagnostic_log.h"
+#endif
 #include "game/name.h"
 #include "game/obj.h"
 #include "game/object.h"
@@ -791,6 +794,38 @@ void main_loop(void)
     }
 }
 
+#ifdef SDL_PLATFORM_MACOS
+// A fullscreen window can start below the display's camera housing. SDL
+// drops mouse focus in that strip, so its last window coordinates go stale.
+static bool macos_top_edge(TigMouseState* state)
+{
+    SDL_Window* window;
+    SDL_Renderer* renderer;
+    SDL_Rect display;
+    int x, y, width;
+    float mx, my, rx;
+    if (tig_video_window_get(&window) != TIG_OK
+        || SDL_GetKeyboardFocus() != window || SDL_GetMouseFocus() != NULL
+        || !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN)
+        || !SDL_GetWindowPosition(window, &x, &y)
+        || !SDL_GetWindowSize(window, &width, NULL)
+        || !SDL_GetDisplayBounds(SDL_GetDisplayForWindow(window), &display)) {
+        return false;
+    }
+
+    SDL_GetGlobalMouseState(&mx, &my);
+    if (my < display.y || my > y || mx < x || mx >= x + width
+        || tig_video_renderer_get(&renderer) != TIG_OK
+        || !SDL_RenderCoordinatesFromWindow(renderer, mx - x, 0, &rx, NULL)) {
+        return false;
+    }
+
+    state->x = (int)rx;
+    state->y = 0;
+    return true;
+}
+#endif
+
 // 0x401F50
 void handle_mouse_scroll(void)
 {
@@ -800,12 +835,29 @@ void handle_mouse_scroll(void)
     int height;
     int tolerance;
 
-    if (!tig_get_active()) {
+    bool active = tig_get_active();
+    if (active) {
+        tig_mouse_get_state(&mouse_state);
+    }
+#ifdef SDL_PLATFORM_MACOS
+    // Keep the synthetic position local to the camera. Never route clicks here.
+    static bool was_above_window;
+    bool above_window = !active && macos_top_edge(&mouse_state);
+    if (above_window != was_above_window) {
+        char line[128];
+        snprintf(line, sizeof(line), "ticks_ms=%llu fullscreen_top_edge=%s mouse_focus=%d",
+            (unsigned long long)SDL_GetTicks(), above_window ? "enter" : "leave", active);
+        modern_diagnostic_log_append("ArcanumModern/edge-scroll.log",
+            "ArcanumModern/edge-scroll.previous.log", line);
+        was_above_window = above_window;
+    }
+    active = active || above_window;
+#endif
+    if (!active) {
         scroll_stop();
         return;
     }
 
-    tig_mouse_get_state(&mouse_state);
     width = hrp_iso_window_width_get();
     height = hrp_iso_window_height_get();
     tolerance = 8;

@@ -30,10 +30,16 @@ jobs:
             /source/third_party/stb/
             /game/modern-ui/Book.ttf
             /resources/aid/
+            /resources/tutorial/
+            /tools/tutorial/build-content.py
+            /tutorial/
             /tools/generate-aid.py
             /tests/
       - name: Check Expert turn-based and real-time planning
         run: python3 tests/test_expert_ai.py
+      - name: Check mouse scrolling at fullscreen display edges
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_mouse_scroll.py
       - name: Check combat clicks, movement and diagnostics
         if: ${{ !cancelled() }}
         run: |
@@ -91,6 +97,7 @@ jobs:
           python3 tests/test_party_combat.py
           python3 tests/test_combat_defaults.py
           python3 tests/test_tutorial_start.py
+          python3 tests/test_tutorial_content.py
           python3 tests/test_shared_turns.py
       - name: Check persistent quick slots and inventory references
         if: ${{ !cancelled() }}

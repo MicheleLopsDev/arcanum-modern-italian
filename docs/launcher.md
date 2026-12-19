@@ -87,10 +87,11 @@ without changing the game renderer.
 ## Feedback
 
 The Feedbacks tab sends a message of 10–2000 characters to the developer through
-an HTTPS relay and Amazon SES. Only the text and launcher version are submitted;
-no save, diagnostic log or installation identifier is attached. The launcher
+an HTTPS relay and Amazon SES. Enter an email address if you would like a reply.
+Leave it blank to send only the message and launcher version. No save,
+diagnostic log or installation identifier is attached. The launcher
 pauses automatic game startup while this tab is open. An unsuccessful send keeps
-the text available for another attempt. Drafts are not saved when the launcher
+both fields available for another attempt. Drafts are not saved when the launcher
 closes. The Privacy button explains what is sent, and the GitHub button opens
 the project repository.
 
