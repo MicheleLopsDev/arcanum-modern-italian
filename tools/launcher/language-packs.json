@@ -54,7 +54,7 @@
       "license": "See notices/credits.txt and notices/aid-mit.txt. Third-party terms are unchanged.",
       "version": "1.0.2",
       "minimum": "2.6.0",
-      "maximum": "2.99.99",
+      "maximum": "2.6.1",
       "editions": [
         "en"
       ],
@@ -66,7 +66,7 @@
       "encoding": "utf-8",
       "repo": "ginkokun/arcanum-renaissance-russian-pack",
       "asset": "arcanum-ru-1.0.2.zip",
-      "sha256": "2e0703b9b85016ae8121c8e7d69e42cc6634ea84b37cd6d32d35c223bf5efd1c"
+      "sha256": "e0d709bbf4e003be7852afc11e89e05859ca2275773e8b42f0adbb8d3e9f6beb"
     },
     {
       "format": 1,
@@ -76,7 +76,7 @@
       "license": "Arcanum UA text adaptation: CC BY-NC-SA 4.0; see notices/arcanum-ua.txt, notices/credits.txt and notices/aid-mit.txt.",
       "version": "1.0.2",
       "minimum": "2.6.0",
-      "maximum": "2.99.99",
+      "maximum": "2.6.1",
       "editions": [
         "en"
       ],
@@ -88,7 +88,7 @@
       "encoding": "utf-8",
       "repo": "ginkokun/arcanum-renaissance-ukrainian-pack",
       "asset": "arcanum-uk-1.0.2.zip",
-      "sha256": "50a50ba347a3448f3d8f45601f8abe086e6fd936fdb64bcd4960adc81199c2a2"
+      "sha256": "a51a84eb3ab18592383e83d1a8ea956e60b8938c992b3232ec55ceb4051b2f99"
     }
   ]
 }
