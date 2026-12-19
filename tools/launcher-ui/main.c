@@ -12,12 +12,13 @@
 #include <string.h>
 
 static SDL_Renderer* renderer;
-enum { FONT_SIZE = 512, LATIN_FIRST = 32, LATIN_COUNT = 224,
+enum { FONT_SIZE = 512, FONT_HEIGHT = 19, LATIN_FIRST = 0x20, LATIN_EXT_FIRST = 0x0100,
+    LATIN_COUNT = LATIN_EXT_FIRST - LATIN_FIRST, LATIN_EXT_COUNT = 0x80,
     CYRILLIC_FIRST = 0x0400, CYRILLIC_COUNT = 0x92 };
 /* Match the Modern UI Cyrillic range without repacking the existing Latin glyphs. */
 static SDL_Texture *background, *font, *cyrillic_font;
-static stbtt_bakedchar glyphs[LATIN_COUNT], cyrillic_glyphs[CYRILLIC_COUNT];
-static bool cyrillic_present[CYRILLIC_COUNT];
+static stbtt_bakedchar glyphs[LATIN_COUNT + LATIN_EXT_COUNT], cyrillic_glyphs[CYRILLIC_COUNT];
+static bool latin_extended_present[LATIN_EXT_COUNT], cyrillic_present[CYRILLIC_COUNT];
 static char *state, *status_text, *version_text, *heading, *play_text, *auto_text, *notes;
 static int percent, automatic, playable, closable = 1, offer, scroll_line, focus_item;
 static int packs_tab, feedback_tab, community_available, community_busy, language;
@@ -50,7 +51,8 @@ static const stbtt_bakedchar* glyph(unsigned c, SDL_Texture** atlas, int* index)
         if (index) *index = (int)(c - CYRILLIC_FIRST);
         return cyrillic_glyphs;
     }
-    if (c < LATIN_FIRST || c >= LATIN_FIRST + LATIN_COUNT) c = '?';
+    if (c < LATIN_FIRST || c >= LATIN_EXT_FIRST + LATIN_EXT_COUNT
+        || (c >= LATIN_EXT_FIRST && !latin_extended_present[c - LATIN_EXT_FIRST])) c = '?';
     if (atlas) *atlas = font;
     if (index) *index = (int)(c - LATIN_FIRST);
     return glyphs;
@@ -472,12 +474,24 @@ static void community_action(int item,const char* path,SDL_Window* window)
         SDL_free(notice);
     }
 }
+static bool latin_extended_widths_fit(const stbtt_fontinfo* info)
+{
+    float scale = stbtt_ScaleForPixelHeight(info, FONT_HEIGHT);
+    for (int i = 0; i < LATIN_EXT_COUNT; i++) {
+        int left, right;
+        stbtt_GetCodepointBitmapBox(info, LATIN_EXT_FIRST + i, scale, scale, &left, NULL, &right, NULL);
+        // The stb row packer requires a glyph and its left margin to fit on an empty row.
+        if (right - left >= FONT_SIZE - 1) return false;
+    }
+    return true;
+}
+
 static SDL_Texture* font_atlas(const void* data, int first, int count, stbtt_bakedchar* chars)
 {
     unsigned char* bitmap = calloc(FONT_SIZE * FONT_SIZE, 1);
     unsigned char* rgba = malloc(FONT_SIZE * FONT_SIZE * 4);
     SDL_Texture* atlas = NULL;
-    if (bitmap && rgba && stbtt_BakeFontBitmap(data, 0, 19, bitmap, FONT_SIZE, FONT_SIZE, first, count, chars) > 0) {
+    if (bitmap && rgba && stbtt_BakeFontBitmap(data, 0, FONT_HEIGHT, bitmap, FONT_SIZE, FONT_SIZE, first, count, chars) > 0) {
         for (int i = 0; i < FONT_SIZE * FONT_SIZE; i++) {
             rgba[i*4] = rgba[i*4+1] = rgba[i*4+2] = 255;
             rgba[i*4+3] = bitmap[i];
@@ -512,7 +526,17 @@ int main(int argc,char** argv)
     stbtt_fontinfo info;
     if (!stbtt_InitFont(&info, font_data, 0)) { SDL_free(font_data); return 1; }
     for (int i = 0; i < CYRILLIC_COUNT; i++) cyrillic_present[i] = stbtt_FindGlyphIndex(&info, CYRILLIC_FIRST + i) != 0;
-    font = font_atlas(font_data, LATIN_FIRST, LATIN_COUNT, glyphs);
+    // Append Latin Extended-A to the existing atlas, keeping the Latin-1 glyphs in place.
+    if (latin_extended_widths_fit(&info)) {
+        font = font_atlas(font_data, LATIN_FIRST, LATIN_COUNT + LATIN_EXT_COUNT, glyphs);
+    }
+    if (font) {
+        for (int i = 0; i < LATIN_EXT_COUNT; i++) {
+            latin_extended_present[i] = stbtt_FindGlyphIndex(&info, LATIN_EXT_FIRST + i) != 0;
+        }
+    } else {
+        font = font_atlas(font_data, LATIN_FIRST, LATIN_COUNT, glyphs);
+    }
     cyrillic_font = font_atlas(font_data, CYRILLIC_FIRST, CYRILLIC_COUNT, cyrillic_glyphs);
     SDL_free(font_data);
     if (!font) return 1;
