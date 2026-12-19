@@ -6,13 +6,14 @@ lesson recordings in resources/tutorial/sound/. All interface languages use the 
 English recordings.
 
 Gamepad
-  gamepad-en.txt contains the 34 controller prompts. Record each once.
+  gamepad-en.txt contains the 35 controller prompts. Record each once.
   Both comparison states use TUTORIAL_PAD_COMPARE.mp3. The closing line
-  uses TUTORIAL_DONE.mp3 in both tutorials. Button icons are silent.
+  uses TUTORIAL_DONE.mp3 in both tutorials. TUTORIAL_RETURN_PANEL.mp3
+  is also shared. Button icons are silent.
   Missing controller recordings leave their prompts subtitled.
 
 Keyboard and mouse
-  tutoriel-en.txt contains 36 lessons. TUTORIAL_COMPARE_1 plays when
+  tutoriel-en.txt contains 38 recordings. TUTORIAL_COMPARE_1 plays when
   comparison is already on. TUTORIAL_COMPARE_2 explains how to turn it on.
   The invitation, control selection and button labels are unvoiced.
   tutoriel-fr.txt and tutoriel-fr-en.tsv provide translation references.

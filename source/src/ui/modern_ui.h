@@ -184,6 +184,7 @@ typedef struct ModernInventory {
 bool modern_inventory_state(ModernInventory* state);
 int64_t modern_inventory_at(int x,int y);
 void modern_inventory_mouse(int x,int y,int event);
+bool modern_inventory_gamepad_equip(int64_t item);
 void modern_inventory_gamepad_activate(int x,int y,bool secondary);
 void modern_inventory_action(int action);
 void modern_inventory_scroll(int direction);

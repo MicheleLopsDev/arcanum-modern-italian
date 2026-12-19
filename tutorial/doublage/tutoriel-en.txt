@@ -106,6 +106,12 @@ Open the combat log to read attacks and outcomes. Defeat all three wolves.
 [TUTORIAL_DONE]
 Both sectors are safe. Explore the island or return to the menu to replay the tutorial.
 
+[TUTORIAL_RETURN_PANEL]
+Close the panel to return to your character.
+
+[TUTORIAL_RETURN]
+Click Player below the guard’s portrait to control your hero again.
+
 INVITATION AND BUTTONS (optional)
 
 [INVITATION_01]

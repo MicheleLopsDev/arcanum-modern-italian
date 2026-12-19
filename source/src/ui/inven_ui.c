@@ -1,6 +1,7 @@
 #include "ui/inven_ui.h"
 
 #include "ui/modern_ui.h"
+#include "ui/modern_gamepad.h"
 
 #include <stdio.h>
 
@@ -4645,6 +4646,60 @@ void modern_inventory_mouse(int x,int y,int event)
     inven_ui_message_filter(&message);
     if(event==TIG_MESSAGE_MOUSE_MOVE && inven_ui_created)inven_ui_message_filter_handle_mouse_idle(x,y);
 }
+/* The classic right click only uses consumables in personal inventory.
+ * Use the engine's equipment swap so a displaced item returns to the pack. */
+bool modern_inventory_gamepad_equip(int64_t item)
+{
+    int64_t owner;
+    if (!inven_ui_created || inven_ui_mode != INVEN_UI_MODE_INVENTORY
+        || intgame_mode_get() != INTGAME_MODE_INVEN || item == OBJ_HANDLE_NULL
+        || !item_parent(item, &owner) || owner != inven_ui_pc_obj) {
+        return false;
+    }
+
+    int slot = item_location_get(item);
+    int from = item_inventory_location_get(item);
+    if (!IS_WEAR_INV_LOC(slot) || from < 0 || IS_HOTKEY_INV_LOC(from)) {
+        return false;
+    }
+
+    bool carried = inven_ui_drag_item_obj == item;
+    bool worn = IS_WEAR_INV_LOC(from);
+    if (carried) {
+        dword_68346C = false;
+        sub_575770();
+        intgame_refresh_cursor();
+    }
+
+    if (slot == ITEM_INV_LOC_RING1 && item_wield_get(owner, slot) != OBJ_HANDLE_NULL
+        && item_wield_get(owner, ITEM_INV_LOC_RING2) == OBJ_HANDLE_NULL) {
+        slot = ITEM_INV_LOC_RING2;
+    }
+    int reason = item_check_remove(item);
+    if (!worn && reason == ITEM_CANNOT_OK) {
+        reason = sub_464D20(item, slot, owner);
+        int64_t previous = item_wield_get(owner, slot);
+        if (reason == ITEM_CANNOT_OK && previous != OBJ_HANDLE_NULL) {
+            reason = item_check_remove(previous);
+        }
+    }
+    if (reason == ITEM_CANNOT_OK && !(worn ? sub_464C80(item) : item_wield_set(item, slot))) {
+        reason = ITEM_CANNOT_NO_ROOM;
+    }
+    modern_pad_log(worn ? "inventory-unequip" : carried ? "inventory-equip-held" : "inventory-equip",
+        worn ? from : slot, reason);
+    if (reason != ITEM_CANNOT_OK) {
+        item_error_msg(owner, reason);
+    } else if (!carried) {
+        gsound_play_sfx(sfx_item_sound(item, owner, OBJ_HANDLE_NULL, ITEM_SOUND_DROP), 1);
+    }
+    if (inven_ui_created) {
+        item_inventory_slots_get(inven_ui_pc_obj, dword_68111C);
+        redraw_inven(false);
+    }
+    return true;
+}
+
 /* One controller press picks up; the next places. The legacy drag flag must
  * not remain held when switching back to a physical mouse. */
 void modern_inventory_gamepad_activate(int x,int y,bool secondary)

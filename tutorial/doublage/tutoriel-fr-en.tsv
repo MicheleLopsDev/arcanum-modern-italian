@@ -35,6 +35,8 @@ TUTORIAL_TURN	L’initiative détermine l’ordre en haut. Survolez une cible po
 TUTORIAL_AI	Basculez le contrôle du compagnon. En manuel, deux alliés dont les tours se suivent peuvent se partager le tour.	Toggle companion control. In manual mode, allies with consecutive turns can share their turn.
 TUTORIAL_LOG	Consultez le journal de combat pour lire les attaques et leurs résultats. Battez les trois loups.	Open the combat log to read attacks and outcomes. Defeat all three wolves.
 TUTORIAL_DONE	Les deux secteurs sont sûrs. Vous pouvez explorer, ou revenir au menu pour rejouer le tutoriel.	Both sectors are safe. Explore the island or return to the menu to replay the tutorial.
+TUTORIAL_RETURN_PANEL	Fermez le panneau pour reprendre votre personnage.	Close the panel to return to your character.
+TUTORIAL_RETURN	Cliquez sur Personnage sous le portrait du garde pour reprendre le contrôle de votre héros.	Click Player below the guard’s portrait to control your hero again.
 INVITATION_01	Bienvenue sur l’île	Welcome to the island
 INVITATION_02	Découvrez les spécificités d’Arcanum Renaissance par rapport au jeu de base. Rencontrez le garde et apprenez à voyager et à combattre ensemble.	Discover what makes Arcanum Renaissance different from the base game. Meet the guard and learn to travel and fight together.
 INVITATION_03	Commencer le tutoriel	Start tutorial

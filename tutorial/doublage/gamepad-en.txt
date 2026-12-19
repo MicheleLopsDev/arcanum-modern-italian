@@ -99,3 +99,6 @@ Point at the highlighted companion control with the right stick and confirm to s
 
 [TUTORIAL_PAD_LOG]
 Point at the combat log with the right stick and open it to review attacks. Defeat all three wolves.
+
+[TUTORIAL_PAD_RETURN]
+Select Player below the guard’s portrait to control your hero again.

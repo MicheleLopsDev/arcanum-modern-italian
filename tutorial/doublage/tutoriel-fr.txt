@@ -106,6 +106,12 @@ Consultez le journal de combat pour lire les attaques et leurs résultats. Batte
 [TUTORIAL_DONE]
 Les deux secteurs sont sûrs. Vous pouvez explorer, ou revenir au menu pour rejouer le tutoriel.
 
+[TUTORIAL_RETURN_PANEL]
+Fermez le panneau pour reprendre votre personnage.
+
+[TUTORIAL_RETURN]
+Cliquez sur Personnage sous le portrait du garde pour reprendre le contrôle de votre héros.
+
 INVITATION ET BOUTONS (facultatif)
 
 [INVITATION_01]

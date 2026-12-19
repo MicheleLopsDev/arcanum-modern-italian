@@ -26,6 +26,10 @@ def export():
         pairs=PAIR.findall(block)
         for i,(fr,en) in enumerate(pairs):
             rows.append((key + (f'_{i+1}' if len(pairs)>1 else ''),json.loads(fr),json.loads(en)))
+    # Returning control to the hero can interrupt several lessons.
+    for key, line in re.findall(r'voice="(TUTORIAL_RETURN\w*)";\s*line=(tr\(.*?\));', source, re.S):
+        fr, en = PAIR.fullmatch(line).groups()
+        rows.append((key, json.loads(fr), json.loads(en)))
     # The route lesson is played after the menu lesson, not in enum order.
     route=next(row for row in rows if row[0]=='TUTORIAL_ROUTE')
     rows.remove(route)
@@ -52,6 +56,6 @@ def export():
         text+='\n\n'.join(f'[{row[0]}]\n{row[col]}' for row in extras)+'\n'
         (OUT/f'tutoriel-{lang}.txt').write_bytes(text.replace('\n','\r\n').encode('utf-8-sig'))
     (OUT/'gamepad-en.txt').write_bytes(gamepad_script().encode('utf-8'))
-    assert len(rows)==36, len(rows)
+    assert len(rows)==38, len(rows)
     print(f'Exported {len(rows)} lesson lines (including comparison variants), {len(extras)} invitation/button lines.')
 if __name__=='__main__': export()

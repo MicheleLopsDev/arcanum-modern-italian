@@ -130,18 +130,20 @@ static void tutorial_draw_lesson(void)
     const char* voice=NULL;
     bool return_to_player=tutorial_needs_player(tutorial_step) && modern_party_selected();
     if(return_to_player){
-        tutorial_voice_stop();
         if(panel || journal){
-            line=tutorial_gamepad?tr("Fermez le panneau [B] pour reprendre votre personnage.",
-                                     "Close the panel [B] to return to your character."):
-                                  tr("Fermez le panneau pour reprendre votre personnage.",
-                                     "Close the panel to return to your character.");
+            voice="TUTORIAL_RETURN_PANEL";
+            line=tr("Fermez le panneau pour reprendre votre personnage.",
+                    "Close the panel to return to your character.");
+            if(tutorial_gamepad)line=tr("Fermez le panneau [B] pour reprendre votre personnage.",
+                                       "Close the panel [B] to return to your character.");
         }else{
             target=2730;
-            line=tutorial_gamepad?tr("Sous le portrait du garde, sélectionnez Personnage [A] pour reprendre le contrôle de votre héros.",
-                                     "Select Player [A] below the guard’s portrait to control your hero again."):
-                                  tr("Cliquez sur Personnage sous le portrait du garde pour reprendre le contrôle de votre héros.",
-                                     "Click Player below the guard’s portrait to control your hero again.");
+            if(tutorial_gamepad)line=tutorial_pad_return_line(&voice);
+            else{
+                voice="TUTORIAL_RETURN";
+                line=tr("Cliquez sur Personnage sous le portrait du garde pour reprendre le contrôle de votre héros.",
+                        "Click Player below the guard’s portrait to control your hero again.");
+            }
         }
     }else switch(tutorial_step){
     case TUTORIAL_HELLO:

@@ -143,6 +143,13 @@ static const char* tutorial_pad_line(enum TutorialStep step,const char** voice)
     }
 }
 
+static const char* tutorial_pad_return_line(const char** voice)
+{
+    *voice="TUTORIAL_PAD_RETURN";
+    return tr("Sous le portrait du garde, sélectionnez Personnage [A] pour reprendre le contrôle de votre héros.",
+              "Select Player [A] below the guard’s portrait to control your hero again.");
+}
+
 static void tutorial_pad_prompt(char* out,size_t size,const char* line)
 {
     const SDL_GamepadButton faces[]={modern_pad_confirm(&gamepad),modern_pad_back(&gamepad),

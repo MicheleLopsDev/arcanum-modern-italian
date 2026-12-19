@@ -1,4 +1,17 @@
 /* Run with --party-fixture, ARCANUM_CHECK_TUTORIAL_GAMEPAD=1 and a tutorial pack. */
+static void check_pad_focus_pack_item(int64_t item)
+{
+    for(int i=0;i<pad_focus_count;i++){
+        PadFocus* node=&pad_focus_nodes[i];
+        if(node->action==-2 && modern_inventory_at(node->x,node->y)==item){
+            pad_cursor_mode=false;
+            pad_focus_index=i;
+            return;
+        }
+    }
+    assert(false);
+}
+
 static void check_tutorial_gamepad(void)
 {
     assert(tutorial_pack_loaded);
@@ -74,6 +87,12 @@ static void check_tutorial_gamepad(void)
     check_pad_frame(NULL);assert(tutorial_step==TUTORIAL_BAG);
     assert(tutorial_voice_id && !strcmp(tutorial_voice_id,"TUTORIAL_PAD_BAG"));
     assert(tutorial_voice!=TIG_SOUND_HANDLE_INVALID && tig_sound_is_active(tutorial_voice));
+    int64_t pc=player_get_local_pc_obj(),dagger,sword,boots;
+    int64_t loc=obj_field_int64_get(pc,OBJ_F_LOCATION);
+    assert(object_create(sub_4685A0(BP_DAGGER),loc,&dagger) && item_transfer(dagger,pc));
+    assert(item_wield_set(dagger,ITEM_INV_LOC_WEAPON));
+    assert(object_create(sub_4685A0(BP_BALANCED_SWORD),loc,&sword) && item_transfer(sword,pc));
+    assert(object_create(sub_4685A0(BP_BOOTS),loc,&boots) && item_transfer(boots,pc));
     check_pad_tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);check_pad_frame("tutorial-pad-inventory");
     assert(tutorial_voice_id && !strcmp(tutorial_voice_id,"TUTORIAL_PAD_SEARCH"));
     assert(native_panel()==2 && tutorial_step==TUTORIAL_SEARCH);
@@ -89,6 +108,41 @@ static void check_tutorial_gamepad(void)
     assert(tutorial_pad_line(TUTORIAL_COMPARE,&voice) && !strcmp(voice,"TUTORIAL_PAD_COMPARE"));
     voice="TUTORIAL_COMPARE_2";
     assert(tutorial_pad_line(TUTORIAL_COMPARE,&voice) && !strcmp(voice,"TUTORIAL_PAD_COMPARE"));
+    script_local_counter_set(guide,SAP_DIALOG,0,TUTORIAL_EQUIP);
+    inventory_filter=1;inventory_compare=true;
+    check_pad_frame(NULL);
+    check_pad_focus_pack_item(sword);
+    check_pad_tap(SDL_GAMEPAD_BUTTON_SOUTH);
+    assert(inven_ui_drag_item_obj_get()==sword && item_wield_get(pc,ITEM_INV_LOC_WEAPON)==dagger);
+    pad_cursor_mode=true;
+    mouse_x=inventory_detail_rect.x+40;mouse_y=inventory_detail_rect.y+40;
+    check_pad_frame("tutorial-pad-held-sword");
+    check_pad_press(SDL_GAMEPAD_BUTTON_NORTH);
+    assert(!inven_ui_drag_item_obj_get() && item_wield_get(pc,ITEM_INV_LOC_WEAPON)==sword);
+    check_pad_release(SDL_GAMEPAD_BUTTON_NORTH);
+    check_pad_frame("tutorial-pad-equipped-sword");
+    assert(tutorial_step==TUTORIAL_TRANSFER);
+    check_pad_focus_pack_item(dagger);
+    check_pad_tap(SDL_GAMEPAD_BUTTON_NORTH);
+    assert(item_wield_get(pc,ITEM_INV_LOC_WEAPON)==dagger && !inven_ui_drag_item_obj_get());
+    check_pad_focus_pack_item(sword);
+    inventory_filter=0;check_pad_frame(NULL);
+    check_pad_focus_pack_item(boots);
+    SDL_FRect cell=pad_focus_nodes[pad_focus_index].rect;
+    pad_cursor_mode=true;mouse_x=cell.x+cell.w/2;mouse_y=cell.y+cell.h/2;
+    check_pad_tap(SDL_GAMEPAD_BUTTON_NORTH);
+    assert(item_wield_get(pc,ITEM_INV_LOC_BOOTS)==boots);
+    for(int i=0;i<pad_focus_count;i++){
+        PadFocus* node=&pad_focus_nodes[i];
+        if(node->action==-1 && modern_inventory_at(node->x,node->y)==boots){
+            pad_cursor_mode=false;pad_focus_index=i;
+            break;
+        }
+    }
+    assert(!pad_cursor_mode);
+    check_pad_tap(SDL_GAMEPAD_BUTTON_NORTH);
+    assert(!item_wield_get(pc,ITEM_INV_LOC_BOOTS));
+    check_pad_focus_pack_item(boots);
     check_pad_tap(SDL_GAMEPAD_BUTTON_EAST);check_pad_frame(NULL);
     script_local_counter_set(guide,SAP_DIALOG,0,TUTORIAL_BANK);
     check_pad_frame(NULL);
@@ -108,7 +162,20 @@ static void check_tutorial_gamepad(void)
     check_pad_frame("tutorial-pad-position");assert(tutorial_step==TUTORIAL_POSITION);
     sub_43E770(guide,location_make(32,30),0,0);
     check_pad_frame(NULL);check_pad_frame("tutorial-pad-return");
-    assert(tutorial_step==TUTORIAL_REGROUP && !tutorial_voice_id);
+    assert(tutorial_step==TUTORIAL_REGROUP && tutorial_voice_id && !strcmp(tutorial_voice_id,"TUTORIAL_PAD_RETURN"));
+    assert(tutorial_voice!=TIG_SOUND_HANDLE_INVALID && tig_sound_is_active(tutorial_voice));
+    tig_sound_handle_t return_voice=tutorial_voice;
+    check_pad_frame(NULL);assert(tutorial_voice==return_voice);
+    tutorial_gamepad=false;check_pad_frame(NULL);
+    assert(tutorial_voice_id && !strcmp(tutorial_voice_id,"TUTORIAL_RETURN"));
+    assert(tutorial_voice!=TIG_SOUND_HANDLE_INVALID && tig_sound_is_active(tutorial_voice));
+    tutorial_gamepad=true;
+    check_pad_tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);check_pad_frame(NULL);
+    assert(native_panel()==2 && tutorial_voice_id && !strcmp(tutorial_voice_id,"TUTORIAL_RETURN_PANEL"));
+    assert(tutorial_voice!=TIG_SOUND_HANDLE_INVALID && tig_sound_is_active(tutorial_voice));
+    check_pad_tap(SDL_GAMEPAD_BUTTON_EAST);check_pad_frame(NULL);
+    assert(tutorial_voice_id && !strcmp(tutorial_voice_id,"TUTORIAL_PAD_RETURN"));
+    pad_cursor_mode=true;
     SDL_FRect player=party_player_rect();
     mouse_x=player.x+player.w/2;mouse_y=player.y+player.h/2;
     check_pad_tap(SDL_GAMEPAD_BUTTON_SOUTH);
