@@ -24,6 +24,9 @@ jobs:
           sparse-checkout: |
             /source/src/
             /source/first_party/tig/src/file.c
+            /source/first_party/tig/src/font.c
+            /source/first_party/tig/include/tig/font.h
+            /source/first_party/tig/include/tig/color.h
             /source/third_party/stb/
             /game/modern-ui/Book.ttf
             /resources/aid/
