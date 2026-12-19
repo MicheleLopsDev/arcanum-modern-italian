@@ -20,6 +20,7 @@ def function(name):
 code = r'''
 #include <assert.h>
 #include <stdbool.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -45,6 +46,19 @@ static void text_draw(int font,const char* text,float x,float y,SDL_Color color)
 }
 '''
 code += '\n' + function('text_measure') + '\n' + function('text_paragraph')
+code += '\n' + re.search(r'^enum \{ OPTIONS_GAME_HELP_FOOTER.*$', source, re.M).group()
+code += r"""
+static int text_scale;
+static float text_size(void) {return 20*text_scale/100.f;}
+static const SDL_Color MUTED = {1,2,3,255};
+"""
+for name in ('options_game_frame_height', 'draw_autopick_help'):
+    code += '\n' + function(name)
+menu = function('draw_menu')
+assert 'frame_h = options_game_frame_height(h, y, canvas_h);' in menu
+assert 'frame((SDL_FRect){x,y,w,frame_h});' in menu
+assert 'draw_autopick_help(help, ox, row, ow, y + frame_h);' in menu
+
 code += r'''
 static void compare(const char* lf,const char* crlf,float width)
 {
@@ -68,6 +82,34 @@ static void compare(const char* lf,const char* crlf,float width)
             }
         }
     }
+}
+
+static void autopick_help(const char* help, float width)
+{
+    const float x=215, panel_top=35;
+    /* All eight Game options, two AI settings, cap/rate, two save
+     * settings, Companions heading, then the unlimited followers row. */
+    const float row=panel_top+175+(8+4+2+1)*33+40;
+    const float bottom=panel_top+options_game_frame_height(830,panel_top,900);
+    assert(bottom<=900-8);
+    const float back_x_end=x+OPTIONS_BACK_WIDTH;
+    float help_right=x+width;
+
+    trace.count=0;
+    draw_autopick_help(help,x,row,width,bottom);
+    assert(trace.count>0);
+    char painted[512]="";
+    for(int i=0;i<trace.count;i++) {
+        const Paint* word_line=&trace.row[i];
+        assert(word_line->x>back_x_end);
+        assert(word_line->y>row+32 && word_line->y+text_size()<=bottom-8);
+        assert(word_line->x+text_measure(0,word_line->line)<=help_right+.01f);
+        assert(strlen(painted)+strlen(word_line->line)+2<sizeof(painted));
+        if(i)strcat(painted," ");
+        strcat(painted,word_line->line);
+    }
+    if(strcmp(help,painted))fprintf(stderr,"scale=%d width=%f got <%s> expected <%s>\n", text_scale,width,painted,help);
+    assert(!strcmp(help,painted));
 }
 
 int main(int argc,char** argv)
@@ -94,6 +136,19 @@ int main(int argc,char** argv)
             fonts[0].glyphs[index].xadvance=advance*pixel_scale;
         }
 
+        text_scale=scale;
+        /* 1280x800 yields the 1010-wide panel in the 900-unit Modern canvas.
+         * The two Cyrillic samples are synthetic and intentionally long. */
+        const char* help[]={
+            "Companions collect items from the ground. Yes is the original game’s default.",
+            "Помощники внимательно осматривают пол и подбирают находки. В исходной игре этот параметр уже включён в самом начале.",
+            "Помічники уважно оглядають підлогу й підбирають знахідки. У початковій грі цей параметр увімкнено від самого початку."
+        };
+        for(unsigned i=0;i<sizeof(help)/sizeof(*help);i++) {
+            autopick_help(help[i],1010-128);
+            autopick_help(help[i],850-128); /* narrower resized window */
+        }
+
         /* At the exact width of visible ink, CR must not trigger a retry or
          * move the last word to a new line. Wide rows expose a literal CR. */
         compare(ascii,ascii_crlf,text_measure(0,"A note? Was it sealed."));
@@ -116,7 +171,7 @@ int main(int argc,char** argv)
         assert(!strcmp(trace.row[0].line,"A lone\rbreak?\r")); /* old lone-CR behavior */
     }
     free(bytes);
-    puts("PASS: LF and CRLF produce identical visible text, wrap, centering and scrolling");
+    puts("PASS: LF and CRLF produce identical visible text, wrap, centering and scrolling; full Autopick help fits");
     return 0;
 }
 '''
