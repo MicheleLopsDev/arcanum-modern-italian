@@ -772,6 +772,54 @@ fn published_french_pack() -> Result<()> {
 }
 
 #[test]
+fn cyrillic_pack_requirements() -> Result<()> {
+    let (_en, mut en) = fixture("en", false);
+    let (_fr, mut fr) = fixture("fr", false);
+    fr.engine = "2.6.1".into();
+    for locale in ["ru", "uk"] {
+        let meta = en.release(locale).unwrap().meta.clone();
+        assert_eq!(meta.encoding, "utf-8");
+        en.engine = "2.6.1".into();
+        en.compatible(&meta)?;
+        assert!(fr.compatible(&meta).is_err());
+        en.engine = "2.5.2".into();
+        assert!(en.compatible(&meta).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn published_cyrillic_packs() -> Result<()> {
+    if std::env::var("RENAISSANCE_CYRILLIC_PACK_TEST").as_deref() != Ok("github") {
+        return Ok(());
+    }
+    let _labels = TEST_LABELS.lock().unwrap();
+    let (root, _) = fixture("en", false);
+    let version = "2.6.1";
+    put(root.path(), "ArcanumModern/manifest.json", format!(r#"{{"version":"{version}"}}"#));
+    for (locale, play) in [("ru", "Играть"), ("uk", "Грати")] {
+        let mut store = Store::open(root.path(), version)?;
+        store.choose_game_language(locale, true, &|| false, || true)?;
+        let mut reopened = Store::open(root.path(), version)?;
+        reopened.cache();
+        assert_eq!(reopened.load_labels(), locale);
+        assert_eq!(localized(locale, "Jouer", "Play"), play);
+        let env = environment(root.path());
+        assert_eq!(env[LANGUAGE], locale);
+        assert_eq!(env[ENCODING], "utf-8");
+        let pack = reopened.local(locale)?;
+        for path in ["global/mes/stat.mes", "module/dlg/01324virgil.dlg", "notices/credits.txt"] {
+            assert!(pack.files.contains_key(path), "{locale}: {path}");
+        }
+        reopened.remove(locale)?;
+        assert_eq!(reopened.load_labels(), "en");
+        assert_eq!(environment(root.path())[LANGUAGE], "off");
+        println!("verified {locale} {} ({} files)", pack.meta.version, pack.files.len());
+    }
+    Ok(())
+}
+
+#[test]
 fn published_pack() -> Result<()> {
     let Some(src) = std::env::var_os("RENAISSANCE_PACK_TEST") else {
         return Ok(());

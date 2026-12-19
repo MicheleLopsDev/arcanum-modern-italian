@@ -51,8 +51,7 @@ Download the [installer](https://github.com/adraenor/arcanum-modern/releases/lat
 - Various bug fixes not covered by UAP.
 
 
-Game text follows the installed game's language. Additional interface text has
-English, French and Spanish support.
+Game text follows the installed edition or the [selected language pack](#optional-language-packs).
 
 ### Player housing
 
@@ -91,8 +90,12 @@ Back up your saves before changing engines or installing game patches.
 
 ### Optional language packs
 
-Open **Game language** in the launcher to switch languages or download a pack.
-Choose **Manage languages…** to refresh the list, update or remove packs.
+With the English edition, install **UAP 2.0.2** and **Hotfixes 1.2.0** from the launcher.
+In **Game language**, choose [Français](docs/README.fr.md), [Español](docs/README.es.md),
+[Русский](docs/README.ru.md) or [Українська](docs/README.uk.md) and **Download & select**.
+If a language is missing, choose **Manage languages… → Refresh**. The launcher
+sets the encoding automatically. Only the French pack includes campaign voices.
+
 To import a ZIP offline, place it in `modern-ui/language-packs/`, use the arrows
 to find the ZIP and choose **Import**, then select its language. Installed packs
 work offline. **Automatic** follows the installed edition, including a previous
@@ -100,11 +103,10 @@ Spanish installation. **Disabled** returns to the underlying game. To uninstall
 a pack, select it and press **Remove** twice. The original game and saves stay
 in place. See the [translator guide](https://github.com/adraenor/arcanum-modern/blob/main/docs/language-packs.md).
 
-### Russian, Ukrainian and other community translations
+### Manually installed translations
 
-Install the translation separately. The launcher and Renaissance-specific menus
-support English, French and Spanish. If the launcher offers a patch that your
-translation does not support, choose **Continue without installing**.
+These settings apply only to translations installed outside the launcher.
+If a patch is incompatible with your translation, choose **Continue without installing**.
 
 Close the game. Open or create `modern-ui/settings.ini` in the game folder.
 Keep a single `GameEncoding` line with no section header. Use plain text
@@ -135,7 +137,7 @@ displayed in a scrollable panel in their published language.
 
 By default, the launcher waits for you to press **Play**. Check **Launch the game
 automatically** to start after the countdown. The launcher remembers your choice.
-Choose **Play without updating** to use the installed version. The launcher supports English, French and Spanish. An unavailable connection does not prevent playing. Updates preserve
+Choose **Play without updating** to use the installed version. An unavailable connection does not prevent playing. Updates preserve
 saves, settings, custom portraits and backgrounds; failed installations are rolled
 back. Opening the game executable directly also opens the launcher. The game
 itself does not check for updates.
@@ -173,10 +175,8 @@ in the game folder.
   for **UAP 2.0.2 Base + Race Mod with hotfixes 1.2.0**, using the original English text. An existing
   UAP installation is detected and kept. Manual installation remains available
   for additional components. See [installation and restoration](docs/uap.md).
-- **Language packs for the English edition** require the Renaissance UAP 2.0.2
-  with Hotfixes 1.2.0. Choose [Français](https://github.com/adraenor/arcanum-renaissance-french-pack)
-  for French text and campaign voices or [Español](docs/uap-es.md) for Spanish text.
-  French-language systems offer the French pack automatically. The original French edition needs no pack.
+- On French-language systems, the launcher offers the [French pack](https://github.com/adraenor/arcanum-renaissance-french-pack)
+  automatically for the English edition. The original French edition needs no pack.
 - Recognized existing UAP 2.0.2 installations receive a separate optional offer
   for [Dergash’s UAP hotfixes](https://github.com/Dergash/arcanum-uap-hotfixes),
   with original English text or a French adaptation. Conflicting game data is
@@ -375,6 +375,10 @@ no original game data in its standard packages.
   and translated the new interface and campaign content. The [Spanish pack
   repository](https://github.com/adraenor/arcanum-renaissance-spanish-pack)
   includes the original notices and source checksums.
+- [Russian pack](https://github.com/ginkokun/arcanum-renaissance-russian-pack) by ginkokun,
+  based on Grand Fix by Double G (Gentle_Giant) and eml78, with Thorn’s Mini Fix.
+- [Ukrainian pack](https://github.com/ginkokun/arcanum-renaissance-ukrainian-pack) by ginkokun,
+  based on [Arcanum UA](https://github.com/lu4nik/arcanum-ua) by Artem Sylchuk (lu4nik), CC BY-NC-SA 4.0.
 - **Noto fonts**: [SIL Open Font License](game/modern-ui/FONT-LICENSE.txt).
 - **FFmpeg**: LGPL 2.1 or later. Runtime packages include license notices;
   matching dependency sources and build scripts are distributed as separate

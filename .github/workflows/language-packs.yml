@@ -75,3 +75,8 @@ jobs:
         env:
           RENAISSANCE_FRENCH_PACK_TEST: github
         run: cargo test --locked --release -p renaissance-launcher published_french_pack -- --nocapture
+      - name: Install Russian and Ukrainian packs on the English edition
+        if: github.event_name != 'pull_request'
+        env:
+          RENAISSANCE_CYRILLIC_PACK_TEST: github
+        run: cargo test --locked --release -p renaissance-launcher published_cyrillic_packs -- --nocapture
