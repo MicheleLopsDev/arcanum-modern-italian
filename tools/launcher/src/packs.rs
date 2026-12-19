@@ -338,7 +338,7 @@ impl Store {
             "https://github.com/{}/releases/download/v{}/{}",
             p.repo, p.meta.version, p.asset
         );
-        let data = (self.fetch)(&url, PACK_LIMIT, Duration::from_secs(60), cancelled)?;
+        let data = (self.fetch)(&url, PACK_LIMIT, Duration::from_secs(600), cancelled)?;
         ensure!(!cancelled(), "cancelled");
         ensure!(!game_running(&self.root), "game is running");
         self.stage_install(&data, Some(p))
@@ -508,6 +508,20 @@ impl Store {
         String::new()
     }
 
+    fn offer_french(&self, system_language: &str) -> bool {
+        system_language == "fr"
+            && self.edition == "en"
+            && self.language_override.is_none()
+            && !self.legacy_marker
+            && self.choice() == "auto"
+            && !self.dir.join("declined-fr").exists()
+            && !self.dir.join("fr").exists()
+            && !self.dir.join("fr.previous").exists()
+            && self
+                .release("fr")
+                .is_some_and(|p| self.compatible(&p.meta).is_ok())
+    }
+
     fn language(&self) -> String {
         match self.active().as_str() {
             "legacy" => "es".into(),
@@ -574,13 +588,55 @@ impl App {
         }
         if let Ok(mut s) = Store::open(&self.root, &engine) {
             s.cache();
-            self.update_selected_pack(&mut s, &|| self.cancelled());
+            if !self.stopped()
+                && !self.phase().preparation_failed()
+                && s.offer_french(&crate::platform::system_language())
+                && !game_running(&self.root)
+            {
+                self.prompt_french_pack(&mut s);
+            } else {
+                self.update_selected_pack(&mut s, &|| self.cancelled());
+            }
             let lang = s.load_labels();
             self.set(|v| {
                 v.pack.language = lang;
                 v.pack.update_picker(&s, false);
             });
         }
+    }
+
+    fn prompt_french_pack(&self, store: &mut Store) {
+        let previous = self.phase();
+        let mut view = self.state.lock().unwrap();
+        view.pack.open = false;
+        view.pack.language = "fr".into();
+        view.phase = Phase::OfferFrenchPack;
+        let view = self
+            .changed
+            .wait_while(view, |v| {
+                v.phase == Phase::OfferFrenchPack && !self.stopped()
+            })
+            .unwrap();
+        let choice = view.phase;
+        drop(view);
+        match choice {
+            Phase::FrenchPackChoice(true) => {
+                let result = store.choose_game_language("fr", true, &|| self.stopped(), || true);
+                store.cache();
+                if let Err(e) = result {
+                    self.record(format!("French language pack: {e:#}"));
+                    self.set_phase(Phase::FrenchPackFailed);
+                    return;
+                }
+            }
+            Phase::FrenchPackChoice(false) => {
+                if let Err(e) = store.write("declined-fr", b"1\n") {
+                    self.record(format!("French pack preference: {e:#}"));
+                }
+            }
+            _ => {} // Closing an unanswered prompt leaves the choice open.
+        }
+        self.set_phase(previous);
     }
 
     fn update_selected_pack(&self, s: &mut Store, cancelled: &dyn Fn() -> bool) {

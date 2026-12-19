@@ -26,12 +26,15 @@ pub(crate) fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().filter(|n| *n != 0).chain([0]).collect()
 }
 pub fn system_language() -> String {
-    match unsafe { GetUserDefaultUILanguage() } & 0x3ff {
+    primary_language(unsafe { GetUserDefaultUILanguage() }).into()
+}
+
+fn primary_language(id: u16) -> &'static str {
+    match id & 0x3ff {
         0x0a => "es",
         0x0c => "fr",
         _ => "en",
     }
-    .into()
 }
 
 // canonicalize returns extended Windows paths. Keep the existing installation
@@ -225,6 +228,15 @@ mod tests {
     use super::*;
     use serde_json::{json, Value};
     use std::time::Duration;
+
+    #[test]
+    fn french_display_language_is_independent_of_region() {
+        for id in [0x040c, 0x080c, 0x0c0c, 0x100c, 0x140c, 0x180c] {
+            assert_eq!(primary_language(id), "fr");
+        }
+        assert_eq!(primary_language(0x1009), "en");
+        assert_eq!(primary_language(0x080a), "es");
+    }
 
     // Copied test binaries need to receive real game arguments unchanged,
     // before libtest attempts to parse its own flags.

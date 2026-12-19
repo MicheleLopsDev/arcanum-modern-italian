@@ -19,7 +19,7 @@ cd ../arcanum-renaissance-german-pack
 git init -b main
 gh repo create YOUR-LOGIN/arcanum-renaissance-german-pack --public --source=. --remote=origin
 printf 'dist/\n__pycache__/\n' > .gitignore
-printf '* text=auto eol=lf\n*.mes -text\n*.dlg -text\npack/notices/* -text\n' > .gitattributes
+printf '* text=auto eol=lf\n*.mes -text\n*.dlg -text\n*.mp3 binary\npack/notices/* -text\n' > .gitattributes
 ```
 
 Add a README describing the translation, compatible editions, credits, permissions and known gaps. Include the applicable licences. Only distribute files you have permission to publish. Keep commercial archives, original game files, personal data and saves out of the repository.
@@ -47,7 +47,10 @@ Use any combination of the following files. Remove the sample labels if you only
 - **Interface** — `pack/interface.tsv` has one English key, a tab and one translation per line. The launcher and game share these translations. For example, the sample uses the key `Play` for the launcher button. Start with the entries you need from `../english.tsv`. Write UTF-8 without a BOM. Preserve case, spaces, punctuation and the order of placeholders such as `%s`, `%d`, `%%` and `@i43@`. A line beginning with `#` is a comment. Omit untranslated keys so they fall back to the installed language. The limit is 4,096 entries and 1 MiB.
 - **Global resources** — `pack/global/mes/` and `pack/global/dlg/` override matching paths after the UAP and hotfix overlays. The tutorial uses `global/tutorial/pack/48874_guide.dlg` and `global/tutorial/pack/journal.mes`. Housing descriptions use `global/house/pack.mes`.
 - **Campaign resources** — `pack/module/` mirrors campaign paths such as `module/dlg/48301_estate_agent.dlg`. These files take priority over the Arcanum campaign overlays. They are unmounted when leaving Arcanum, including on a failed mount. Missing files fall through to the underlying resources. A replacement MES or DLG file must contain all necessary entries because files are replaced as a whole.
+- **Campaign voices** — the [French pack](https://github.com/adraenor/arcanum-renaissance-french-pack) uses `module/sound/speech/01324/v1_m.mp3` and similar paths. Set `minimum` to at least `2.6.1` and `modules` to `["Arcanum"]`. Use five-digit dialogue folders or `slide`, and filenames like `v1_m.mp3` or `v1_f.mp3`. The slide folder also accepts `10second.mp3` and `deathsound.mp3`.
 - **Credits** — place original notices and source checksums in `pack/notices/` as TXT or RTF files.
+
+Allow up to 4,096 resources at 8 MiB each, 64 MiB total for text and metadata, 256 MiB for speech and 320 MiB for the ZIP.
 
 Keep resource paths lowercase. Preserve dialogue conditions, result scripts, coordinates, numeric IDs and field counts. The engine reads the original stat and spell identifiers from the installed game. Test your resource encoding independently of the UTF-8 catalogue. An explicit `ARCANUM_GAME_ENCODING` overrides the pack's resource encoding.
 

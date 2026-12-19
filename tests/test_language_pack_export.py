@@ -81,3 +81,26 @@ with tempfile.TemporaryDirectory(prefix='arcanum-standalone-pack-') as directory
     shutil.copytree(root/'tools/language-packs/sample', work/'pack')
     (work/'pack/interface.tsv').write_text(f"{aid_6100}\t{aid_6100_translation}\n")
     subprocess.run([sys.executable, work/'build.py', 'pack'], cwd=work, check=True)
+    pack = work/'pack'
+    meta = json.loads((pack/'pack.json').read_text(encoding='utf-8'))
+    meta.update(modules=['Arcanum'], minimum='2.6.1')
+    (pack/'pack.json').write_text(json.dumps(meta), encoding='utf-8')
+    frame = b'\xff\xfb\x50\xc4\x00'
+    voice = 'module/sound/speech/01324/v1_m.mp3'
+    for path, data in [(voice, b'ID3'), (voice, b'MZ\0\0'),
+                       ('global/sound/speech/01324/v1_m.mp3', frame),
+                       ('module/sound/music/v1_m.mp3', frame),
+                       ('global/mes/invalid.mes', frame)]:
+        target = pack/path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+        try:
+            builder['build'](pack, work/'dist')
+        except ValueError as error:
+            assert str(error) == path
+        else:
+            raise AssertionError(path)
+        target.unlink()
+    (pack/voice).write_bytes(frame)
+    with builder['ZipFile'](builder['build'](pack, work/'dist')) as archive:
+        assert archive.read(voice) == frame

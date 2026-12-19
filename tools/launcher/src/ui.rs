@@ -120,6 +120,9 @@ impl Controls {
 
     fn action(&mut self, action: &str) {
         let v = self.app.snapshot();
+        if v.phase == Phase::OfferFrenchPack && self.view.phase != v.phase && action != "quit" {
+            return;
+        }
         match action {
             "game-language" | "cancel-picker" | "close-picker" => {
                 self.app.game_language_command(action);
@@ -144,7 +147,7 @@ impl Controls {
                 self.play = false;
                 self.ready_at = Some(Instant::now());
             }
-            "play" | "auto" | "install" if v.phase.offer().is_some() => {
+            "play" | "auto" | "install" if v.phase.has_offer() => {
                 self.play = false;
                 self.app.respond(action != "play");
             }
@@ -181,7 +184,7 @@ impl Controls {
                 self.feedback_status.clear();
             }
         }
-        if v.pack.open || v.pack.picker_open {
+        if v.pack.open || v.pack.picker_open || v.phase == Phase::OfferFrenchPack {
             self.feedback = false;
         }
         if let Some(rx) = &self.sending {
@@ -190,8 +193,8 @@ impl Controls {
                 self.sending = None;
             }
         }
-        if v.phase.offer().is_some()
-            || (v.phase == Phase::PreparationFailed && self.view.phase != Phase::PreparationFailed)
+        if v.phase.has_offer()
+            || (v.phase.preparation_failed() && self.view.phase != v.phase)
         {
             self.play = false;
         }

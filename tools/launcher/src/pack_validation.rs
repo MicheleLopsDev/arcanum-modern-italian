@@ -8,7 +8,9 @@ use std::collections::HashSet;
 use std::io::{Cursor, Read};
 use std::sync::LazyLock;
 
-pub(super) const PACK_LIMIT: u64 = 64 << 20;
+const TEXT_LIMIT: u64 = 64 << 20;
+const SPEECH_LIMIT: u64 = 256 << 20;
+pub(super) const PACK_LIMIT: u64 = TEXT_LIMIT + SPEECH_LIMIT;
 const MEMBER_LIMIT: u64 = 8 << 20;
 const MAX_MEMBERS: usize = 4096;
 
@@ -247,12 +249,56 @@ pub(super) fn interface(bytes: &[u8]) -> Result<HashMap<String, String>> {
     Ok(labels)
 }
 
+fn speech_path(name: &str) -> bool {
+    static SPEECH: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^module/sound/speech/(?:[0-9]{5}/v[0-9]+_[mf]|slide/(?:v[0-9]+_[mf]|10second|deathsound))\.mp3$").unwrap()
+    });
+    SPEECH.is_match(name)
+}
+
+// Original speech may start with an ID3v2 tag before the first MPEG Layer III frame.
+fn speech_header(data: &[u8]) -> bool {
+    let offset = if data.starts_with(b"ID3") {
+        let Some(size) = data.get(6..10) else {
+            return false;
+        };
+        if size.iter().any(|b| *b >= 128) {
+            return false;
+        }
+        10 + size.iter().fold(0usize, |n, b| (n << 7) + *b as usize)
+    } else {
+        0
+    };
+    matches!(data.get(offset..), Some([0xff, b, c, _, ..])
+        if b & 0xe6 == 0xe2 && b & 0x18 != 0x08 && c & 0xf0 != 0xf0 && c & 0x0c != 0x0c)
+}
+
+#[derive(Default)]
+struct PackSize {
+    text: u64,
+    speech: u64,
+}
+
+impl PackSize {
+    fn add(&mut self, name: &str, size: u64) -> Result<()> {
+        ensure!(size > 0 && size <= MEMBER_LIMIT, "invalid member size");
+        if speech_path(name) {
+            self.speech += size;
+            ensure!(self.speech <= SPEECH_LIMIT, "speech too large");
+        } else {
+            self.text += size;
+            ensure!(self.text <= TEXT_LIMIT, "text resources too large");
+        }
+        Ok(())
+    }
+}
+
 fn valid_resource(name: &str) -> bool {
     static RESOURCE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"^(interface\.tsv|notices/[A-Za-z0-9_-]+\.(txt|rtf)|(module|global)/([a-z0-9_][a-z0-9_ '.-]*/)+[a-z0-9_][a-z0-9_ '.-]*\.(mes|dlg))$").unwrap()
     });
     name.len() <= 170
-        && RESOURCE.is_match(name)
+        && (RESOURCE.is_match(name) || speech_path(name))
         && !name.contains("..")
         && name
             .split('/')
@@ -278,7 +324,7 @@ pub(super) fn validate(dir: &Path) -> Result<Pack> {
     ensure!(dir.symlink_metadata()?.is_dir(), "missing pack");
     let m: Pack = parse(&regular(&dir.join("pack.json"), 1 << 20)?)?;
     m.meta.validate()?;
-    let mut total = 0;
+    let mut sizes = PackSize::default();
     let mut count = 0;
     let mut content = false;
     let mut pending = vec![dir.to_owned()];
@@ -306,15 +352,16 @@ pub(super) fn validate(dir: &Path) -> Result<Pack> {
                 "invalid pack member {name}"
             );
             let data = regular(&path, MEMBER_LIMIT)?;
-            total += data.len() as u64;
-            ensure!(
-                !data.is_empty() && total <= PACK_LIMIT && digest(&data) == m.files[name],
-                "corrupt pack member {name}"
-            );
+            sizes.add(name, data.len() as u64)?;
+            ensure!(digest(&data) == m.files[name], "corrupt pack member {name}");
             if name.starts_with("notices/") {
                 continue;
             }
             content = true;
+            if speech_path(name) {
+                ensure!(speech_header(&data), "invalid speech recording {name}");
+                continue;
+            }
             ensure!(!data.contains(&0), "binary resource");
             if name == "interface.tsv" {
                 interface(&data)?;
@@ -331,7 +378,7 @@ pub(super) fn extract(data: &[u8], stage: &Path) -> Result<()> {
     ensure!(data.len() as u64 <= PACK_LIMIT, "archive too large");
     let mut archive = crate::open_zip(Cursor::new(data), MAX_MEMBERS + 1)?;
     let mut seen = HashSet::new();
-    let mut left = PACK_LIMIT;
+    let mut sizes = PackSize::default();
     for i in 0..archive.len() {
         let mut file = archive.by_index(i)?;
         let name = file.name();
@@ -340,18 +387,38 @@ pub(super) fn extract(data: &[u8], stage: &Path) -> Result<()> {
         ensure!(
             matches!(kind, 0 | 0o100000)
                 && seen.insert(name.to_ascii_lowercase())
-                && (name == "pack.json" || valid_resource(name))
-                && size <= MEMBER_LIMIT
-                && size <= left,
+                && (name == "pack.json" || valid_resource(name)),
             "unsafe pack member {name:?}"
         );
+        sizes.add(name, size)?;
         let path = stage.join(name);
         let mut data = Vec::new();
         (&mut file).take(size + 1).read_to_end(&mut data)?;
         ensure!(data.len() as u64 == size, "damaged ZIP");
-        left -= size;
         crate::mkdir(path.parent().unwrap())?;
         crate::private_file(&path, true)?.write_all(&data)?;
     }
+    Ok(())
+}
+
+#[test]
+fn speech_paths_headers_and_budgets() -> Result<()> {
+    let speech = "module/sound/speech/01324/v1_f.mp3";
+    assert!(valid_resource(speech));
+    assert!(!valid_resource("global/sound/speech/01324/v1_f.mp3"));
+    assert!(!valid_resource("module/sound/speech/../v1_f.mp3"));
+    assert!(speech_header(b"\xff\xfb\x50\xc4"));
+    assert!(speech_header(b"ID3\x03\0\0\0\0\0\x01X\xff\xfb\x50\xc4"));
+    assert!(!speech_header(b"ID3\x03\0\0\0\0\0\x10"));
+    assert!(!speech_header(b"\xff\xff\xff\xff"));
+    let mut sizes = PackSize::default();
+    for _ in 0..TEXT_LIMIT / MEMBER_LIMIT {
+        sizes.add("interface.tsv", MEMBER_LIMIT)?;
+    }
+    assert!(sizes.add("interface.tsv", 1).is_err());
+    for _ in 0..SPEECH_LIMIT / MEMBER_LIMIT {
+        sizes.add(speech, MEMBER_LIMIT)?;
+    }
+    assert!(sizes.add(speech, 1).is_err());
     Ok(())
 }

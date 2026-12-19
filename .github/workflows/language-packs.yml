@@ -70,3 +70,8 @@ jobs:
         env:
           RENAISSANCE_PACK_TEST: github
         run: cargo test --locked --release -p renaissance-launcher published_pack -- --nocapture
+      - name: Install French texts and speech on the English edition
+        if: github.event_name != 'pull_request'
+        env:
+          RENAISSANCE_FRENCH_PACK_TEST: github
+        run: cargo test --locked --release -p renaissance-launcher published_french_pack -- --nocapture

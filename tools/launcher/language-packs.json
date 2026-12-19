@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "revision": 3,
+  "revision": 4,
   "packs": [
     {
       "format": 1,
@@ -23,6 +23,28 @@
       "repo": "adraenor/arcanum-renaissance-spanish-pack",
       "asset": "arcanum-es-1.0.2.zip",
       "sha256": "f498d59971a6ed494858ea37f4061146360859d2ade994fbbb6febd335798dd4"
+    },
+    {
+      "format": 1,
+      "locale": "fr",
+      "name": "Français",
+      "author": "Arcanum French localization and Arcanum Renaissance contributors",
+      "license": "See notices/credits.txt",
+      "version": "1.0.0",
+      "minimum": "2.6.1",
+      "maximum": "2.99.99",
+      "editions": [
+        "en"
+      ],
+      "uap": "2.0.2",
+      "hotfix": "1.2.0",
+      "modules": [
+        "Arcanum"
+      ],
+      "encoding": "windows-1252",
+      "repo": "adraenor/arcanum-renaissance-french-pack",
+      "asset": "arcanum-fr-1.0.0.zip",
+      "sha256": "20673a6e6aff2f19b2b25b604c14afdbea01e0542432cfac5b921f1155dd5561"
     }
   ]
 }

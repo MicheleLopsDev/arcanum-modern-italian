@@ -253,8 +253,8 @@ static void draw(void)
     }
     button(play_button,play_text?play_text:"Play",focus_item==0,playable);button(language_button,picker_pending?picker_cancel:picker_caption,focus_item==2,picker_pending||picker_enabled);
     if(*picker_status && !picker_tab) {
-        SDL_Rect clip={325,66,492,30};SDL_SetRenderClipRect(renderer,&clip);
-        text(picker_status,325,67,muted);SDL_SetRenderClipRect(renderer,NULL);
+        SDL_Rect clip={82,208,736,28};SDL_SetRenderClipRect(renderer,&clip);
+        text(picker_status,SDL_max(82,450-width(picker_status)/2),210,muted);SDL_SetRenderClipRect(renderer,NULL);
     }
     draw_picker();
     if(offer)button(install_button,auto_text?auto_text:"Install",focus_item==1,1);else {

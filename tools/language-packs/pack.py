@@ -1,11 +1,24 @@
 #!/usr/bin/env python3
-"""Build a reproducible language pack from the checked-in text resources."""
+"""Build a reproducible language pack from text and speech resources."""
 import argparse
 import hashlib
 import json
 from pathlib import Path
 import re
-from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
+
+SPEECH = re.compile(r'module/sound/speech/(?:[0-9]{5}/v[0-9]+_[mf]|slide/(?:v[0-9]+_[mf]|10second|deathsound))\.mp3')
+
+
+def speech_header(data):
+    offset = 0
+    if data.startswith(b'ID3'):
+        if len(data) < 10 or max(data[6:10]) >= 128:
+            return False
+        offset = 10 + sum(n << (7 * i) for i, n in enumerate(reversed(data[6:10])))
+    header = data[offset:offset+4]
+    return (len(header) == 4 and header[0] == 255 and header[1] & 0xe6 == 0xe2
+            and header[1] & 0x18 != 8 and header[2] & 0xf0 != 0xf0 and header[2] & 12 != 12)
 
 FORMAT = re.compile(r"%[-+ #0'123456789.*$hljztL]*[diuoxXfFeEgGaAcspn%]")
 TOKEN = re.compile(r"@[sktpid]\d+@")
@@ -93,18 +106,31 @@ def build(root, destination):
             raise ValueError(key)
     files = {}
     seen = set()
+    speech_size = text_size = 0
     for path in sorted(root.rglob('*'), key=lambda p: p.as_posix()):
         name = path.relative_to(root).as_posix()
         if path.is_symlink():
             raise ValueError(name)
         if path.is_dir() or name == 'pack.json':
             continue
-        if name.lower() in seen or '..' in name or not re.fullmatch(
+        voice = SPEECH.fullmatch(name)
+        if name.lower() in seen or '..' in name or len(name) > 170 or not voice and not re.fullmatch(
                 r"interface\.tsv|(?:global|module)/(?:[a-z0-9_][a-z0-9 _'.-]*/)+[a-z0-9_][a-z0-9 _'.-]*\.(?:mes|dlg)|notices/[a-zA-Z0-9_-]+\.(?:txt|rtf)", name):
             raise ValueError(name)
         seen.add(name.lower())
         data = path.read_bytes()
-        if not data or len(data) > 8 * 1024 * 1024 or (not name.startswith('notices/') and b'\0' in data):
+        if not data or len(data) > 8 * 1024 * 1024:
+            raise ValueError(name)
+        if voice:
+            if meta.get('modules') != ['Arcanum'] or not speech_header(data):
+                raise ValueError(name)
+            speech_size += len(data)
+            if speech_size > 256 << 20:
+                raise ValueError('Speech exceeds 256 MiB')
+            files[name] = data
+            continue
+        text_size += len(data)
+        if not name.startswith('notices/') and b'\0' in data:
             raise ValueError(name)
         if name == 'interface.tsv':
             print(check_catalogue(data), 'translated interface strings')
@@ -115,6 +141,8 @@ def build(root, destination):
         raise ValueError('Missing translations')
     meta['files'] = {k: hashlib.sha256(v).hexdigest() for k, v in files.items()}
     files['pack.json'] = json.dumps(meta, ensure_ascii=False, sort_keys=True, indent=2).encode() + b'\n'
+    if len(files) > 4097 or len(files['pack.json']) > 1 << 20 or text_size + len(files['pack.json']) > 64 << 20:
+        raise ValueError('Pack exceeds launcher limits')
     destination.mkdir(parents=True, exist_ok=True)
     asset = destination / f"arcanum-{locale}-{meta['version']}.zip"
     with ZipFile(asset, 'w') as archive:
@@ -122,8 +150,17 @@ def build(root, destination):
             info = ZipInfo(name)
             info.create_system = 3
             info.external_attr = 0o100644 << 16
-            archive.writestr(info, data, compress_type=ZIP_DEFLATED, compresslevel=9)
-    digest = hashlib.sha256(asset.read_bytes()).hexdigest()
+            if SPEECH.fullmatch(name):
+                archive.writestr(info, data, compress_type=ZIP_STORED)
+            else:
+                archive.writestr(info, data, compress_type=ZIP_DEFLATED, compresslevel=9)
+    if asset.stat().st_size > 320 << 20:
+        raise ValueError('ZIP exceeds 320 MiB')
+    checksum = hashlib.sha256()
+    with asset.open('rb') as stream:
+        while chunk := stream.read(1024 * 1024):
+            checksum.update(chunk)
+    digest = checksum.hexdigest()
     (destination / 'SHA256SUMS.txt').write_bytes(f'{digest}  {asset.name}\n'.encode())
     print(asset, len(files), digest)
     return asset

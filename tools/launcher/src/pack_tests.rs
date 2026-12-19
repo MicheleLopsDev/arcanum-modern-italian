@@ -565,7 +565,7 @@ fn startup_update() -> Result<()> {
                 return Ok(serde_json::to_vec(&catalogue)?);
             }
             assert_eq!(url, asset);
-            assert_eq!((timeout.as_secs(), limit), (60, PACK_LIMIT));
+            assert_eq!((timeout.as_secs(), limit), (600, PACK_LIMIT));
             calls.set((checks, downloads + 1));
             match mode {
                 "cancel" => worker.cancel(),
@@ -639,6 +639,136 @@ fn environment(root: &Path) -> HashMap<String, String> {
         .get_envs()
         .filter_map(|(key, value)| Some((key.to_str()?.into(), value?.to_str()?.into())))
         .collect()
+}
+
+#[test]
+fn french_offer_respects_system_edition_and_choice() -> Result<()> {
+    let (_root, mut s) = fixture("en", false);
+    s.engine = "2.6.1".into();
+    assert!(s.offer_french("fr"));
+    for language in ["en", "es", "de"] {
+        assert!(!s.offer_french(language));
+    }
+    s.hotfix.clear();
+    assert!(!s.offer_french("fr"));
+    s.hotfix = "1.2.0".into();
+    s.language_override = Some("off".into());
+    assert!(!s.offer_french("fr"));
+    s.language_override = None;
+    for choice in ["es", "off", "fr"] {
+        s.write_selected(choice)?;
+        assert!(!s.offer_french("fr"));
+    }
+    s.select("auto")?;
+    assert!(s.offer_french("fr"));
+    let (_legacy, mut spanish) = fixture("en", true);
+    spanish.engine = "2.6.1".into();
+    assert!(!spanish.offer_french("fr"));
+    Ok(())
+}
+
+#[test]
+fn french_prompt_outcomes() -> Result<()> {
+    for action in ["accept", "decline", "close", "failed"] {
+        let (root, mut s) = fixture("en", false);
+        s.engine = "2.6.1".into();
+        let mut p = s.release("fr").unwrap().clone();
+        let data = archive(&p.meta, &[("interface.tsv", "Play\tJouer")]);
+        p.sha256 = digest(&data);
+        s.catalogue.packs = vec![p];
+        s.fetch = Box::new(move |_, _, _, _| match action {
+            "accept" => Ok(data.clone()),
+            "failed" => Ok(vec![]),
+            _ => panic!("unexpected download"),
+        });
+        let app = App::new(root.path().to_owned(), Vec::new(), false);
+        app.set_phase(Phase::Current);
+        let ui = app.clone();
+        let responder = std::thread::spawn(move || {
+            let start = Instant::now();
+            while ui.phase() != Phase::OfferFrenchPack {
+                assert!(start.elapsed() < Duration::from_secs(5));
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            let view = ui.snapshot();
+            assert!(view.phase.has_offer() && !view.auto_start());
+            assert_eq!(view.pack.language, "fr");
+            assert!(view.notes("fr").contains("256 Mo"));
+            if action == "close" {
+                ui.stop();
+            } else {
+                ui.respond(action != "decline");
+            }
+        });
+        app.prompt_french_pack(&mut s);
+        responder.join().unwrap();
+        assert_eq!(app.phase().preparation_failed(), action == "failed");
+        assert_eq!(s.offer_french("fr"), matches!(action, "close" | "failed"));
+        assert_eq!(s.language(), if action == "accept" { "fr" } else { "en" });
+        assert_eq!(s.dir.join("fr").exists(), action == "accept");
+        assert_eq!(s.dir.join("declined-fr").exists(), action == "decline");
+    }
+    Ok(())
+}
+
+#[test]
+fn native_french_skips_pack() -> Result<()> {
+    let (root, mut s) = fixture("fr", false);
+    s.engine = "2.6.1".into();
+    s.fetch = Box::new(|_, _, _, _| panic!("unnecessary French download"));
+    assert!(!s.offer_french("fr"));
+    assert_eq!(s.language(), "fr");
+    assert_eq!(environment(root.path())[LANGUAGE], "off");
+    assert!(s.download("fr", &|| false).is_err());
+    let options = s.options().len();
+    s.catalogue.packs.retain(|p| p.meta.locale != "fr");
+    assert_eq!(options, s.options().len());
+    assert!(!root.path().join("modern-ui/uap-en").exists());
+    assert!(!s.dir.exists());
+    Ok(())
+}
+
+#[test]
+fn published_french_pack() -> Result<()> {
+    let Some(src) = std::env::var_os("RENAISSANCE_FRENCH_PACK_TEST") else {
+        return Ok(());
+    };
+    let _labels = TEST_LABELS.lock().unwrap();
+    let (root, mut s) = fixture("en", false);
+    s.engine = "2.6.0".into();
+    assert!(s.compatible(&s.release("fr").unwrap().meta).is_err());
+    s.engine = BUILD_VERSION.into();
+    if src == "github" {
+        s.download("fr", &|| false)?;
+    } else {
+        s.install(&regular(Path::new(&src), PACK_LIMIT)?, None)?;
+    }
+    assert_eq!(s.language(), "en");
+    s.select("fr")?;
+    let env = environment(root.path());
+    assert_eq!(env[LANGUAGE], "fr");
+    assert_eq!(env[ENCODING], "windows-1252");
+    let pack = s.local("fr")?;
+    for path in [
+        "global/mes/stat.mes",
+        "global/house/pack.mes",
+        "global/tutorial/pack/journal.mes",
+        "module/dlg/01324virgil.dlg",
+        "module/sound/speech/01324/v1_m.mp3",
+        "module/sound/speech/slide/10second.mp3",
+        "interface.tsv",
+        "notices/credits.txt",
+    ] {
+        assert!(pack.files.contains_key(path), "{path}");
+    }
+    assert_eq!(s.load_labels(), "fr");
+    assert_eq!(localized("fr", "Repli", "Fallback test"), "Repli");
+    s.remove("fr")?;
+    assert_eq!(s.load_labels(), "en");
+    assert_eq!(environment(root.path())[LANGUAGE], "off");
+    assert!(root.path().join("modern-ui/uap-en/active/ready").is_file());
+    println!("verified French {} ({} files)", pack.meta.version, pack.files.len());
+    Ok(())
 }
 
 #[test]

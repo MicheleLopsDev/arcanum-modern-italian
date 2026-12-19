@@ -27,7 +27,7 @@ pub fn localized(language: &str, fr: &str, en: &str) -> String {
         if let Some(translated) = labels.entries.get(en) {
             return translated.clone();
         }
-        if lang != "es" && !labels.base.is_empty() {
+        if !matches!(lang, "es" | "fr") && !labels.base.is_empty() {
             lang = &labels.base;
         }
     }
@@ -172,7 +172,10 @@ pub fn status_text(v: &View, language: &str) -> String {
             "Vérification de l'UAP et des Hotfixes…",
             "Checking UAP and Hotfixes…",
         ),
-        Phase::Awaiting(_) => tr(
+        Phase::FrenchPackChoice(true) => "Installation du pack français…".into(),
+        Phase::FrenchPackChoice(false) => "Enregistrement du choix…".into(),
+        Phase::FrenchPackFailed => "Le jeu reste en anglais.".into(),
+        Phase::OfferFrenchPack | Phase::Awaiting(_) => tr(
             "Installation facultative : choisissez une option.",
             "Optional installation: choose an option.",
         ),
@@ -276,6 +279,11 @@ mod tests {
             ("en_ES", "en"),
             ("et", "en"),
             ("fr_CA", "fr"),
+            ("fr-BE", "fr"),
+            ("fr_CH.UTF-8", "fr"),
+            ("fr-FR", "fr"),
+            ("fr-SN", "fr"),
+            ("en-FR", "en"),
             ("C", "en"),
         ] {
             assert_eq!(ui_language(locale), want, "{locale}");

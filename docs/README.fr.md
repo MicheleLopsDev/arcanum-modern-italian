@@ -6,7 +6,7 @@ Arcanum Renaissance modernise l’interface et les combats d’**Arcanum**. Vous
 
 ## Installer la version française
 
-Utilisez votre exemplaire français d’**Arcanum 1.0.7.4**. Fermez le jeu et conservez une copie de vos sauvegardes. Choisissez un dossier dans lequel vous pouvez écrire.
+Utilisez votre exemplaire français ou anglais d’**Arcanum 1.0.7.4**. Fermez le jeu et conservez une copie de vos sauvegardes. Choisissez un dossier dans lequel vous pouvez écrire.
 
 | Système | Installation et lancement |
 | --- | --- |
@@ -14,7 +14,11 @@ Utilisez votre exemplaire français d’**Arcanum 1.0.7.4**. Fermez le jeu et co
 | Linux x64 | Décompressez [l’archive Linux](https://github.com/adraenor/arcanum-modern/releases/latest/download/ArcanumModern-linux-x64.zip) dans le dossier du jeu. Lancez `./"Play Arcanum Renaissance.sh"` depuis ce dossier. |
 | Mac Apple Silicon | Décompressez [l’archive macOS](https://github.com/adraenor/arcanum-modern/releases/latest/download/ArcanumModern-macos-arm64.zip) dans le dossier du jeu. Ouvrez **Arcanum Modern.app**. Le jeu nécessite macOS 11 ou une version ultérieure, la préparation automatique de l’UAP nécessite macOS 13. |
 
-Dans **Langues**, le choix **Automatique** suit la langue du jeu installé. Utilisez les flèches pour parcourir les packs, **Actualiser** pour rechercher les mises à jour et **Désactivé** pour revenir au jeu de base. Les textes de la campagne proviennent de votre édition française. Changer la langue du lanceur ne traduit pas une édition anglaise en français. L’encodage par défaut convient aux accents français.
+**Édition française** — Le jeu utilise directement vos textes et vos voix. Aucun pack à installer.
+
+**Édition anglaise** — Installez l’UAP 2.0.2 et les correctifs 1.2.0 depuis le lanceur. Si votre système est en français, le lanceur vous propose le [pack français](https://github.com/adraenor/arcanum-renaissance-french-pack) avec les textes et les voix de la campagne. Vous pouvez aussi le choisir dans **Game language** avec **Français · Download & select**.
+
+Dans **Langue du jeu**, choisissez **Désactivé** pour retrouver la langue d’origine ou **Gérer les langues…** pour mettre à jour ou retirer un pack.
 
 ## Choisir les correctifs
 

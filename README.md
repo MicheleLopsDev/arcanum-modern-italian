@@ -91,9 +91,8 @@ Back up your saves before changing engines or installing game patches.
 
 ### Optional language packs
 
-Open **Languages** in the launcher to browse installed and available packs.
-**Refresh** checks the maintained catalogue. **Install** or **Update** downloads
-the selected release. **Select** activates an installed pack for this game folder.
+Open **Game language** in the launcher to switch languages or download a pack.
+Choose **Manage languages…** to refresh the list, update or remove packs.
 To import a ZIP offline, place it in `modern-ui/language-packs/`, use the arrows
 to find the ZIP and choose **Import**, then select its language. Installed packs
 work offline. **Automatic** follows the installed edition, including a previous
@@ -175,11 +174,10 @@ folder. **Play now** remains available.
   for **UAP 2.0.2 Base + Race Mod with hotfixes 1.2.0**, using the original English text. An existing
   UAP installation is detected and kept. Manual installation remains available
   for additional components. See [installation and restoration](docs/uap.md).
-- **Spanish** requires the English Renaissance UAP 2.0.2 with Hotfixes 1.2.0.
-  Open **Languages**, use the arrows to find **Español**, then choose **Install**.
-  The launcher verifies the [Spanish release](https://github.com/adraenor/arcanum-renaissance-spanish-pack/releases)
-  and selects it for the next launch. Voices keep their original language.
-  See [instalación en español](docs/uap-es.md).
+- **Language packs for the English edition** require the Renaissance UAP 2.0.2
+  with Hotfixes 1.2.0. Choose [Français](https://github.com/adraenor/arcanum-renaissance-french-pack)
+  for French text and campaign voices or [Español](docs/uap-es.md) for Spanish text.
+  French-language systems offer the French pack automatically. The original French edition needs no pack.
 - Recognized existing UAP 2.0.2 installations receive a separate optional offer
   for [Dergash’s UAP hotfixes](https://github.com/Dergash/arcanum-uap-hotfixes),
   with original English text or a French adaptation. Conflicting game data is

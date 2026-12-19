@@ -84,6 +84,9 @@ impl Store {
             .iter()
             .filter(|id| valid_locale(id) && self.release(id).is_none());
         for id in published.chain(local) {
+            if id == "fr" && self.edition == "fr" && !self.dir.join(id).exists() {
+                continue;
+            }
             let mut item = Entry {
                 id: id.clone(),
                 title: id.clone(),
@@ -161,7 +164,7 @@ impl App {
                 page.confirm = false;
                 return;
             }
-            if view.phase.offer().is_some() || view.phase.fatal() {
+            if view.phase.has_offer() || view.phase.fatal() {
                 return;
             }
             page.open = true;
@@ -427,7 +430,7 @@ impl App {
             if page.working {
                 return;
             }
-            if !v.ready || v.phase.offer().is_some() || v.phase.fatal() || self.preview {
+            if !v.ready || v.phase.has_offer() || v.phase.fatal() || self.preview {
                 return;
             }
             if let Some((kind, id)) = choice {
