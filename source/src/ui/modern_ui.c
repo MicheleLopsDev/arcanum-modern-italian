@@ -8,6 +8,7 @@
  */
 #include "ui/modern_ui.h"
 #include "ui/modern_graphics.h"
+#include "ui/modern_media.h"
 #include "ui/modern_gamepad.h"
 #include "game/modern_save_directory.h"
 #include "ui/modern_version.h"
@@ -737,12 +738,32 @@ static void hud_button_surface(SDL_FRect rect,bool selected,bool available,bool 
         outline((SDL_FRect){rect.x+3,rect.y+3,rect.w-6,rect.h-6},UI_RED_BORDER);
 }
 
+static bool art_can_use_inventory_png(tig_art_id_t id)
+{
+    return tig_art_type(id) == TIG_ART_TYPE_ITEM
+        && tig_art_item_id_disposition_get(id) == TIG_ART_ITEM_DISPOSITION_INVENTORY
+        && tig_art_id_frame_get(id) == 0 && tig_art_id_rotation_get(id) == 0;
+}
+
+/* Both original and replacement inventory entries must be refreshed on a toggle. */
+static void refresh_inventory_media(void)
+{
+    int keep = 0;
+    for (int i = 0; i < art_count; i++) {
+        if (art_can_use_inventory_png(arts[i].id)) {
+            SDL_DestroyTexture(arts[i].texture);
+        } else {
+            arts[keep++] = arts[i];
+        }
+    }
+    art_count = keep;
+    art_png_bytes = 0;
+}
+
 /* PNG replacements keep the inventory ART palette and frame identity. */
 static SDL_Texture* art_inventory_png(tig_art_id_t id, int* width, int* height)
 {
-    if (tig_art_type(id) != TIG_ART_TYPE_ITEM
-        || tig_art_item_id_disposition_get(id) != TIG_ART_ITEM_DISPOSITION_INVENTORY
-        || tig_art_id_frame_get(id) != 0 || tig_art_id_rotation_get(id) != 0) {
+    if (!art_can_use_inventory_png(id) || !modern_media_enabled()) {
         return NULL;
     }
 
@@ -1875,8 +1896,8 @@ static HdPortrait* hd_portrait(int number)
 
 static void draw_portrait(int number,SDL_FRect rect)
 {
-    HdPortrait* hd = hd_portrait(number);
-    if (!hd->texture && number!=portrait_number) {
+    HdPortrait* hd = modern_media_enabled() ? hd_portrait(number) : NULL;
+    if ((!hd || !hd->texture) && number!=portrait_number) {
         SDL_DestroyTexture(portrait_texture);portrait_texture=NULL;portrait_number=number;
         char path[260];portrait_path(number,path,sizeof(path),128);
         TigVideoBuffer* buffer=NULL;
@@ -1892,7 +1913,7 @@ static void draw_portrait(int number,SDL_FRect rect)
     }
     fill(rect,(SDL_Color){17,12,9,255});outline(rect,GOLD);
     rect.x+=5;rect.y+=5;rect.w-=10;rect.h-=10;
-    if (hd->texture) fitted_texture(hd->texture, hd->width, hd->height, rect);
+    if (hd && hd->texture) fitted_texture(hd->texture, hd->width, hd->height, rect);
     else fitted_texture(portrait_texture, portrait_width, portrait_height, rect);
 }
 
@@ -2247,7 +2268,7 @@ static void draw_menu(void)
     if(type==MM_WINDOW_NEW_CHAR || type==MM_WINDOW_PREGEN_CHAR) {draw_character_menu();return;}
     if(type==MM_WINDOW_LOAD_GAME || type==MM_WINDOW_SAVE_GAME) {draw_load_menu();return;}
     if(type==MM_WINDOW_CHAREDIT) {draw_character_sheet();return;}
-    float w = options ? fminf(1010,canvas_w-32) : 610, h = options ? 830 : 660;
+    float w = options ? fminf(1010,canvas_w-32) : 610, h = options ? (options_tab < 0 ? 874 : 830) : 660;
     float x = (canvas_w-w)/2, y = (canvas_h-h)/2;
     float frame_h = h;
     if (options && options_tab == 0) {
@@ -2383,6 +2404,11 @@ static void draw_menu(void)
         option_row(ox,y+310,ow,tr("Cartes HD","HD maps"),true);
         option_button((SDL_FRect){ox+option_label_width(ow),y+313,ow-option_label_width(ow),36},446,
             tr("Générer (environ 8 Go)","Generate (about 8 GB)"),false,!pending);
+        option_row(ox, y + 357, ow, tr("Médias de remplacement", "Replacement media"), true);
+        option_button((SDL_FRect) { ox + option_label_width(ow), y + 360, ow - option_label_width(ow), 36 }, 425,
+            modern_media_enabled() ? tr("Si disponibles", "When available") : tr("Originaux uniquement", "Originals only"),
+            false, !pending);
+        y += 44;
         option_section(ox,y+365,ow,tr("Déplacements","Movement"));
         option_row(ox,y+405,ow,tr("Mode de caméra","Camera mode"),true);
         option_button((SDL_FRect){ox+option_label_width(ow),y+408,206,36},429,follow_camera?tr("Vue suivie","Follow Camera"):tr("Libre","Free"),false,!pending);
@@ -2395,6 +2421,7 @@ static void draw_menu(void)
         option_choice(ox,y+578,ow,tr("Texte des boutons","Button text"),scale,474,475,!pending && button_scale>75,!pending && button_scale<150,true);
         button_label(1,tr("Aperçu du texte","Text preview"),(SDL_FRect){ox,y+628,option_label_width(ow)-12,42},false,GOLD);
         option_button((SDL_FRect){ox+option_label_width(ow),y+631,206,36},428,tr("Par défaut","Defaults"),false,!pending && (text_scale!=100 || button_scale!=100));
+        y -= 44;
     }
     if(options_tab!=0)rule(ox,y+h-116,ow,(SDL_Color){151,114,65,210});
     if(pending){
@@ -2798,6 +2825,15 @@ void modern_ui_menu_tick(void)
     case 414: modern_graphics_apply(); break;
     case 415: modern_graphics_confirm(); break;
     case 416: modern_graphics_cancel(); break;
+    case 425:
+        if (type == MM_WINDOW_OPTIONS && options_tab < 0 && !modern_graphics.deadline) {
+            if (modern_media_set(!modern_media_enabled())) {
+                refresh_inventory_media();
+            } else {
+                SDL_Log("Could not save the replacement media preference");
+            }
+        }
+        break;
     case 429:
         if(type==MM_WINDOW_OPTIONS && options_tab<0 && !modern_graphics.deadline) {
             follow_camera=!follow_camera;

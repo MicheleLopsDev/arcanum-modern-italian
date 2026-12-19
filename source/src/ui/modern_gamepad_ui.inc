@@ -260,7 +260,7 @@ static void pad_move_focus(int dx,int dy)
     int action=pad_focus_index>=0?pad_focus_nodes[pad_focus_index].action:-1,desired=-1;
     int before=pad_focus_index;
     int pair=pad_sheet()?-1:pad_value_pair(action);
-    bool toggle=pad_options() && ((pad_graphics() && action==429)
+    bool toggle=pad_options() && ((pad_graphics() && (action==425 || action==429))
         || (options_tab==0 && (action==447 || action==417 || action==419))
         || (options_tab==3 && key_gamepad && (action==463 || action==464 || action==472)));
     if(dx && (pair>=0 || toggle)) {
