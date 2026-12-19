@@ -108,6 +108,13 @@ diaries. Report task-specific changes and test results in the conversation.
 
 ## Localization
 
+Whenever player-facing text is added or changed, update the corresponding
+translations in every existing language pack repository as part of the same
+task. Check the launcher catalogue and the pack repositories, including text
+with built-in fallbacks. Push directly to repositories owned by the project
+owner. For third-party repositories, submit a pull request instead. Validate
+each affected pack and report any outstanding pull requests.
+
 Reuse the installed game's MES entries and engine text accessors for labels,
 descriptions and feedback. Do not hardcode translated copies or track extracted
 game text. Keep encoding conversion at the presentation boundary and check long
