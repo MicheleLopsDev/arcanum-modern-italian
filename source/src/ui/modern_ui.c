@@ -2190,6 +2190,25 @@ bool modern_ui_confirm(const char* message)
 #include "modern_tutorial.inc"
 #include "modern_expert_prompt.inc"
 
+enum { OPTIONS_GAME_HELP_FOOTER = 27, OPTIONS_BACK_WIDTH = 144 };
+
+static float options_game_frame_height(float height, float top, float canvas_height)
+{
+    return fmaxf(height, fminf(height + OPTIONS_GAME_HELP_FOOTER, canvas_height - top - 8));
+}
+
+static void draw_autopick_help(const char* help, float x, float row, float width, float bottom)
+{
+    // Autopick is the last row: let its reading text use the empty footer
+    // beside Back without covering a control or requiring hover/focus.
+    const float top = row + 36;
+    const float inset = OPTIONS_BACK_WIDTH + 16;
+    SDL_FRect area = {x + inset, top, width - inset, bottom - top - 8};
+    if (area.w > 0 && area.h > 0) {
+        text_paragraph(0, text_size() + 3, help, area, 0, MUTED, false);
+    }
+}
+
 static void draw_menu(void)
 {
     MainMenuWindowType type=mainmenu_ui_window_type_get();
@@ -2212,7 +2231,11 @@ static void draw_menu(void)
     if(type==MM_WINDOW_CHAREDIT) {draw_character_sheet();return;}
     float w = options ? fminf(1010,canvas_w-32) : 610, h = options ? 830 : 660;
     float x = (canvas_w-w)/2, y = (canvas_h-h)/2;
-    frame((SDL_FRect){x,y,w,h});
+    float frame_h = h;
+    if (options && options_tab == 0) {
+        frame_h = options_game_frame_height(h, y, canvas_h);
+    }
+    frame((SDL_FRect){x,y,w,frame_h});
     centered(3, options ? menu_text(12) : "Arcanum Renaissance", canvas_w/2, y+33, GOLD);
     const char* subtitle=pause ? menu_text(4000) :
         type==MM_WINDOW_SINGLE_PLAYER ? menu_text(10) : type==MM_WINDOW_PICK_NEW_OR_PREGEN ? menu_text(50) : "";
@@ -2322,7 +2345,11 @@ static void draw_menu(void)
                 const char* help=i?tr("Les compagnons ramassent les objets au sol. Oui par défaut dans le jeu original.","Companions collect items from the ground. Yes is the original game’s default."):
                     tr("Ignore la limite de Charisme du groupe.","Ignores the party’s Charisma limit.");
                 float hx=ox+option_label_width(ow)+172;
-                button_label(0,help,(SDL_FRect){hx,row,ox+ow-hx,32},false,MUTED);
+                if (i == 1) {
+                    draw_autopick_help(help, ox, row, ow, y + frame_h);
+                } else {
+                    button_label(0,help,(SDL_FRect){hx,row,ox+ow-hx,32},false,MUTED);
+                }
                 row+=33;
             }
         }
@@ -2360,7 +2387,7 @@ static void draw_menu(void)
         option_button((SDL_FRect){ox,y+h-68,160,44},416,tr("Rétablir","Revert"),false,true);
         option_button((SDL_FRect){ox+ow-160,y+h-68,160,44},415,tr("Conserver","Keep"),false,true);
     }else{
-        option_button((SDL_FRect){ox,y+h-72,144,44},405,menu_text(4003),false,true);
+        option_button((SDL_FRect){ox,y+h-72,OPTIONS_BACK_WIDTH,44},405,menu_text(4003),false,true);
         if(options_tab<0){
             if(*g->status)button_label(0,g->status,(SDL_FRect){ox+156,y+h-108,ow-312,36},true,GOLD);
             option_button((SDL_FRect){ox+ow-310,y+h-72,310,44},414,tr("Appliquer l’affichage","Apply display settings"),false,g->count>0);
