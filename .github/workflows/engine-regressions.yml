@@ -89,6 +89,9 @@ jobs:
       - name: Check Modern paragraph line endings
         if: ${{ !cancelled() }}
         run: python3 tests/test_modern_paragraph.py
+      - name: Check that Modern journal empty messages fit on the page
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_journal_empty_text.py
       - name: Check party and shared-turn saves
         if: ${{ !cancelled() }}
         run: |

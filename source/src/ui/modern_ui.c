@@ -949,10 +949,10 @@ static void add_line(const char* text,int style,bool heading)
     lines[line_count].entry=current_entry;lines[line_count].entry_start=false;line_count++;
 }
 
-static void wrap_text(const char* input,int style)
+static void wrap_text(const char* input,int style,bool is_entry)
 {
     const char *p=input;
-    bool first=true;
+    bool first=is_entry;
     while(*p) {
         while(*p==' ' || *p=='\r' || *p=='\t') p++;
         if(*p=='\n') {p++;first=false;continue;}
@@ -980,7 +980,7 @@ static void wrap_text(const char* input,int style)
         while(*p==' ' || *p=='\t') p++;
         if(*p=='\n' || *p=='\r') {p++;first=false;}
     }
-    add_line("",style,false);
+    if(is_entry) add_line("",style,false);
 }
 
 static void fold(const char* src,char* dst,size_t size)
@@ -1057,11 +1057,16 @@ static void rebuild_book(void)
         if(*needle && !strstr(haystack,needle)) continue;
         if(!*utf8) continue;
         matched_count++;
-        size_t first=line_count;wrap_text(utf8,style);
+        size_t first=line_count;wrap_text(utf8,style,true);
         if(line_count>first){lines[first].entry_start=true;if(chapter==7)lines[first].heading=true;}
     }
     current_entry=-1;
-    if(line_count==0) add_line(*search?tr("Aucune entrée ne correspond à la recherche.","No entries match your search."):tr("Aucune entrée dans cette rubrique.","No entries in this section."),0,false);
+    if(line_count==0) {
+        const char* empty = *search
+            ? tr("Aucune entrée ne correspond à la recherche.", "No entries match your search.")
+            : tr("Aucune entrée dans cette rubrique.", "No entries in this section.");
+        wrap_text(empty,0,false);
+    }
     /* Keep a date heading with its following line, including on narrow screens. */
     BookLine* unpaged=lines;
     size_t unpaged_count=line_count;
@@ -3965,7 +3970,7 @@ static void verify_text_layout(void)
     float saved_width=text_width;
     const float widths[]={180,260,360,480};
     for(int w=0;w<4;w++) {
-        text_width=widths[w];line_count=0;wrap_text(sample,0);k=0;
+        text_width=widths[w];line_count=0;wrap_text(sample,0,true);k=0;
         for(size_t i=0;i<line_count;i++) {
             if(text_measure(lines[i].heading?0:1,lines[i].text)>text_width+.01f) {
                 tig_debug_printf("MODERN UI TEST FAILED: line overflow\n");exit(EXIT_FAILURE);
