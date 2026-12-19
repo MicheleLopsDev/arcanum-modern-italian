@@ -70,6 +70,12 @@ impl Controls {
         }
         let (tab, heading, notes) = if v.pack.open {
             (2, v.pack.action.clone(), v.pack.text.clone())
+        } else if v.pack.picker_open {
+            let options = v.pack.picker_choices.iter().map(|e| {
+                let active = !e.id.is_empty() && e.id == v.pack.picker_selected;
+                format!("{}\t{}{}", e.command(), if active { "* " } else { "" }, e.title)
+            }).collect::<Vec<_>>().join("\n");
+            (3, v.pack.picker_status.clone(), options)
         } else if self.feedback {
             (1, self.tr("Feedbacks", "Feedbacks"), self.feedback_label())
         } else {
@@ -95,6 +101,21 @@ impl Controls {
             v.secondary_label(lang),
             notes.replace('\r', "")
         )
+    }
+
+    fn renderer_language(&self) -> String {
+        let v = &self.view;
+        let p = &v.pack;
+        let title = if p.picker_title.is_empty() {
+            self.tr("Langue du jeu", "Game language")
+        } else {
+            p.picker_title.clone()
+        };
+        let enabled = v.ready && !v.busy() && v.phase.offer().is_none() && !v.phase.fatal() && !self.app.preview;
+        format!("{} {}\n{}\n{}\n{}", u8::from(enabled), u8::from(p.picker_pending),
+            title.replace(['\r', '\n'], " "),
+            p.picker_status.replace(['\r', '\n'], " "),
+            self.tr("Annuler", "Cancel"))
     }
 
     fn renderer_action(&mut self, action: &str) {
@@ -125,7 +146,7 @@ impl Controls {
     }
 }
 
-fn write_state(dir: &Path, text: &str, language: &str) -> io::Result<()> {
+fn write_state(dir: &Path, text: &str, language: &str, picker: &str) -> io::Result<()> {
     let write = |name: &str, data: &str| {
         fs::OpenOptions::new()
             .create(true)
@@ -136,6 +157,8 @@ fn write_state(dir: &Path, text: &str, language: &str) -> io::Result<()> {
             .write_all(data.as_bytes())
     };
     write("state.txt.privacy", &community_notice(language))?;
+    write("state.txt.language.new", picker)?;
+    fs::rename(dir.join("state.txt.language.new"), dir.join("state.txt.language"))?;
     write("state.txt.new", text)?;
     fs::rename(dir.join("state.txt.new"), dir.join("state.txt"))
 }
@@ -170,7 +193,8 @@ fn attempt(
     let dir = work.path();
     let mut ui = Controls::new(app, prefs);
     let mut last = ui.renderer_state();
-    write_state(dir, &last, &ui.prefs.language)?;
+    let mut last_language = ui.renderer_language();
+    write_state(dir, &last, &ui.prefs.language, &last_language)?;
     let mut command = Command::new(app.root.join(RENDERER));
     command
         .current_dir(&app.root)
@@ -220,11 +244,13 @@ fn attempt(
         }
         let next = ui.tick();
         let state = ui.renderer_state();
-        if last != state {
-            if let Err(e) = write_state(dir, &state, &ui.prefs.language) {
+        let language = ui.renderer_language();
+        if last != state || last_language != language {
+            if let Err(e) = write_state(dir, &state, &ui.prefs.language, &language) {
                 break Err(e);
             }
             last = state;
+            last_language = language;
         }
         if next != Next::Wait {
             break Ok(next);

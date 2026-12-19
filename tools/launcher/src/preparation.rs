@@ -16,7 +16,7 @@ impl View {
             )
     }
     pub fn auto_start(&self) -> bool {
-        !self.pack.open
+        !self.pack.open && !self.pack.picker_open && !self.pack.working
             && self.ready
             && !self.phase.fatal()
             && self.phase != Phase::PreparationFailed

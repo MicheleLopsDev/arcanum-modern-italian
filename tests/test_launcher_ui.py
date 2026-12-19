@@ -63,3 +63,20 @@ with tempfile.TemporaryDirectory(prefix='renaissance-ui-test-') as directory:
         assert frame != missing_frame, (word, 'paint')
         assert width != missing_width, (word, 'measure')
     print('PASS: Russian and Ukrainian glyphs measure and paint, and unsupported text falls back')
+    state.write_text(
+        '100 false true true 0 3 0 0 0\nReady\nVersion 2.5.2\nChoose game language\nPlay\nLaunch automatically\n'
+        'pick:local:auto\tAutomatic\npick:local:off\tDisabled\npick:download:ru\tРусский · Download & select\n'
+        'pick:local:uk\t* Українська\nlanguage\tManage languages…',
+        encoding='utf-8',
+    )
+    state.with_suffix('.txt.language').write_text(
+        '1 0\nGame language: Українська\n\nCancel', encoding='utf-8',
+    )
+    output = subprocess.check_output(
+        [str(args.renderer.resolve()), str(state), str(args.background.resolve()),
+         str(args.font.resolve()), '--check-picker'],
+        env=dict(os.environ, SDL_VIDEO_DRIVER='dummy', SDL_RENDER_DRIVER='software'),
+        text=True,
+    )
+    assert output.splitlines()[1:] == ['game-language', 'pick:local:uk', 'pick:download:ru', 'close-picker', 'cancel-picker'], output
+    print('PASS: game language dropdown keyboard choice, pointer choice, dismissal and held activation')

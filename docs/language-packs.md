@@ -69,6 +69,14 @@ Use a disposable game copy. Place the ZIP directly in `modern-ui/language-packs/
 
 Check both fonts at several text sizes, including accents, punctuation, long names, wrapping, scrolling and the footer. Test the tutorial, inventory, dialogue, books, journal, housing and combat. Save and restart offline. Switch to **Disabled**, reload and check the underlying language. Test Arcanum → Vormantown → Arcanum if your pack contains campaign files.
 
+On launchers with a **Game language** dropdown, select an installed language directly, or select a
+**Download & select** entry to install it and activate it after verification. A cancelled or failed
+selection keeps the previous language. If a previously saved pack is unavailable, the dropdown
+shows the actual fallback language without changing the saved choice. **Manage languages…**
+opens the existing ZIP import, update and removal tools. Use the pointer or keyboard (Tab to the control, arrows and Enter;
+Escape closes the list). A controller configured by the platform to send those inputs uses
+the same navigation; the launcher does not add native controller bindings.
+
 The launcher remembers each installation's choice. For development, `ARCANUM_UI_LANGUAGE=de` explicitly selects the directory `modern-ui/language-packs/de/`. Unset it before testing the launcher's selection. **Automatic** follows the installed edition and recognises the legacy Spanish overlay. **Disabled** suppresses both optional and legacy overlays.
 
 ## 5. Publish the exact ZIP you tested
