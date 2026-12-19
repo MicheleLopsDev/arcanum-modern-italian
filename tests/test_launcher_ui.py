@@ -65,6 +65,32 @@ with tempfile.TemporaryDirectory(prefix='renaissance-ui-test-') as directory:
         return pixels, float(advance)
 
     fallback = glyph_frame('?')
+    for letter in 'ČčĎďĚěŇňŘřŠšŤťŮůŽžĄąĆćĘęŁłŃńŚśŹźŻżſ':
+        assert glyph_frame(letter)[0] != fallback[0], f'{letter} rendered as the fallback glyph'
+    assert glyph_frame('ƀ') == fallback  # The first code point beyond Latin Extended-A.
+    for word, missing in (('Čeština', '?e?tina'), ('Łódź', '?ód?')):
+        frame, width = glyph_frame(word)
+        missing_frame, missing_width = glyph_frame(missing)
+        assert frame != missing_frame, (word, 'paint')
+        assert width != missing_width, (word, 'measure')
+
+    picker_state = state.with_suffix('.txt.language')
+
+    def language_caption_frame(label):
+        state.write_text('100 false true true 0 0 0 0 0\nReady\nVersion 2.6.2\nNews\nPlay\nAutomatic\nNotes',
+                         encoding='utf-8')
+        picker_state.write_text(f'1 0\nGame language: {label}\n\nCancel', encoding='utf-8')
+        return subprocess.check_output(
+            [str(args.renderer.resolve()), str(state), str(args.background.resolve()),
+             str(args.font.resolve()), '--check-render'],
+            env=dict(os.environ, SDL_VIDEO_DRIVER='dummy', SDL_RENDER_DRIVER='software'),
+        )
+
+    for label, missing in (('Čeština', '?e?tina'), ('Łódź', '?ód?')):
+        assert language_caption_frame(label) != language_caption_frame(missing), label
+    picker_state.unlink()
+    print('PASS: Czech/Polish Latin Extended-A measures and paints in the Game language caption')
+
     for letter in 'ЯяЁёҐґЄєІіЇї':
         assert glyph_frame(letter)[0] != fallback[0], f'{letter} rendered as the fallback glyph'
     assert glyph_frame('🐈') == fallback
