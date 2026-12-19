@@ -1415,11 +1415,11 @@ bool gamelib_load(const char* name)
     }
     if (last_load_recovered_progression) {
         gamelib_save_log("load_finalize_recovery", "progression_xpr1");
+        // Every message handler copies the text before this returns.
+        char notice[512];
         UiMessage warning = {
             .type = UI_MSG_TYPE_EXCLAMATION,
-            .str = (char*)modern_ui_translate(
-                "Sauvegarde chargée. Niveau sans limite, gains d'XP à 100 %. Réglages : Options > Jeu.",
-                "Save loaded. Level cap reset to uncapped and XP gain to 100%. Change them in Options > Game."),
+            .str = (char*)modern_ui_progression_recovered_notice(notice, sizeof(notice)),
         };
         ui_display_msg(&warning);
     }

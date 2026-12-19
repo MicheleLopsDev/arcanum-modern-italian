@@ -318,10 +318,11 @@ static bool gamelib_save_impl(const char* name, const char* description)
     return save_impl_ok;
 }
 
-static const char* modern_ui_translate(const char* unused, const char* english)
+static const char* modern_ui_progression_recovered_notice(char* buffer, size_t capacity)
 {
-    (void)unused;
-    return english;
+    snprintf(buffer, capacity, "%s",
+        "Save loaded. Level cap reset to uncapped and XP gain to 100%. Change them in Options > Game.");
+    return buffer;
 }
 
 static void ui_display_msg(UiMessage* message)

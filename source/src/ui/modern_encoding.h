@@ -116,14 +116,14 @@ static void from_game(const char* src, char* dst, size_t capacity)
     *dst = 0;
 }
 
-static void to_game(const char* src, char* dst, size_t capacity)
+static void to_encoding(GameTextEncoding encoding, const char* src, char* dst, size_t capacity)
 {
     if (!capacity) return;
-    const Uint16* table = game_text_table(game_encoding);
+    const Uint16* table = game_text_table(encoding);
     while (*src && capacity > 1) {
         Uint32 c = SDL_StepUTF8(&src, NULL);
         if (c < 32 || (c >= 127 && c < 160) || c == 0xFEFF || c == 0xFFFD) continue;
-        if (game_encoding == GAME_TEXT_UTF8) {
+        if (encoding == GAME_TEXT_UTF8) {
             if (!append_utf8(&dst, &capacity, c)) break;
             continue;
         }
@@ -142,6 +142,11 @@ static void to_game(const char* src, char* dst, size_t capacity)
         capacity--;
     }
     *dst = 0;
+}
+
+static void to_game(const char* src, char* dst, size_t capacity)
+{
+    to_encoding(game_encoding, src, dst, capacity);
 }
 
 #endif
