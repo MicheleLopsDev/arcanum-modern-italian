@@ -4,6 +4,8 @@
 #include <SDL3/SDL.h>
 #include <string.h>
 
+#include "game/text_encoding_selection.h"
+
 static const unsigned short cp1252[32] = {
     0x20AC,0x81,0x201A,0x192,0x201E,0x2026,0x2020,0x2021,
     0x2C6,0x2030,0x160,0x2039,0x152,0x8D,0x17D,0x8F,
@@ -63,7 +65,7 @@ static GameTextEncoding parse_game_encoding(const char* name)
         return GAME_TEXT_CP1250;
     if (!SDL_strcasecmp(name, "windows-1251") || !SDL_strcasecmp(name, "cp1251"))
         return GAME_TEXT_CP1251;
-    if (!SDL_strcasecmp(name, "utf-8") || !SDL_strcasecmp(name, "utf8"))
+    if (game_text_encoding_is_utf8(name))
         return GAME_TEXT_UTF8;
     return GAME_TEXT_CP1252;
 }

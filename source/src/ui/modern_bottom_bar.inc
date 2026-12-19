@@ -167,20 +167,26 @@ static void draw_bottom_bar(int64_t pc,bool available,bool combat)
         SDL_RenderTexture(renderer,bottom_bar_texture,NULL,&dst);
     } else hud_frame(bottom_bar_rect(0,0,BOTTOM_BAR_SOURCE_WIDTH,BOTTOM_BAR_SOURCE_HEIGHT),true);
 
-    const float slots[]={536,641,746,850,951,1049,1147,1249,1355,1459};
+    const float slots[]={536,641,746,850,951,1048,1146,1248,1354,1458};
     const float widths[]={94,94,94,93,91,91,91,94,94,93};
     SDL_FRect number_ink=button_text_bounds(BUTTON_FONT,"0123456789+");
     for(int i=0;i<10;i++) {
-        SDL_FRect r=bottom_bar_rect(slots[i],14,widths[i],94);
+        /* Brass rims span rows 12..104 in the source. Align both edges of
+           the inset independently so rounding cannot shift the gold frame. */
+        SDL_FRect r=bottom_bar_rect(slots[i],11,widths[i],94);
+        SDL_FRect face=bottom_bar_rect(slots[i]+8,19,widths[i]-16,78);
+        face.w=floorf(face.x+face.w)-floorf(face.x);
+        face.h=floorf(face.y+face.h)-floorf(face.y);
+        face.x=floorf(face.x);
+        face.y=floorf(face.y);
         Hotkey* hk=!combat || combat_player_controls(pc)?modern_hotkey_get(hotbar_offset()+i):NULL;
-        if(hk && hk->type!=HOTKEY_NONE)draw_art_id(hk->art_id,
-            (SDL_FRect){r.x+3,r.y+3,r.w-6,r.h-6},true);
+        draw_quickslot_item(hk,face);
         top_bar_control(r,300+hotbar_offset()+i,available);
         char key[8];snprintf(key,sizeof(key),"%s%d",hotbar_offset()?"+":"",(i+1)%10);
-        float yy=r.y+r.h-4-number_ink.y-number_ink.h;
+        float yy=face.y+face.h-2-number_ink.y-number_ink.h;
         /* A dark outline keeps the key readable over bright item/spell art. */
-        text_draw(BUTTON_FONT,key,r.x+5,yy+1,(SDL_Color){0,0,0,255});
-        text_draw(BUTTON_FONT,key,r.x+4,yy,GOLD);
+        text_draw(BUTTON_FONT,key,face.x+4,yy+1,(SDL_Color){0,0,0,255});
+        text_draw(BUTTON_FONT,key,face.x+3,yy,GOLD);
     }
     top_bar_native_button(bottom_bar_rect(226,36,134,136),combat?1103:7,470,true,available);
     top_bar_native_button(bottom_bar_rect(1774,36,134,136),5,472,true,available);

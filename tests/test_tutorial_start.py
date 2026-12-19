@@ -1,8 +1,14 @@
 """Exercise the actual tutorial start override independently of rendering."""
 from pathlib import Path
+import shlex
+import os
 import subprocess,tempfile
 s=(Path(__file__).resolve().parents[1]/'source/src/ui/modern_tutorial.inc').read_text(encoding='utf-8')
 a=s.index('static void tutorial_start_location(');f=s[a:s.index('\n}\n',a)+2]
+steps=s[s.index('enum TutorialStep {'):s.index('\n};')+3]
+lessons=(Path(__file__).resolve().parents[1]/'source/src/ui/modern_tutorial_lessons.inc').read_text(encoding='utf-8')
+a=lessons.index('static bool tutorial_needs_player(')
+f+='\n'+steps+'\n'+lessons[a:lessons.index('\n}',a)+2]
 h=r'''
 #include <stdbool.h>
 #include <stdint.h>
@@ -23,6 +29,10 @@ static void map_list_info_set(int idx,char* n,int64_t a,int64_t b,bool start,int
 '''
 t=r'''
 int main(void){
+ assert(!tutorial_needs_player(TUTORIAL_DETACH) && !tutorial_needs_player(TUTORIAL_POSITION));
+ assert(tutorial_needs_player(TUTORIAL_REGROUP) && tutorial_needs_player(TUTORIAL_SHEET));
+ assert(tutorial_needs_player(TUTORIAL_PORTRAIT) && tutorial_needs_player(TUTORIAL_HOTBAR));
+ assert(tutorial_needs_player(TUTORIAL_ROUTE) && !tutorial_needs_player(TUTORIAL_FIGHT));
  tutorial_start_location(false);assert(x==92958 && y==82592);
  tutorial_start_location(true);assert(x==25621 && y==50332);
  tutorial_start_location(true);tutorial_start_location(false);assert(x==92958 && y==82592);
@@ -33,5 +43,5 @@ int main(void){
 '''
 with tempfile.TemporaryDirectory() as tmp:
  p=Path(tmp);(p/'test.c').write_text(h+f+t)
- subprocess.run(['cc','-std=c11',str(p/'test.c'),'-o',str(p/'test')],check=True)
+ subprocess.run([*shlex.split(os.environ.get('CC','cc')),'-std=c11',str(p/'test.c'),'-o',str(p/'test')],check=True)
  subprocess.run([str(p/'test')],check=True)

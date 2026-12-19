@@ -49,7 +49,7 @@ void modern_tutorial_load(void)
     if(!SDL_GetPathInfo("ArcanumModern/tutorial/base/tutorial/session-v1",&info))return;
     if(!tig_file_repository_add("ArcanumModern/tutorial/base"))return;
     if(!mes_load("tutorial/fr/journal.mes",&tutorial_journal_fr))return;
-    if(!mes_load(modern_uap_spanish() ? "tutorial/es/journal.mes" : "tutorial/en/journal.mes",&tutorial_journal_en)){
+    if(!mes_load(tig_file_exists("tutorial/pack/journal.mes",NULL) ? "tutorial/pack/journal.mes" : "tutorial/en/journal.mes",&tutorial_journal_en)){
         mes_unload(tutorial_journal_fr);
         tutorial_journal_fr=MES_FILE_HANDLE_INVALID;
         return;
@@ -62,13 +62,14 @@ const char* modern_tutorial_dialog_path(const char* path)
     if(!tutorial_pack_loaded || !path)return NULL;
     if(SDL_strcasecmp(path,"dlg\\48874_guide.dlg")!=0
         && SDL_strcasecmp(path,"dlg/48874_guide.dlg")!=0)return NULL;
-    return tr("tutorial\\fr\\48874_guide.dlg","tutorial\\en\\48874_guide.dlg");
+    if(tig_file_exists("tutorial/pack/48874_guide.dlg",NULL))return "tutorial\\pack\\48874_guide.dlg";
+    return tr("fr","en")[0]=='f' ? "tutorial\\fr\\48874_guide.dlg" : "tutorial\\en\\48874_guide.dlg";
 }
 
 static const char* tutorial_journal_lookup(int num)
 {
     if(!tutorial_pack_loaded)return NULL;
-    mes_file_handle_t handle=tr("fr","en")[0]=='f'?tutorial_journal_fr:tutorial_journal_en;
+    mes_file_handle_t handle=!tig_file_exists("tutorial/pack/journal.mes",NULL) && tr("fr","en")[0]=='f'?tutorial_journal_fr:tutorial_journal_en;
     MesFileEntry entry={.num=num};
     return handle!=MES_FILE_HANDLE_INVALID && mes_search(handle,&entry)?entry.str:NULL;
 }

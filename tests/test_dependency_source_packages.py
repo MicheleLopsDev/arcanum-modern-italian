@@ -16,6 +16,8 @@ spec.loader.exec_module(p)
 PREFIX = 'ArcanumModern/licenses/'
 REMOVED = {PREFIX+'ffmpeg/ffmpeg-8.1.3.tar.xz', PREFIX+'ffmpeg/build-ffmpeg.py',
            PREFIX+'7zip/7z2604-src.tar.xz'}
+INTEL_SOURCE = PREFIX+'7zip/7z2606-src.tar.xz'
+INTEL_REMOVED = (REMOVED - {PREFIX+'7zip/7z2604-src.tar.xz'}) | {INTEL_SOURCE}
 
 
 def verify_pair(runtime, sources):
@@ -27,7 +29,10 @@ def verify_pair(runtime, sources):
         assert set(manifest['sha256']) == names-{'ArcanumModern/manifest.json'}
         for name, digest in manifest['sha256'].items():
             assert hashlib.sha256(game.read(name)).hexdigest() == digest, name
-        assert REMOVED <= set(source.namelist())
+        is_intel = sources.name.endswith('-macos-x86_64.zip')
+        removed = INTEL_REMOVED if is_intel else REMOVED
+        assert removed <= set(source.namelist())
+        assert not ((INTEL_REMOVED | REMOVED) - removed) & set(source.namelist())
         sums = dict(line.split('  ', 1)[::-1] for line in source.read('SHA256SUMS.txt').decode().splitlines())
         assert set(sums) == set(source.namelist())-{'SHA256SUMS.txt'}
         for name, digest in sums.items():
@@ -45,6 +50,25 @@ def verify_pair(runtime, sources):
 
 
 class DependencySourceTests(unittest.TestCase):
+    def test_rust_notices_without_toolchain_docs(self):
+        spec = importlib.util.spec_from_file_location('rust', ROOT/'tools/build-rust.py')
+        rust = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(rust)
+        crate = Path(self.temp.name)
+        metadata = {'packages': [{'name': 'demo', 'id': 'demo', 'version': '1',
+                                 'source': 'registry', 'license': 'MIT',
+                                 'manifest_path': str(crate/'Cargo.toml')}]}
+        output = crate/'Rust.txt'
+        with patch.object(rust.subprocess, 'check_output', return_value=json.dumps(metadata)):
+            with self.assertRaisesRegex(RuntimeError, 'Missing license for demo'):
+                rust.rust_notices(output, 'macos', 'arm64')
+            (crate/'LICENSE').write_text('Demo notice')
+            rust.rust_notices(output, 'macos', 'arm64')
+        notices = output.read_text(encoding='utf-8')
+        self.assertIn('Demo notice', notices)
+        self.assertIn('Copyright (c) The Rust Project Contributors', notices)
+        self.assertIn('END OF TERMS AND CONDITIONS', notices)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -80,6 +104,22 @@ class DependencySourceTests(unittest.TestCase):
                 with zipfile.ZipFile(sources) as z:
                     for name in REMOVED:
                         self.assertEqual(z.read(name), original[name])
+
+    def test_intel_requires_its_pinned_source(self):
+        target = 'macos-x86_64'
+        with self.assertRaises(KeyError):
+            p.separate_dependency_sources(dict(self.files), self.output, target)
+        files = {name: data for name, data in self.files.items() if not name.endswith('7z2604-src.tar.xz')}
+        files[INTEL_SOURCE] = b'wrong source'
+        with self.assertRaisesRegex(ValueError, 'checksum mismatch'):
+            p.separate_dependency_sources(dict(files), self.output, target)
+        with patch.dict(p.DEPENDENCY_SOURCE_HASHES, {'7z2606-src.tar.xz': hashlib.sha256(files[INTEL_SOURCE]).hexdigest()}):
+            p.separate_dependency_sources(files, self.output, target)
+            version = p.re.search(r'ARCANUM_RENAISSANCE_VERSION "([^"]+)"',
+                                  (ROOT/'source/src/ui/modern_version.h').read_text()).group(1)
+            p.write_archive(self.output, files, {'version': version})
+            verify_pair(self.output, self.output.parent/f'ArcanumModern-dependency-sources-{target}.zip')
+            self.assertNotIn(INTEL_SOURCE, files)
 
     def test_invalid_source_preserves_payload_and_previous_archive(self):
         self.files[PREFIX+'7zip/7z2604-src.tar.xz'] = b'corrupt'

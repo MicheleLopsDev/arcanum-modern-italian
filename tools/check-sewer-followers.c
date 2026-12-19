@@ -53,7 +53,7 @@ int main(int argc,char** argv)
         int64_t followers[8];int count=modern_followers_get(followers,8);assert(count==3);
         int64_t sogg=followers[1];sogg_id=obj_get_id(sogg);
         char name[256];object_examine(sogg,pc,name);printf("Separated follower: %s\n",name);
-        assert(modern_party_select(sogg));
+        assert(modern_party_set_grouped(sogg,false) && modern_party_select(sogg));
         TeleportData first={0};first.obj=sogg;first.map=1;first.loc=281749854679668LL;
         assert(teleport_do(&first));teleport_ping(0);
         assert(map_current_map()==16);

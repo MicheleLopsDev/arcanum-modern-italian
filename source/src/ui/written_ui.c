@@ -16,6 +16,8 @@
 #include "ui/intgame.h"
 #include "ui/types.h"
 
+#include "game/text_encoding_selection.h"
+
 /**
  * The maximum number of lines in the written message file representing one
  * logical piece of text.
@@ -332,6 +334,9 @@ static mes_file_handle_t written_ui_mes_file;
  * 0x680DB8
  */
 static mes_file_handle_t written_ui_mes_files[WRITTEN_MES_COUNT];
+static mes_file_handle_t modern_written_mes_files[WRITTEN_MES_COUNT];
+static bool written_ui_utf8;
+
 
 /**
  * Current type of writtne UI.
@@ -381,9 +386,19 @@ bool written_ui_mod_load(void)
         return false;
     }
 
-    // Load message files for each written content type.
-    for (index = 0; index < WRITTEN_MES_COUNT; index++) {
-        mes_load(written_ui_mes_file_names[index], &(written_ui_mes_files[index]));
+    const char* env = SDL_getenv(GAME_TEXT_ENCODING_ENV);
+    char configured[GAME_TEXT_ENCODING_NAME_CAPACITY] = "";
+    if (!env || !*env) {
+        game_text_read_configured_encoding(configured);
+    }
+    written_ui_utf8 = game_text_encoding_is_utf8(game_text_select_encoding(env, configured));
+
+    // The existing book path retains its own load and encoding behavior.
+    mes_load(written_ui_mes_file_names[WRITTEN_MES_BOOK], &written_ui_mes_files[WRITTEN_MES_BOOK]);
+    modern_written_mes_files[WRITTEN_MES_BOOK] = MES_FILE_HANDLE_INVALID;
+    for (index = WRITTEN_MES_NOTE; index < WRITTEN_MES_COUNT; index++) {
+        mes_load_written_document(written_ui_mes_file_names[index], written_ui_utf8,
+            &written_ui_mes_files[index], &modern_written_mes_files[index]);
     }
 
     written_ui_mod_loaded = true;
@@ -416,6 +431,8 @@ void written_ui_mod_unload(void)
     for (index = 0; index < WRITTEN_MES_COUNT; index++) {
         mes_unload(written_ui_mes_files[index]);
         written_ui_mes_files[index] = MES_FILE_HANDLE_INVALID;
+        mes_unload(modern_written_mes_files[index]);
+        modern_written_mes_files[index] = MES_FILE_HANDLE_INVALID;
     }
 
     written_ui_mod_loaded = false;
@@ -542,6 +559,24 @@ void written_ui_close(void)
     written_ui_is_vendigroth_times = false;
 }
 
+// The Classic view keeps its original fixed buffer and separators.
+static void written_ui_build_classic_text(bool telegram)
+{
+    MesFileEntry entry;
+    for (int index = 0; index < TEN; index++) {
+        entry.num = written_ui_num + index;
+        if (!mes_search(written_ui_mes_file, &entry)) break;
+        SDL_strlcat(written_ui_text, entry.str, sizeof(written_ui_text));
+        if (telegram) {
+            entry.num = 1012; // " STOP "
+            mes_get_msg(written_ui_mes_files[WRITTEN_MES_TELEGRAM], &entry);
+            SDL_strlcat(written_ui_text, entry.str, sizeof(written_ui_text));
+        } else {
+            SDL_strlcat(written_ui_text, "\n", sizeof(written_ui_text));
+        }
+    }
+}
+
 /**
  * Creates the written UI window.
  *
@@ -550,7 +585,6 @@ void written_ui_close(void)
 void written_ui_create(void)
 {
     TigWindowData window_data;
-    MesFileEntry mes_file_entry;
     PcLens pc_lens;
     int64_t obj;
     int64_t location;
@@ -605,31 +639,8 @@ void written_ui_create(void)
         written_ui_book_offsets[0] = 0;
         break;
     case WRITTEN_TYPE_NOTE:
-        // Concatenate up to 10 note lines (which must be consecutive).
-        for (index = 0; index < TEN; index++) {
-            mes_file_entry.num = index + written_ui_num;
-            if (!mes_search(written_ui_mes_file, &mes_file_entry)) {
-                break;
-            }
-            strcat(written_ui_text, mes_file_entry.str);
-            strcat(written_ui_text, "\n");
-        }
-        break;
     case WRITTEN_TYPE_TELEGRAM:
-        // Concatenate up to 10 telegram lines (which must be consecutive).
-        for (index = 0; index < TEN; index++) {
-            mes_file_entry.num = index + written_ui_num;
-            if (!mes_search(written_ui_mes_file, &mes_file_entry)) {
-                break;
-            }
-            strcat(written_ui_text, mes_file_entry.str);
-
-            // Unlike the note, the telegram lines are joined with the word
-            // "STOP", instead of a newline.
-            mes_file_entry.num = 1012; // " STOP "
-            mes_get_msg(written_ui_mes_files[WRITTEN_MES_TELEGRAM], &mes_file_entry);
-            strcat(written_ui_text, mes_file_entry.str);
-        }
+        written_ui_build_classic_text(written_ui_type == WRITTEN_TYPE_TELEGRAM);
         break;
     default:
         break;
@@ -1184,6 +1195,18 @@ void written_ui_draw_book_side(int side, int* num_ptr, int* offset_ptr)
     }
 }
 
+// Keep the byte-oriented Classic book renderer on its original input limit.
+static void written_ui_parse_classic_page(char* entry, int* font, int* centered, char** text,
+    char* book_prefix)
+{
+    if (written_ui_type == WRITTEN_TYPE_BOOK && strlen(entry) >= MES_LEGACY_BOOK_CAPACITY) {
+        memcpy(book_prefix, entry, MES_LEGACY_BOOK_CAPACITY - 1);
+        book_prefix[MES_LEGACY_BOOK_CAPACITY - 1] = '\0';
+        entry = book_prefix;
+    }
+    written_ui_parse(entry, font, centered, text);
+}
+
 /**
  * Draws a page-like content for books or plaques.
  *
@@ -1195,6 +1218,7 @@ int written_ui_draw_page_like(TigRect* rect, int* num_ptr, int* offset_ptr)
     int font_num;
     int centered;
     char* str;
+    char book_prefix[MES_LEGACY_BOOK_CAPACITY];
     TigRect tmp_rect;
     int offset;
 
@@ -1207,7 +1231,7 @@ int written_ui_draw_page_like(TigRect* rect, int* num_ptr, int* offset_ptr)
     }
 
     // Retrieve font, justification, and actual string.
-    written_ui_parse(mes_file_entry.str, &font_num, &centered, &str);
+    written_ui_parse_classic_page(mes_file_entry.str, &font_num, &centered, &str, book_prefix);
 
     offset = *offset_ptr;
     str += *offset_ptr;
@@ -1231,7 +1255,7 @@ int written_ui_draw_page_like(TigRect* rect, int* num_ptr, int* offset_ptr)
             }
 
             // Retrieve font, justification, and actual string.
-            written_ui_parse(mes_file_entry.str, &font_num, &centered, &str);
+            written_ui_parse_classic_page(mes_file_entry.str, &font_num, &centered, &str, book_prefix);
         } while (written_ui_draw_paragraph(str, font_num, centered, &tmp_rect, offset_ptr));
     }
 
@@ -1273,7 +1297,18 @@ void written_ui_newspaper_headline(int num, char* str)
     // Retrieve font, justification, and actual string.
     written_ui_parse(mes_file_entry.str, &font_num, &centered, &tmp);
 
-    strcpy(str, tmp);
+    // Existing callers supply at least 1000 bytes (including dialogue text).
+    size_t size = strlen(tmp);
+    if (size > 999) {
+        size = 999;
+        if (written_ui_utf8) {
+            while (size > 0 && ((unsigned char)tmp[size] & 0xC0) == 0x80) {
+                size--;
+            }
+        }
+    }
+    memcpy(str, tmp, size);
+    str[size] = '\0';
 
     // Replace newlines with spaces.
     pch = str;
@@ -1296,6 +1331,42 @@ const char* modern_written_text(void)
     return type==WRITTEN_TYPE_NOTE || type==WRITTEN_TYPE_BOOK || type==WRITTEN_TYPE_NEWSPAPER
         || type==WRITTEN_TYPE_TELEGRAM || type==WRITTEN_TYPE_PLAQUE ? written_ui_text : NULL;
 }
+static mes_file_handle_t modern_written_mes_file(int type)
+{
+    int index;
+    switch (type) {
+    case WRITTEN_TYPE_NOTE: index = WRITTEN_MES_NOTE; break;
+    case WRITTEN_TYPE_NEWSPAPER: index = WRITTEN_MES_NEWSPAPER; break;
+    case WRITTEN_TYPE_TELEGRAM: index = WRITTEN_MES_TELEGRAM; break;
+    case WRITTEN_TYPE_PLAQUE: index = WRITTEN_MES_PLAQUE; break;
+    default: return MES_FILE_HANDLE_INVALID;
+    }
+    return modern_written_mes_files[index];
+}
+
+bool modern_written_has_long_text(void)
+{
+    return modern_written_mes_file(modern_written_kind()) != MES_FILE_HANDLE_INVALID;
+}
+
+const char* modern_written_body_fragment(int index)
+{
+    int type = modern_written_kind();
+    if (index < 0 || index >= 2 * TEN || (type != WRITTEN_TYPE_NOTE && type != WRITTEN_TYPE_TELEGRAM)) {
+        return NULL;
+    }
+    mes_file_handle_t file = modern_written_mes_file(type);
+    MesFileEntry entry = { .num = written_ui_num + index / 2 };
+    if (file == MES_FILE_HANDLE_INVALID || !mes_search(file, &entry)) {
+        return NULL;
+    }
+    if (index % 2 == 0) return entry.str;
+    if (type == WRITTEN_TYPE_NOTE) return "\n";
+    entry.num = 1012; // The same " STOP " separator as the Classic view.
+    mes_get_msg(file, &entry);
+    return entry.str;
+}
+
 bool modern_written_is_book(void)
 {
     return modern_written_kind()==WRITTEN_TYPE_BOOK;
@@ -1305,13 +1376,15 @@ const char* modern_written_heading(int index)
     if(modern_written_kind()!=WRITTEN_TYPE_NEWSPAPER || index<0 || index>3)return "";
     const int ids[]={written_ui_is_vendigroth_times?4:1,written_ui_is_vendigroth_times?5:3,2,0};
     MesFileEntry entry={0};entry.num=ids[index];
-    return mes_search(written_ui_mes_files[WRITTEN_MES_NEWSPAPER],&entry)?entry.str:"";
+    mes_file_handle_t file = modern_written_mes_file(WRITTEN_TYPE_NEWSPAPER);
+    if (file == MES_FILE_HANDLE_INVALID) file = written_ui_mes_files[WRITTEN_MES_NEWSPAPER];
+    return mes_search(file, &entry) ? entry.str : "";
 }
 int modern_written_paragraph_count(void)
 {
     if(!modern_written_text())return 0;
     if(written_ui_type==WRITTEN_TYPE_NEWSPAPER)return TEN+modern_newspaper_filler_count;
-    if(written_ui_type==WRITTEN_TYPE_TELEGRAM)return 13;
+    if(written_ui_type==WRITTEN_TYPE_TELEGRAM)return MODERN_WRITTEN_TELEGRAM_BODY+2;
     return TEN;
 }
 const char* modern_written_book_paragraph(int index,bool* centered,int* font)
@@ -1319,14 +1392,18 @@ const char* modern_written_book_paragraph(int index,bool* centered,int* font)
     if(index<0 || index>=modern_written_paragraph_count())return NULL;
     MesFileEntry entry={0};entry.num=written_ui_num+index;
     *centered=false;*font=0;
+    mes_file_handle_t modern = modern_written_mes_file(written_ui_type);
+    mes_file_handle_t file = modern != MES_FILE_HANDLE_INVALID ? modern : written_ui_mes_file;
     if(written_ui_type==WRITTEN_TYPE_NEWSPAPER && index>=TEN)entry.num=modern_newspaper_fillers[index-TEN];
-    if(written_ui_type==WRITTEN_TYPE_TELEGRAM){
-        if(index==11)return written_ui_text;
-        entry.num=index==12?1011:written_ui_telegram_elements[index].message_num;
-        *centered=index<11 && written_ui_telegram_elements[index].alignment==WRITTEN_TEXT_ALIGNMENT_CENTER;
-        return mes_search(written_ui_mes_file,&entry)?entry.str:NULL;
+    if (written_ui_type == WRITTEN_TYPE_TELEGRAM) {
+        if (index == MODERN_WRITTEN_TELEGRAM_BODY) return written_ui_text;
+        entry.num = index == MODERN_WRITTEN_TELEGRAM_BODY + 1
+            ? 1011 : written_ui_telegram_elements[index].message_num;
+        *centered = index < MODERN_WRITTEN_TELEGRAM_BODY
+            && written_ui_telegram_elements[index].alignment == WRITTEN_TEXT_ALIGNMENT_CENTER;
+        return mes_search(file, &entry) ? entry.str : NULL;
     }
-    if(!mes_search(written_ui_mes_file,&entry))return NULL;
+    if(!mes_search(file,&entry))return NULL;
     int alignment;char* text;
     written_ui_parse(entry.str,font,&alignment,&text);
     *centered=alignment!=0;

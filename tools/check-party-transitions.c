@@ -95,7 +95,7 @@ int main(int argc,char** argv)
         ObjectID sogg_id=obj_get_id(allies[1]);
         travel(hero,out.dst_map,out.dst_loc);
         int64_t sogg=check_follower(sogg_id);
-        assert(modern_party_select(sogg));
+        assert(modern_party_set_grouped(sogg,false) && modern_party_select(sogg));
         int inventory_count=obj_field_int32_get(sogg,OBJ_F_CRITTER_INVENTORY_NUM);
         travel(sogg,12,inside_loc);
         assert(map_current_map()==out.dst_map);

@@ -337,6 +337,9 @@ bool gamelib_init(GameInitInfo* init_info)
     if (!init_info->editor) modern_save_directory_init();
 
     settings_register(&settings, DIFFICULTY_KEY, "1", difficulty_changed);
+    settings_register(&settings, MODERN_ENEMY_AI_KEY, "0", NULL);
+    settings_register(&settings, MODERN_ALLY_AI_KEY, "0", NULL);
+    settings_register(&settings, MODERN_AI_PROMPT_KEY, "0", NULL);
     settings_register(&settings, MODERN_FOLLOWER_AUTO_PICKUP_KEY, "1", NULL);
     settings_register(&settings, MODERN_UNLIMITED_FOLLOWERS_KEY, "0", NULL);
     settings_register(&settings, MODERN_AUTOSAVE_KEY, "1", modern_autosave_reset);
@@ -969,6 +972,21 @@ void gamelib_current_mode_name_set(const char* name)
 }
 
 #include "game/modern_save_log.inc"
+
+/* Called only after an existing short-read check; no guess without stream evidence. */
+const char* gamelib_save_read_refusal_detail(TigFile* stream, const char* unreadable_detail, const char* truncated_detail)
+{
+    int saved_errno = errno;
+    const char* detail = NULL;
+    if (tig_file_ferror(stream)) {
+        detail = unreadable_detail;
+    } else if (tig_file_feof(stream)) {
+        detail = truncated_detail;
+    }
+    errno = saved_errno;
+    return detail;
+}
+
 
 // 0x403030
 static bool gamelib_save_impl(const char* name, const char* description)

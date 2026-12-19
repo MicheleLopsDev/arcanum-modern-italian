@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component name="DependencyValidationManager">
+  <scope name="Rust tools" pattern="file:tools/launcher//*||file:tools/uap//*||file:source/src/ui/map_tiles.rs||file:tests/map_tiles.rs" />
+</component>

@@ -2688,9 +2688,12 @@ void intgame_process_event(TigMessage* msg)
             || (msg->type==TIG_MESSAGE_KEYBOARD && msg->data.keyboard.scancode!=SDL_SCANCODE_ESCAPE)))return;
 
     pc_obj = combat_input_actor();
-    if(modern_ui_enabled() && !combat_turn_based_is_active() && intgame_mode_get()==INTGAME_MODE_MAIN){
+    if(modern_ui_enabled() && !combat_turn_based_is_active() && !combat_realtime_active() && intgame_mode_get()==INTGAME_MODE_MAIN){
         if(msg->type==TIG_MESSAGE_MOUSE && msg->data.mouse.event==TIG_MESSAGE_MOUSE_RIGHT_BUTTON_UP
-            && modern_party_selected()){modern_party_select(OBJ_HANDLE_NULL);return;}
+            && modern_party_selected() && modern_party_select(OBJ_HANDLE_NULL)){
+            combat_log_control(pc_obj,combat_input_actor(),"world_return");
+            return;
+        }
     }
 
 
@@ -3278,7 +3281,7 @@ void sub_54ECD0(void)
 static bool intgame_attack_mode(int64_t actor)
 {
     return combat_critter_is_combat_mode_active(actor)
-        || (combat_turn_based_is_active() && combat_player_controls(actor));
+        || ((combat_turn_based_is_active() || combat_realtime_active()) && combat_player_controls(actor));
 }
 
 /* Original held-key targeting, shared by commands, cursor and hit previews. */
@@ -3329,11 +3332,6 @@ void sub_54ED30(TargetDescriptor* td)
         return;
     }
 
-    // Scenery remains usable while weapons are drawn; Alt explicitly attacks it.
-    bool scenery = target_type == OBJ_TYPE_WALL || target_type == OBJ_TYPE_PORTAL
-        || target_type == OBJ_TYPE_CONTAINER || target_type == OBJ_TYPE_SCENERY;
-    bool attack = scenery ? tig_kb_get_modifier(SDL_KMOD_ALT) : intgame_attack_mode(pc_obj);
-
     if (inven_ui_drag_item_obj_get() != OBJ_HANDLE_NULL) {
         if ((spell_flags & OSF_POLYMORPHED) != 0) {
             return;
@@ -3359,10 +3357,28 @@ void sub_54ED30(TargetDescriptor* td)
 
         anim = AG_THROW_ITEM;
     } else {
-        if (!combat_critter_is_combat_mode_active(pc_obj)) {
-            if (anim_is_attacking(td->obj, 0, pc_obj)) {
-                combat_critter_activate_combat_mode(pc_obj);
-            }
+        // Entering combat interrupts the attacker's animation. Remember the
+        // intent first, then resolve the click against the new combat state.
+        bool engage = obj_type_is_critter(target_type)
+            && !combat_critter_is_combat_mode_active(pc_obj)
+            && combat_attacks_party(td->obj, pc_obj);
+        if (engage) {
+            combat_critter_activate_combat_mode(pc_obj);
+        }
+
+        // Scenery remains usable while weapons are drawn; Alt explicitly attacks it.
+        bool scenery = target_type == OBJ_TYPE_WALL || target_type == OBJ_TYPE_PORTAL
+            || target_type == OBJ_TYPE_CONTAINER || target_type == OBJ_TYPE_SCENERY;
+        bool attack = scenery ? tig_kb_get_modifier(SDL_KMOD_ALT) : intgame_attack_mode(pc_obj);
+        if (engage) {
+            // The camera can block new input while it focuses the first turn.
+            // Finish this click only if the same actor still has the turn.
+            bool ready = attack && obj_handle_is_valid(td->obj)
+                && !(obj_field_int32_get(td->obj, OBJ_F_FLAGS) & (OF_DESTROYED | OF_OFF))
+                && !critter_is_dead(td->obj)
+                && (!combat_turn_based_is_active() || combat_input_actor() == pc_obj);
+            combat_log_engagement(pc_obj, td->obj, ready ? "attack" : "cancelled");
+            if (!ready) return;
         }
 
         if (attack) {
@@ -3741,9 +3757,11 @@ void intgame_hotkey_activate(Hotkey* hotkey)
         sub_444130(&(hotkey->item_obj));
         if (obj_field_handle_get(hotkey->item_obj.obj, OBJ_F_ITEM_PARENT) == pc_obj) {
             v2 = hotkey->item_obj.obj;
-            if (obj_field_int32_get(v2, OBJ_F_TYPE) != OBJ_TYPE_WRITTEN
+            /* Modern slots already chose the exact equipment or matching consumable. */
+            if (!(hotkey->flags & HOTKEY_RESOLVED)
+                && (obj_field_int32_get(v2, OBJ_F_TYPE) != OBJ_TYPE_WRITTEN
                 || (sub_462C30(pc_obj, v2)
-                    && (obj_field_int32_get(v2, OBJ_F_ITEM_FLAGS) & OIF_USE_IS_THROW) == 0)) {
+                    && (obj_field_int32_get(v2, OBJ_F_ITEM_FLAGS) & OIF_USE_IS_THROW) == 0))) {
                 v1 = item_find_first_matching_prototype(pc_obj, v2);
                 if (v1 != OBJ_HANDLE_NULL) {
                     v2 = v1;
@@ -8972,6 +8990,19 @@ void modern_intgame_gamepad_combat(void)
 
 void modern_intgame_action(int action)
 {
+    /* The classic button filter rejects every command during a companion's
+     * turn. Use the same threat checks as a world right-click. */
+    if (action == 7 && combat_turn_based_is_active()) {
+        int64_t actor = combat_input_actor();
+        if (!actor || intgame_mode_get() == INTGAME_MODE_DIALOG) return;
+        if (!player_is_local_pc_obj(actor)) {
+            if (!combat_input_ready(actor)) return;
+            intgame_combat_mode_toggle();
+            combat_log_control(actor, combat_input_actor(),
+                combat_turn_based_is_active() ? "exit_rejected" : "companion_exit");
+            return;
+        }
+    }
     TigMessage message = {0};
     message.type = TIG_MESSAGE_BUTTON;
     message.data.button.state = TIG_BUTTON_STATE_RELEASED;

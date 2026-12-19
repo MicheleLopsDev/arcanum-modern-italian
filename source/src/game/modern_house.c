@@ -117,8 +117,7 @@ void modern_house_load(void)
     const char* lang = getenv("ARCANUM_HOUSE_LANGUAGE");
     bool french = lang && !strcmp(lang,"fr");
     if (!lang) { f=fopen("modern-ui/uap-fr/active/ready","rb"); if(f){french=true;fclose(f);} }
-    bool spanish = lang ? !strcmp(lang, "es") : modern_uap_spanish();
-    if (!tig_file_repository_add(spanish ? "ArcanumModern/house/base/es" : french ? "ArcanumModern/house/fr" : "ArcanumModern/house/en")) return;
+    if (!tig_file_repository_add(french ? "ArcanumModern/house/fr" : "ArcanumModern/house/en")) return;
     mes_file_handle_t placement;
     if(mes_load("house/seller.mes",&placement)){
         MesFileEntry e={.num=0};int x,y,dx,dy,rotation;
@@ -150,7 +149,7 @@ void modern_house_load(void)
         else for(int i=0;i<4;i++)if(*handles[i]!=MES_FILE_HANDLE_INVALID)mes_unload(*handles[i]);
     }
     mes_unload(catalog);
-    ready = property_count > 0 && mes_load("house/descriptions.mes", &descriptions);
+    ready = property_count > 0 && mes_load(tig_file_exists("house/pack.mes", NULL) ? "house/pack.mes" : "house/descriptions.mes", &descriptions);
     if(ready)rw_operations_set_observers(prepare_update,configure_update,NULL);
 }
 const char* modern_house_description(int num)

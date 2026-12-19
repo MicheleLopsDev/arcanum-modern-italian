@@ -2,9 +2,9 @@
 """Build the portable UAP preparation helper and bundle its extraction tools."""
 import argparse
 import hashlib
-import os
 from pathlib import Path
 import platform
+import runpy
 import shutil
 import subprocess
 import tarfile
@@ -13,19 +13,16 @@ import urllib.error
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
-GO = '1.27.3'
-GO_HASHES = {
-    'darwin-arm64': 'dd3908cf20959d798c1e06ebe5b72213f0505ce01373b40ce3110975a6cd99c2',
-    'darwin-amd64': 'b6f8e931e4ab497fcde6da8ae4499a58f9d258e55c8a80824a516eae5950a750',
-    'linux-amd64': '65efbc80fdc1fa2cd2631cad5b481777a68e8725f34e89f50fc6ac714e379b40',
-    'linux-arm64': 'a06e99309dbcbdca1a8ccd2282c3ee146e55930886e26b4f1193269587165f49',
-}
 SEVEN_HASHES = {
     '7z2604-mac.tar.xz': 'bee04358cbcbc7106273cee0e8d72916db2696c48067a3538c34d8cd6fd16578',
     '7z2604-linux-x64.tar.xz': 'fc0327ba27e89bd086cf426dff17d77de582953cdbbc10a6576540a06853ffcd',
     '7z2604-linux-arm64.tar.xz': '5b0ac3aa91c1e3499f011d6af69d7f6b4de3ef2f011d9e2ff44c58ebd04aa388',
     '7z2604-x64.exe': 'd54bf805f9f3704d1e8db2fa3498ae7ef2df0312b40b558e7c71c734430a665d',
     '7z2604-src.tar.xz': '9691944c0fe0d01bb49373a704fb983fd33bc98b1738695179dfbf99ac1734f6',
+}
+INTEL_SEVEN_HASHES = {
+    '7z2606-mac-x64.tar.xz': '3af68b124052da7fc2a246c96b0bea6a68bfee389baa788f4cead1a133445586',
+    '7z2606-src.tar.xz': 'a4e374c8f864f51df48c2cfd0e1413ec3b2ea030deae852d6a655402ebb61ac4',
 }
 
 
@@ -57,7 +54,8 @@ def download(cache, name, url, digest):
 
 
 def seven_archive(cache, name):
-    return download(cache, name, 'https://github.com/ip7z/7zip/releases/download/26.04/'+name, SEVEN_HASHES[name])
+    version, hashes = ('26.06', INTEL_SEVEN_HASHES) if name in INTEL_SEVEN_HASHES else ('26.04', SEVEN_HASHES)
+    return download(cache, name, f'https://github.com/ip7z/7zip/releases/download/{version}/'+name, hashes[name])
 
 
 def extract(archive, destination):
@@ -66,34 +64,31 @@ def extract(archive, destination):
         source.extractall(destination, filter='data')
 
 
-def build(target, destination, cache):
+def build(target, destination, cache, *, macos_arch="arm64"):
     host_os = platform.system().lower()
     host_arch = {'aarch64': 'arm64', 'arm64': 'arm64', 'x86_64': 'amd64', 'AMD64': 'amd64'}[platform.machine()]
-    host = host_os+'-'+host_arch
-    filename = f'go{GO}.{host}.tar.gz'
-    compiler_archive = download(cache, filename, 'https://go.dev/dl/'+filename, GO_HASHES[host])
-    compiler = cache/('go-'+GO+'-'+host)
-    if not (compiler/'go/bin/go').exists():
-        extract(compiler_archive, compiler)
+    rust = runpy.run_path(str(ROOT/'tools/build-rust.py'))
     host_seven = '7z2604-mac.tar.xz' if host_os == 'darwin' else f'7z2604-linux-{"x64" if host_arch == "amd64" else "arm64"}.tar.xz'
-    extract(seven_archive(cache, host_seven), cache/'7zip-host')
-    os_name, arch = {'windows': ('windows', 'amd64'), 'macos': ('darwin', 'arm64'), 'linux': ('linux', 'amd64')}[target]
-    destination.mkdir(parents=True, exist_ok=True)
+    intel_macos = target == 'macos' and macos_arch == 'x86_64'
+    if target == 'windows' and host_os != 'windows':
+        extract(seven_archive(cache, host_seven), cache/'7zip-host')
+    cache.mkdir(parents=True, exist_ok=True)
     helper = destination/'ArcanumModern/uap'
     helper.mkdir(parents=True, exist_ok=True)
-    env = dict(os.environ, GOOS=os_name, GOARCH=arch, CGO_ENABLED='0', GOCACHE=str(cache/'go-cache'), GOTOOLCHAIN='local')
     binary = helper/('uap-helper.exe' if target == 'windows' else 'uap-helper')
-    subprocess.run([str(compiler/'go/bin/go'), 'test', './...'], cwd=ROOT/'tools/uap',
-                   env=dict(env, GOOS=host_os, GOARCH=host_arch), check=True)
-    subprocess.run([str(compiler/'go/bin/go'), 'build', '-buildvcs=false', '-trimpath', '-ldflags=-s -w', '-o', str(binary), '.'], cwd=ROOT/'tools/uap', env=env, check=True)
+    rust['cargo_binary']('uap-helper', binary, target, macos_arch)
     with tempfile.TemporaryDirectory(dir=cache) as work:
         unpack = Path(work)
         if target == 'windows':
             archive = seven_archive(cache, '7z2604-x64.exe')
-            subprocess.run([str(cache/'7zip-host/7zz'), 'x', '-y', '-o'+str(unpack), str(archive)], check=True, stdout=subprocess.DEVNULL)
+            extractor = (shutil.which("7z") or r"C:\Program Files\7-Zip\7z.exe") if host_os == 'windows' else cache/'7zip-host/7zz'
+            subprocess.run([str(extractor), 'x', '-y', '-o'+str(unpack), str(archive)], check=True, stdout=subprocess.DEVNULL)
             names = ['7z.exe', '7z.dll']
         else:
-            archive = seven_archive(cache, '7z2604-mac.tar.xz' if target == 'macos' else '7z2604-linux-x64.tar.xz')
+            if target == 'macos':
+                archive = seven_archive(cache, '7z2606-mac-x64.tar.xz' if intel_macos else '7z2604-mac.tar.xz')
+            else:
+                archive = seven_archive(cache, '7z2604-linux-x64.tar.xz')
             extract(archive, unpack)
             names = ['7zz']
         for name in names:
@@ -103,9 +98,10 @@ def build(target, destination, cache):
         notices.mkdir(parents=True, exist_ok=True)
         license_file = next(p for p in unpack.iterdir() if p.name.lower() == 'license.txt')
         shutil.copyfile(license_file, notices/'LICENSE.txt')
-        shutil.copyfile(seven_archive(cache, '7z2604-src.tar.xz'), notices/'7z2604-src.tar.xz')
-        (notices/'README.txt').write_text('7-Zip 26.04, https://www.7-zip.org/\nUnmodified extraction binaries. Corresponding source is included.\n')
-    shutil.copyfile(compiler/'go/LICENSE', destination/'ArcanumModern/licenses/Go.txt')
+        source_name, version = ('7z2606-src.tar.xz', '26.06') if intel_macos else ('7z2604-src.tar.xz', '26.04')
+        shutil.copyfile(seven_archive(cache, source_name), notices/source_name)
+        (notices/'README.txt').write_text(f'7-Zip {version}, https://www.7-zip.org/\nUnmodified extraction binaries. Corresponding source is included.\n')
+    rust['rust_notices'](destination/'ArcanumModern/licenses/Rust.txt', target, macos_arch)
     docs = destination/'ArcanumModern/docs'
     docs.mkdir(parents=True, exist_ok=True)
     for name in ('uap.md', 'uap-fr.md', 'uap-es.md', 'README.fr.md', 'README.es.md', 'README.ru.md', 'README.uk.md'):

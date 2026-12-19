@@ -2,6 +2,7 @@
 """Localized sheet tabs retain full UTF-8 and fit at each button text scale."""
 from pathlib import Path
 import os
+import shlex
 import subprocess
 import tempfile
 
@@ -10,7 +11,7 @@ source = (root / 'source/src/ui/modern_sheet.inc').read_text()
 start = source.index('static void sheet_tab(')
 sheet = source[start:source.index('\n}', start) + 2]
 source = (root / 'source/src/ui/modern_button_text.inc').read_text()
-layout = source[source.index('typedef struct ButtonTextLayout'):source.index('static void button_label(')]
+layout = source[source.index('typedef struct ButtonTextLayout'):source.index('static bool button_label(')]
 code = r'''
 #include <assert.h>
 #include <stdbool.h>
@@ -76,6 +77,6 @@ int main(void)
 with tempfile.TemporaryDirectory(prefix='arcanum-sheet-labels-') as folder:
     path = Path(folder)
     (path / 'test.c').write_text(code)
-    subprocess.run([os.environ.get('CC', 'cc'), '-std=c17', '-Wall', '-Wextra', '-Werror',
+    subprocess.run([*shlex.split(os.environ.get('CC', 'cc')), '-std=c17', '-Wall', '-Wextra', '-Werror',
                     str(path / 'test.c'), '-lm', '-o', str(path / 'test')], check=True)
     subprocess.run([str(path / 'test')], check=True)

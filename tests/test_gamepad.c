@@ -49,6 +49,11 @@ int main(void)
     assert(modern_pad_focus(nodes,5,0,-1,0)==0);
     assert(modern_pad_focus(nodes,0,-1,0,1)==-1);
     ModernPadState pad;modern_pad_init(&pad);assert(pad.initialized);
+    assert(modern_pad_confirm(&pad)==SDL_GAMEPAD_BUTTON_SOUTH && modern_pad_back(&pad)==SDL_GAMEPAD_BUTTON_EAST);
+    pad.swap_confirm=true;
+    assert(SDL_GetGamepadButtonLabelForType(SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO,modern_pad_confirm(&pad))==SDL_GAMEPAD_BUTTON_LABEL_A);
+    assert(SDL_GetGamepadButtonLabelForType(SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO,modern_pad_back(&pad))==SDL_GAMEPAD_BUTTON_LABEL_B);
+    pad.swap_confirm=false;
     SDL_JoystickID id=attach();pump(&pad);assert(pad.device && pad.id==id);
     SDL_Joystick* stick=SDL_GetGamepadJoystick(pad.device);
     modern_pad_sample(&pad,true);modern_pad_sample(&pad,true);

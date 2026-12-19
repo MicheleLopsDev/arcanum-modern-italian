@@ -75,6 +75,36 @@ but its old entries have no timestamps. File modification time only dates the
 last write; it cannot timestamp every entry. Prefer the new event journal for
 correlation. Ordinary SDL/TIG debug output is not automatically a persistent log.
 
+The legacy sector log and `ArcanumModern/world-updates/errors.log` each
+keep an active segment of at most 1 MiB and one `.previous.log` segment.
+They rotate before appending a line that would cross the limit. A pre-existing
+oversized log is retained as the first previous segment after upgrade. If the
+diagnostic cannot be written or rotated, normal game logic continues. A
+failed rotation keeps both segments and skips that disk entry. The existing
+debug messages are unchanged. Paths remain relative to the game working
+directory, including on iOS. `Save/WorldUpdates/updates.log` is
+not affected.
+
+## Reasons for refusing a load
+
+`load_refused` records a reader's existing decision to refuse a load. Its
+`detail` contains a fixed `<file name>:<code>`, never an absolute path,
+slot, save title, or saved value. For example:
+`event=load_refused detail=modern-party.dat:truncated phase=extra_load sector_failed=0`.
+
+| Code | Evidence at the reader |
+| --- | --- |
+| `unreadable` | A required read was short and the open stream reports an I/O error. |
+| `truncated` | A required read was short and the open stream reports EOF without an I/O error. |
+| `version` | The version was read in full but is unsupported. |
+| `content` | An existing semantic check refused the data. |
+
+This covers the hotkey, party, and required shared-turn sidecar data in
+`modern-hotkeys.dat`, `modern-party.dat`, and `modern-turns.dat`. An
+unsuccessful optional open or a short read without either stream flag does
+not identify a cause. Ordinary absence of an optional file or field stays
+silent.
+
 ## Crash reports are separate
 
 On Windows, `ArcanumModern/game-process.log` records the engine executable's

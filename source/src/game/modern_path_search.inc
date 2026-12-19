@@ -172,13 +172,18 @@ static int modern_path_search(PathCreateInfo* p,tig_duration_t budget)
 
 /* Full route to the cheapest reachable standing tile, not an unchecked final
  * edge into an occupied object. Callers retain the usual eight-step streaming. */
-int path_make_to_goals(PathCreateInfo* p,const int64_t* goals,int count)
+int path_make_to_goals_timed(PathCreateInfo* p,const int64_t* goals,int count,int budget_ms)
 {
     tig_timestamp_t started;tig_timer_now(&started);
     path_trace=(PathTrace){"interaction",0,0,0};
     p->field_24=0;
     p->flags&=~PATH_FLAG_0x0001;
-    int result=modern_path_search_goals(p,50,goals,count);
+    int result=modern_path_search_goals(p,budget_ms,goals,count);
     path_trace_log(p,result,tig_timer_elapsed(started));
     return result;
+}
+
+int path_make_to_goals(PathCreateInfo* p,const int64_t* goals,int count)
+{
+    return path_make_to_goals_timed(p,goals,count,50);
 }

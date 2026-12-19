@@ -1850,7 +1850,7 @@ bool modern_mainmenu_character(ModernCharacter* character, int description)
     entry.num = 720 + race; mes_get_msg(mainmenu_ui_mainmenu_mes_file, &entry);
     character->race = entry.str;
     int background = background_text_get(obj);
-    character->background = background_description_get_name(background);
+    character->background_text = background_description_get_text(background);
     character->description_kind = description == 2 && background <= 1000 ? 1 : description;
     if (description == 2 && background > 1000) {
         character->description = background_description_get_body(background);

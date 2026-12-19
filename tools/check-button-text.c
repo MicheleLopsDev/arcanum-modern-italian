@@ -16,10 +16,16 @@
 #endif
 #include <tig/tig.h>
 #include "game/descriptions.h"
+#include "game/ai.h"
+#include "game/tile.h"
+#include "game/trap.h"
+#include "game/obj_pool.h"
+#include "game/spell.h"
 #include "game/gamelib.h"
 #include "game/gsound.h"
 #include "game/highres_config.h"
 #include "game/name.h"
+#include "game/modern_house.h"
 #include "ui/gameuilib.h"
 #include "ui/sleep_ui.h"
 #include "ui/fate_ui.h"
@@ -262,8 +268,14 @@ static void check_stat_colors(void)
     puts("PASS: external bonuses/penalties, innate effects excluded, cancellation/removal, companion sheet, 75-150%");
 }
 
+#include "check-expert-ai.inc"
+
 static void create_party_fixture(void)
 {
+    if(SDL_getenv("ARCANUM_CHECK_EXPERT_COMBAT")) {
+        create_expert_fixture();
+        return;
+    }
     /* English installations need their own objects, not a French UAP save. */
     assert(map_preprocess_mobile("ShopMap"));
     assert(map_open("maps\\ShopMap","party-hint-fixture",false));
@@ -355,6 +367,7 @@ static void check_confirmation(void)
     assert(SDL_SetWindowSize(window,1600,900));
     button_scale=text_scale=100;
     capture_frame("confirmation-world");
+    expert_checked=true;expert_invite=false;
     tutorial_checked=true;tutorial_invite=false;
     mainmenu_ui_start(MM_TYPE_IN_PLAY);
     capture_frame("confirmation-pause");
@@ -432,9 +445,17 @@ int main(int argc,char** argv)
     printf("Test process %ld, SDL window %u, isolated directory %s\n",(long)getpid(),SDL_GetWindowID(window),argv[1]);
 
     if(SDL_getenv("ARCANUM_CHECK_SPANISH")){
-        assert(modern_uap_spanish());
+        assert(!modern_uap_spanish());
+        assert(strstr(game_text(stat_name(STAT_STRENGTH)), "Fuerza"));
+        const char* agent = modern_house_description(61005);
+        assert(agent && !strcmp(agent, "Agente inmobiliario"));
+        TigFile* dialogue = tig_file_fopen("dlg/48301_estate_agent.dlg", "rt");
+        char line[512];
+        assert(dialogue && tig_file_fgets(line, sizeof(line), dialogue));
+        assert(strstr(line, "agente inmobiliario"));
+        tig_file_fclose(dialogue);
         assert(!strcmp(tr("Niveau maximum","Level cap"),"Nivel máximo"));
-        assert(!strcmp(modern_tutorial_dialog_path("dlg\\48874_guide.dlg"),"tutorial\\es\\48874_guide.dlg"));
+        assert(!strcmp(modern_tutorial_dialog_path("dlg\\48874_guide.dlg"),"tutorial\\pack\\48874_guide.dlg"));
         assert(strstr(modern_tutorial_quest_text(1980),"Lobos"));
         mes_file_handle_t books;
         assert(mes_load("mes\\gamebook.mes",&books));
@@ -446,7 +467,7 @@ int main(int argc,char** argv)
         } while(mes_find_next(books,&entry));
         assert(long_entries==13);
         assert(mes_unload(books));
-        puts("PASS: Spanish UI, guide, journal and 13 full-length book entries");
+        puts("PASS: Spanish UI, stats, housing, dialogue, guide, journal and 13 full-length book entries");
     }
     capture_dir=argv[2];
     if(argc==4 && !strcmp(argv[3],"--party-fixture"))create_party_fixture();
@@ -456,6 +477,9 @@ int main(int argc,char** argv)
     int64_t pc=player_get_local_pc_obj();object_flags_unset(pc,OF_OFF);
     location_origin_set(obj_field_int64_get(pc,OBJ_F_LOCATION));iso_interface_refresh();
 
+    if(SDL_getenv("ARCANUM_CHECK_EXPERT_COMBAT")){check_expert_combat(pc);return 0;}
+    if(SDL_getenv("ARCANUM_CHECK_EXPERT")){check_expert_invitation();return 0;}
+    expert_checked=true;expert_invite=false;
     if(SDL_getenv("ARCANUM_CHECK_TUTORIAL_GAMEPAD")){check_tutorial_gamepad();return 0;}
     if(SDL_getenv("ARCANUM_CHECK_WORLD_EDGES")){check_world_edges();return 0;}
     if(SDL_getenv("ARCANUM_CHECK_CONFIRMATION")){check_confirmation();return 0;}
@@ -468,7 +492,7 @@ int main(int argc,char** argv)
     if(SDL_getenv("ARCANUM_CHECK_COMBAT_HINTS")){check_combat_hints();return 0;}
     if(SDL_getenv("ARCANUM_CHECK_STAT_COLORS")){check_stat_colors();return 0;}
     if(SDL_getenv("ARCANUM_CHECK_PROGRESSION")){check_progression();return 0;}
-    if(SDL_getenv("ARCANUM_CHECK_TUTORIAL_PORTRAIT")){check_tutorial_portrait(pc);return 0;}
+    if(SDL_getenv("ARCANUM_CHECK_TUTORIAL_PORTRAIT")){check_tutorial_portrait(pc,argc==4 && !strcmp(argv[3],"--party-fixture"));return 0;}
     if(SDL_getenv("ARCANUM_CHECK_MAINTAINED_SCROLL")){check_maintained_scroll(pc);return 0;}
 
 
@@ -570,7 +594,8 @@ int main(int argc,char** argv)
     logbook_ui_open(pc);capture_frame("journal-800x600-150");logbook_ui_close();
     assert(inven_ui_create(pc,OBJ_HANDLE_NULL,INVEN_UI_MODE_INVENTORY));
     capture_frame("inventory-800x600-150");inven_ui_destroy();
-    /* Skip the optional first-run invitation in the disposable fixture. */
+    /* Skip the optional first-run invitations in the disposable fixture. */
+    expert_checked=true;expert_invite=false;
     tutorial_checked=true;tutorial_invite=false;
     mainmenu_ui_start(MM_TYPE_DEFAULT);
     mainmenu_ui_close(false);

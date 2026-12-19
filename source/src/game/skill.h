@@ -184,6 +184,7 @@ void skill_invocation_init(SkillInvocation* skill_invocation);
 bool skill_invocation_recover(SkillInvocation* skill_invocation);
 bool skill_invocation_run(SkillInvocation* skill_invocation);
 int skill_invocation_difficulty(SkillInvocation* skill_invocation);
+int skill_difficulty_at(SkillInvocation* skill_invocation, int64_t from);
 void skill_perform_repair_service(int64_t item_obj, int64_t npc_obj, int64_t pc_obj, int cost);
 bool get_follower_skills(int64_t obj);
 void set_follower_skills(bool enabled);

@@ -95,7 +95,7 @@ static bool hotfix_load(void)
 static bool language_pack_directory(char path[TIG_MAX_PATH], const char* directory)
 {
     const char* language = SDL_getenv("ARCANUM_UI_LANGUAGE");
-    if (!language) return false;
+    if (!language || !strcmp(language, "off")) return false;
     size_t length = SDL_strlen(language);
     if (length < 2 || length > 15) return false;
     for (size_t i = 0; i < length; i++) {
@@ -140,7 +140,7 @@ bool modern_uap_load(void)
         }
     }
     if (!hotfix_load()) return false;
-    if (!french && hotfix_root()
+    if (!SDL_getenv("ARCANUM_UI_LANGUAGE") && !french && hotfix_root()
         && marker_matches(UAP_ROOT_EN "hotfix/ready", "1.2.0-en-1\n")
         && marker_matches(UAP_SPANISH "ready", "v3-1.2.0-es-1\n")) {
         FILE* module = fopen(UAP_SPANISH "module.dat", "rb");

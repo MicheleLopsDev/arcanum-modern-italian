@@ -13,6 +13,9 @@
 #define AUTO_SWITCH_WEAPON_KEY "auto switch"
 #define ALWAYS_RUN_KEY "always run"
 #define FOLLOWER_SKILLS_KEY "follower skills"
+#define MODERN_ENEMY_AI_KEY "modern enemy ai"
+#define MODERN_ALLY_AI_KEY "modern ally ai"
+#define MODERN_AI_PROMPT_KEY "modern expert ai prompt version"
 #define MODERN_FOLLOWER_AUTO_PICKUP_KEY "modern follower auto pickup"
 #define MODERN_UNLIMITED_FOLLOWERS_KEY "modern unlimited followers"
 
@@ -108,6 +111,7 @@ void gamelib_clear_screen(void);
 const char* gamelib_current_module_name_get(void);
 void gamelib_current_mode_name_set(const char* name);
 void gamelib_save_log(const char* event, const char* detail);
+const char* gamelib_save_read_refusal_detail(TigFile* stream, const char* unreadable_detail, const char* truncated_detail);
 bool gamelib_save(const char* name, const char* description);
 /* Autosave staging does not publish the player-visible slot. */
 bool gamelib_save_staged(const char* name, const char* description);

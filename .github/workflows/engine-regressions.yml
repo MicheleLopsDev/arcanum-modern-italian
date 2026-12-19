@@ -1,0 +1,106 @@
+name: Engine regressions
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      CC: gcc -no-pie -fsanitize=address,undefined -fno-sanitize-recover=all
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /source/src/
+            /source/first_party/tig/src/file.c
+            /source/third_party/stb/
+            /game/modern-ui/Book.ttf
+            /resources/aid/
+            /tools/generate-aid.py
+            /tests/
+      - name: Check Expert turn-based and real-time planning
+        run: python3 tests/test_expert_ai.py
+      - name: Check combat clicks, movement and diagnostics
+        if: ${{ !cancelled() }}
+        run: |
+          python3 tests/test_combat_click.py
+          python3 tests/test_combat_exit.py
+          python3 tests/test_companion_movement.py
+          python3 tests/test_combat_diagnostics.py
+      - name: Check bounded diagnostic logs
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_diagnostic_log_rotation.py
+      - name: Check missing-art cache placement
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_missing_art_cache.py
+      - name: Check dialog shutdown
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_dialog_shutdown.py
+      - name: Check random encounter save counters
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_wmap_encounter_save.py
+      - name: Check movie audio synchronization
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_movie_audio_sync.py
+      - name: Check interface translations and language pack fallback
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_ui_localization.py
+      - name: Check translated character background names
+        if: ${{ !cancelled() }}
+        run: |
+          python3 tests/test_background_names.py
+          python3 tests/test_sheet_labels.py
+      - name: Check UTF-8 gamebook text
+        if: ${{ !cancelled() }}
+        run: |
+          python3 tests/test_utf8_gamebook.py
+          python3 tests/test_written_books.py
+          python3 tests/test_mes_bounds.py
+          python3 tests/test_aid_descriptions.py
+      - name: Check Modern dialogue pages
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_dialogue_pages.py
+      - name: Check UTF-8 floating combat text
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_floating_text_utf8.py
+      - name: Check Modern paragraph line endings
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_modern_paragraph.py
+      - name: Check party and shared-turn saves
+        if: ${{ !cancelled() }}
+        run: |
+          python3 tests/test_party_grouping.py
+          python3 tests/test_party_distance.py
+          python3 tests/test_party_combat.py
+          python3 tests/test_combat_defaults.py
+          python3 tests/test_tutorial_start.py
+          python3 tests/test_shared_turns.py
+      - name: Check persistent quick slots and inventory references
+        if: ${{ !cancelled() }}
+        run: |
+          python3 tests/test_party_hotkeys.py
+          python3 tests/test_binding_drag.py
+          python3 tests/test_quickslot_hints.py
+      - name: Check unavailable Modern inventory icons
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_inventory_icon_fallback.py
+      - name: Check item targeting and consumable scrolls
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_item_direct_use.py
+      - name: Check HD map pixels and worker completion
+        if: ${{ !cancelled() }}
+        run: |
+          python3 tests/test_map_lighting.py
+          rustc --edition=2021 --test -O source/src/ui/map_tiles.rs -o "$RUNNER_TEMP/test-map-tiles"
+          "$RUNNER_TEMP/test-map-tiles"

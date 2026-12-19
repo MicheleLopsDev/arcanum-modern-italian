@@ -1,11 +1,14 @@
 #include "game/anim.h"
+#include "ui/follower_ui.h"
 #include "ui/modern_ui.h"
 
 #include <stdio.h>
 #include <errno.h>
 
 #include "game/ai.h"
+#include "game/modern_combat_ai.h"
 #include "game/animfx.h"
+#include "game/combat.h"
 #include "game/critter.h"
 #include "game/descriptions.h"
 #include "game/gamelib.h"
@@ -6986,10 +6989,24 @@ bool sub_429450(AnimRunInfo* run_info)
     return true;
 }
 
+static bool attack_in_range(int64_t source_obj, int64_t target_obj);
+
+/* In real time the target can move between the decision, the wind-up
+ * and the action frame. Leave pursuit to the next tactical decision. */
+static bool attack_still_valid(int64_t actor, int64_t target)
+{
+    return combat_realtime_active() && !combat_player_controls(actor)
+        && obj_handle_is_valid(target) && !critter_is_dead(target)
+        && ai_can_see(actor, target) == 0 && attack_in_range(actor, target);
+}
+
 // 0x4294A0
 bool sub_4294A0(AnimRunInfo* run_info)
 {
     bool rc;
+
+    if (run_info->cur_stack_data->params[AGDATA_SCRATCH_VAL6].data
+        && !attack_still_valid(run_info->params[0].obj, run_info->params[1].obj)) return false;
 
     rc = sub_4294F0(run_info->params[0].obj, run_info->params[1].obj);
     if (!rc) {
@@ -7170,19 +7187,13 @@ bool sub_4298D0(AnimRunInfo* run_info)
     return true;
 }
 
-// 0x429960
-bool sub_429960(AnimRunInfo* run_info)
+static bool attack_in_range(int64_t source_obj, int64_t target_obj)
 {
-    int64_t source_obj;
-    int64_t target_obj;
     int64_t source_loc;
     int64_t target_loc;
     int64_t weapon_obj;
     int range;
     int64_t v1;
-
-    source_obj = run_info->params[0].obj;
-    target_obj = run_info->params[1].obj;
 
     ASSERT(source_obj != OBJ_HANDLE_NULL); // 6949, "sourceObj != OBJ_HANDLE_NULL"
     ASSERT(target_obj != OBJ_HANDLE_NULL); // 6950, "targetObj != OBJ_HANDLE_NULL"
@@ -7219,6 +7230,14 @@ bool sub_429960(AnimRunInfo* run_info)
     }
 
     return true;
+}
+
+// 0x429960
+bool sub_429960(AnimRunInfo* run_info)
+{
+    if (run_info->cur_stack_data->params[AGDATA_SCRATCH_VAL6].data)
+        return attack_still_valid(run_info->params[0].obj, run_info->params[1].obj);
+    return attack_in_range(run_info->params[0].obj, run_info->params[1].obj);
 }
 
 // 0x429AD0
@@ -7991,6 +8010,11 @@ bool sub_42AB90(AnimRunInfo* run_info)
         return false;
     }
 
+    if (run_info->cur_stack_data->params[AGDATA_SCRATCH_VAL6].data
+        && !expert_ai_throw_safe(source_obj, item_obj, target_loc)) {
+        return false;
+    }
+
     combat_throw(source_obj, item_obj, target_obj, target_loc, HIT_LOC_TORSO);
 
     run_info->cur_stack_data->params[AGDATA_SCRATCH_OBJ].obj = OBJ_HANDLE_NULL;
@@ -8108,6 +8132,12 @@ bool sub_42AF00(AnimRunInfo* run_info)
 
     if (!tig_net_is_active()
         || tig_net_is_host()) {
+        // A neutral NPC can start attacking while the speaker walks into range.
+        // Let that attack proceed without running the queued dialogue script.
+        if (combat_attacks_party(target_obj, source_obj)) {
+            combat_log_engagement(source_obj, target_obj, "dialog_interrupted");
+            return false;
+        }
         sub_460410(source_obj, target_obj);
     }
 
@@ -8556,6 +8586,7 @@ bool sub_42B9C0(AnimRunInfo* run_info)
 
     combat_critter_activate_combat_mode(source_obj);
 
+    combat_party_engage(source_obj, target_obj);
     if (player_is_pc_obj(target_obj)) {
         combat_critter_activate_combat_mode(target_obj);
     } else {
@@ -10488,7 +10519,9 @@ bool sub_42E9B0(AnimRunInfo* run_info)
         return false;
     }
 
-    if (sub_4B8040(obj)) {
+    bool instant = sub_4B8040(obj);
+    combat_log_movement(obj, run_info->path.max, instant);
+    if (instant) {
         loc = obj_field_int64_get(obj, OBJ_F_LOCATION);
         while (combat_action_points_get() > 0) {
             if (!sub_430FC0(run_info)) {
@@ -12877,6 +12910,17 @@ bool AGbeginAnimAttack(AnimRunInfo* run_info)
     return true;
 }
 
+/* Only real-time Expert attacks carry a burst count. The native frame
+ * loop otherwise bypasses the AI heartbeat until the target is dead. */
+static bool attack_repeat_allowed(AnimRunInfo* run_info, int64_t obj, int64_t target)
+{
+    int* remaining = &run_info->cur_stack_data->params[AGDATA_SCRATCH_VAL6].data;
+    if (*remaining == 0) return true;
+    if (*remaining <= 1 || !attack_still_valid(obj, target)) return false;
+    (*remaining)--;
+    return true;
+}
+
 // 0x432990
 bool AGupdateAnimAttack(AnimRunInfo* run_info)
 {
@@ -12939,7 +12983,8 @@ bool AGupdateAnimAttack(AnimRunInfo* run_info)
             && sub_432CF0(obj)
             && (obj_type == OBJ_TYPE_PC
                 || (obj_field_int32_get(obj, OBJ_F_NPC_FLAGS) & ONF_BACKING_OFF) == 0)
-            && sub_4294F0(obj, target_obj)) {
+            && sub_4294F0(obj, target_obj)
+            && attack_repeat_allowed(run_info, obj, target_obj)) {
             art_id = tig_art_id_frame_set(art_id, frame - 3);
             art_id = tig_art_id_rotation_set(art_id, object_rot(obj, target_obj));
             object_set_current_aid(obj, art_id);
@@ -12949,7 +12994,8 @@ bool AGupdateAnimAttack(AnimRunInfo* run_info)
             && sub_432CF0(obj)
             && (obj_type == OBJ_TYPE_PC
                 || (obj_field_int32_get(obj, OBJ_F_NPC_FLAGS) & ONF_BACKING_OFF) == 0)
-            && sub_4294F0(obj, target_obj)) {
+            && sub_4294F0(obj, target_obj)
+            && attack_repeat_allowed(run_info, obj, target_obj)) {
             art_id = tig_art_id_frame_set(art_id, frame - 3);
             art_id = tig_art_id_rotation_set(art_id, object_rot(obj, target_obj));
             object_set_current_aid(obj, art_id);
@@ -13868,8 +13914,9 @@ bool anim_goal_follow_obj(int64_t source_obj, int64_t target_obj)
         return false;
     }
 
-    if (obj_field_int32_get(source_obj, OBJ_F_TYPE) != OBJ_TYPE_NPC) {
-        tig_debug_printf("Anim: anim_goal_follow_obj: ERROR: Goal only valid on NPCs!\n");
+    bool npc = obj_field_int32_get(source_obj, OBJ_F_TYPE) == OBJ_TYPE_NPC;
+    if (!npc && (!player_is_local_pc_obj(source_obj) || !target_obj
+            || target_obj != modern_party_follow_target(source_obj, OBJ_HANDLE_NULL))) {
         return false;
     }
 
@@ -13895,7 +13942,7 @@ bool anim_goal_follow_obj(int64_t source_obj, int64_t target_obj)
     goal_data.params[AGDATA_TARGET_OBJ].obj = target_obj;
 
     range = 4;
-    if ((obj_field_int32_get(source_obj, OBJ_F_NPC_FLAGS) & ONF_AI_SPREAD_OUT) != 0) {
+    if (npc && (obj_field_int32_get(source_obj, OBJ_F_NPC_FLAGS) & ONF_AI_SPREAD_OUT) != 0) {
         range = 7;
     }
 
@@ -14013,6 +14060,11 @@ bool anim_goal_attack(int64_t attacker_obj, int64_t target_obj)
 // 0x434B00
 bool anim_goal_attack_ex(int64_t attacker_obj, int64_t target_obj, int sound_id)
 {
+    return anim_goal_attack_aimed(attacker_obj, target_obj, sound_id, HIT_LOC_TORSO, false);
+}
+
+bool anim_goal_attack_aimed(int64_t attacker_obj, int64_t target_obj, int sound_id, int hit_loc, bool realtime_ai)
+{
     int64_t weapon_obj;
     unsigned int spell_flags;
     unsigned int critter_flags2;
@@ -14077,7 +14129,9 @@ bool anim_goal_attack_ex(int64_t attacker_obj, int64_t target_obj, int sound_id)
         return false;
     }
 
+    goal_data.params[AGDATA_SCRATCH_VAL3].data = hit_loc;
     goal_data.params[AGDATA_SCRATCH_VAL5].data = sound_id;
+    goal_data.params[AGDATA_SCRATCH_VAL6].data = realtime_ai ? 3 : 0;
 
     if (!anim_goal_add(&goal_data, &stru_5A1908)) {
         sub_4364D0(attacker_obj);
@@ -14163,6 +14217,11 @@ bool anim_goal_knockback(int64_t target_obj, int rot, int range, int64_t source_
 // 0x434F80
 bool anim_goal_throw_item(int64_t obj, int64_t item_obj, int64_t target_loc)
 {
+    return anim_goal_throw_item_ex(obj, item_obj, target_loc, false);
+}
+
+bool anim_goal_throw_item_ex(int64_t obj, int64_t item_obj, int64_t target_loc, bool check_area)
+{
     AnimGoalData goal_data;
 
     ASSERT(item_obj != OBJ_HANDLE_NULL); // itemObj != OBJ_HANDLE_NULL
@@ -14181,6 +14240,7 @@ bool anim_goal_throw_item(int64_t obj, int64_t item_obj, int64_t target_loc)
 
     goal_data.params[AGDATA_TARGET_TILE].loc = target_loc;
     goal_data.params[AGDATA_SCRATCH_OBJ].obj = item_obj;
+    goal_data.params[AGDATA_SCRATCH_VAL6].data = check_area;
 
     if (sub_44E6F0(obj, &goal_data)) {
         return false;

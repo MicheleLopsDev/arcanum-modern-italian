@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Verify fresh installs and imported real-time settings before PC creation."""
 from pathlib import Path
+import shlex
 import os, re, subprocess, tempfile
 
 source = (Path(__file__).resolve().parents[1]/'source/src/game/combat.c').read_text()
@@ -25,7 +26,7 @@ static int64_t player_get_local_pc_obj(void){return pc;}
 static bool sub_424070(int64_t obj,int a,int b,int c){assert(obj);(void)a;(void)b;(void)c;interrupts++;return true;}
 static bool combat_critter_is_combat_mode_active(int64_t obj){(void)obj;return false;}
 static void combat_turn_based_end(void){}
-static bool combat_turn_based_start(void){return true;}
+static bool combat_turn_based_start(int64_t opener){assert(!opener);return true;}
 static int settings_get_value(int* s,int key){(void)s;return values[key];}
 void turn_based_changed(void);void fast_turn_based_changed(void);
 static void settings_set_value(int* s,int key,int value){
@@ -47,5 +48,5 @@ int main(void){
 '''
 with tempfile.TemporaryDirectory(prefix='arcanum-defaults-') as directory:
     p=Path(directory);(p/'test.c').write_text(code)
-    subprocess.run([os.environ.get('CC','cc'),'-std=c17','-Wall','-Wextra',str(p/'test.c'),'-o',str(p/'test')],check=True)
+    subprocess.run([*shlex.split(os.environ.get('CC','cc')),'-std=c17','-Wall','-Wextra',str(p/'test.c'),'-o',str(p/'test')],check=True)
     subprocess.run([str(p/'test')],check=True)

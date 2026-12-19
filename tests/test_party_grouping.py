@@ -1,5 +1,6 @@
 from pathlib import Path
 import os
+import shlex
 import subprocess
 import tempfile
 
@@ -24,8 +25,12 @@ static bool intgame_mode_set(int value){mode=value;return true;}
 static void dialog_speaker_set(int64_t value){(void)value;}
 #define OBJ_TYPE_NPC 1
 #define OBJ_F_FLAGS 4
+#define OBJ_F_NPC_FLAGS 5
+#define ONF_AI_WAIT_HERE 1
 #define OF_DESTROYED 1
 #define OF_EXTINCT 2
+#define OF_OFF 4
+static void combat_log_control(int64_t from,int64_t to,const char* why){assert(from==2&&to==1&&why);}
 #define OBJ_F_TYPE 1
 #define OBJ_F_CRITTER_FLAGS 2
 #define OBJ_F_SPELL_FLAGS 3
@@ -36,11 +41,12 @@ static void dialog_speaker_set(int64_t value){(void)value;}
 typedef struct {int64_t id;} ObjectID;
 typedef FILE TigFile;
 static bool combat,dialog,interruptible=true,alive=true,member=true;
-static int interruptions,flags,spells,object_flags,catchups;
+static int interruptions,flags,spells,object_flags,catchups,npc_flags;
 static bool ai_follower_release(int64_t obj,int64_t target){(void)obj;(void)target;catchups++;return false;}
 static bool obj_handle_is_valid(int64_t obj){return obj>=1&&obj<=3;}
 static int64_t player_get_local_pc_obj(void){return 1;}
 static int obj_field_int32_get(int64_t obj,int field){
+ if(field==OBJ_F_NPC_FLAGS)return npc_flags;
  if(field==OBJ_F_FLAGS)return object_flags;
  if(field==OBJ_F_TYPE)return obj==1?0:OBJ_TYPE_NPC;
  return field==OBJ_F_CRITTER_FLAGS?flags:spells;
@@ -52,28 +58,84 @@ static bool realtime;
 static bool combat_realtime_active(void){return realtime;}
 static bool combat_turn_based_is_active(void){return combat;}
 static bool dialog_ui_is_in_dialog(int64_t obj){(void)obj;return dialog;}
-static bool critter_is_active(int64_t obj){return obj&&alive;}
+static bool critter_is_active(int64_t obj){return obj&&alive&&!(object_flags&OF_OFF);}
 static bool sub_424070(int64_t obj,int a,int b,int c){(void)obj;(void)a;(void)b;(void)c;interruptions++;return interruptible;}
 static FILE* tig_file_fopen(const char* path,const char* mode){(void)path;return fopen("party.dat",mode);}
-#define tig_file_fread fread
+static bool simulate_short_read;
+static size_t tig_file_fread(void* value,size_t size,size_t count,TigFile* file){
+    return simulate_short_read?0:fread(value,size,count,file);
+}
+static const char* gamelib_save_read_refusal_detail(TigFile* stream,const char* unreadable,const char* truncated){
+    assert(stream);assert(!strcmp(unreadable,"modern-party.dat:unreadable"));
+    assert(!strcmp(truncated,"modern-party.dat:truncated"));
+    return simulate_short_read?unreadable:NULL;
+}
+static unsigned refusal_count;
+static void gamelib_save_log(const char* event,const char* detail){
+    assert(!strcmp(event,"load_refused"));
+    assert(!strcmp(detail,"modern-party.dat:unreadable"));
+    refusal_count++;
+}
 #define tig_file_fwrite fwrite
 #define tig_file_fclose fclose
+typedef uint64_t Uint64;
+static Uint64 now;
+static Uint64 SDL_GetTicks(void){return now;}
+static bool busy,paused;
+static int follows,stops,distance=6;
+static bool tig_net_is_active(void){return false;}
+static bool gamelib_in_load(void){return false;}
+static bool sub_45B300(void){return paused;}
+static bool dialog_ui_is_local_pc_in_dialog(void){return dialog;}
+static bool sub_423300(int64_t obj,void* id){assert(obj==1&&!id);return busy;}
+static void party_stop_following(int64_t obj){if(obj==1)stops++;}
+static int object_dist(int64_t obj,int64_t target){assert(obj==1&&target==2);return distance;}
+static bool anim_goal_follow_obj(int64_t obj,int64_t target){assert(obj==1&&target==2);follows++;return true;}
 ''' + body + r'''
 int main(void){
  assert(party_control_load());assert(!modern_party_detached(2));
  assert(!modern_party_set_grouped(3,false));
  assert(modern_party_set_grouped(2,false));assert(interruptions==1&&modern_party_detached(2));
  assert(modern_party_select(2)&&modern_party_selected()==2&&interruptions==1);
- mode=INTGAME_MODE_SKILL;assert(modern_party_select(0)&&mode==INTGAME_MODE_MAIN);assert(catchups==1);
+ mode=INTGAME_MODE_SKILL;assert(modern_party_select(0)&&mode==INTGAME_MODE_MAIN);assert(catchups==0);
  assert(modern_party_select(2));
  assert(party_control_save());party_detached_count=0;party_selected=0;
  assert(party_control_load()&&modern_party_detached(2)&&!modern_party_selected());
  assert(modern_party_select(2));combat=true;
  assert(!modern_party_selected()&&!modern_party_set_grouped(2,true));
  combat=false;realtime=true;
- assert(!modern_party_selected()&&!modern_party_select(2)&&!modern_party_detached(2));
+ assert(!modern_party_selected()&&modern_party_select(2)&&modern_party_selected()==2);
+ assert(!modern_party_detached(2)&&!modern_party_set_grouped(2,true));
+ assert(!modern_party_select(3)&&modern_party_selected()==2);
+ assert(modern_party_select(0)&&!modern_party_selected()&&catchups==0);
  realtime=false;assert(modern_party_detached(2));
  assert(modern_party_set_grouped(2,true)&&!modern_party_detached(2));
+ realtime=true;assert(modern_party_select(2)&&modern_party_selected()==2);
+ assert(interruptions==1&&party_detached_count==0);
+ flags=OCF_FLEEING;assert(!modern_party_selected()&&!modern_party_select(2));flags=0;
+ assert(modern_party_select(2));realtime=false;
+ assert(modern_party_selected()==2&&!modern_party_detached(2));
+ object_flags=OF_OFF;assert(!modern_party_selected());object_flags=0;assert(modern_party_selected()==2);
+ assert(modern_party_follow_target(1,0)==2 && modern_party_follow_target(3,1)==2);
+ assert(modern_party_follow_target(2,1)==0 && modern_party_follow_target(4,5)==5);
+ int64_t members[]={2,3};
+ paused=true;modern_party_follow_tick(members,2);paused=false;assert(!follows&&!stops);
+ busy=true;modern_party_follow_tick(members,2);busy=false;assert(!follows&&stops==1);
+ now=200;distance=4;modern_party_follow_tick(members,2);assert(!follows);
+ now=400;distance=6;modern_party_follow_tick(members,2);assert(follows==1);
+ now=410;modern_party_follow_tick(members,2);assert(follows==1);
+ assert(modern_party_set_grouped(2,false)&&modern_party_selected()==2);
+ modern_party_follow_tick(members,2);assert(follows==1&&stops==2);
+ assert(modern_party_follow_target(1,0)==0 && modern_party_follow_target(3,1)==1);
+ realtime=true;assert(modern_party_follow_target(1,0)==0);realtime=false;
+ assert(modern_party_set_grouped(2,true)&&modern_party_selected()==2);
+ modern_party_follow_tick(members,2);assert(follows==2);
+ npc_flags=ONF_AI_WAIT_HERE;assert(modern_party_follow_target(1,0)==0);npc_flags=0;
+ assert(modern_party_select(0)&&catchups==1);
+ assert(modern_party_select(2)&&!modern_party_detached(2)&&modern_party_follow_target(1,0)==2);
+ assert(modern_party_select(0)&&modern_party_follow_target(1,0)==0);
+ assert(modern_party_select(2));object_flags=OF_OFF;modern_party_follow_tick(members,2);
+ object_flags=0;assert(!modern_party_selected());
  dialog=true;assert(!modern_party_select(2));dialog=false;
  interruptible=false;assert(!modern_party_select(2)&&!modern_party_detached(2));
  interruptible=true;spells=OSF_MIND_CONTROLLED;assert(!modern_party_select(2));
@@ -84,12 +146,14 @@ int main(void){
  object_flags=0;
  assert(modern_party_set_grouped(2,true));assert(party_control_save());
  party_detached_count=1;assert(party_control_load()&&!modern_party_detached(2));
- FILE* corrupt=fopen("party.dat","wb");fputs("bad",corrupt);fclose(corrupt);
- assert(!party_control_load()&&party_detached_count==0);
+ assert(refusal_count==0);assert(party_control_save());
+ simulate_short_read=true;
+ assert(!party_control_load()&&party_detached_count==0&&refusal_count==1);
+ simulate_short_read=false;
  puts("PASS: grouping, selection, membership, combat/dialog guards and save/load");
 }
 '''
 with tempfile.TemporaryDirectory(prefix='arcanum-grouping-') as directory:
     p=Path(directory);(p/'test.c').write_text(code)
-    subprocess.run([os.environ.get('CC','cc'),'-std=c17','-Wall','-Wextra',str(p/'test.c'),'-o',str(p/'test')],check=True)
+    subprocess.run([*shlex.split(os.environ.get('CC','cc')),'-std=c17','-Wall','-Wextra',str(p/'test.c'),'-o',str(p/'test')],check=True)
     subprocess.run([str(p/'test')],cwd=p,check=True)

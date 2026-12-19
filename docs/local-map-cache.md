@@ -4,13 +4,15 @@ The engine renders the cache from the installed game scenery at one pixel per
 world pixel. It generates maps for locations that have an original local map;
 coverage depends on the installed modules and game data.
 
-## Automatic preparation
+## Preparing HD maps
 
-On Windows, macOS and Linux, the first launch prepares missing maps and displays
-a progress bar. No Python installation, compiler or additional download is
-needed. **Play now** or Escape stops preparation and opens the game with the
-original maps. The next launch resumes preparation, reusing completed tiles.
-Closing the window also stops generation.
+On Windows, macOS and Linux, Renaissance asks whether to generate missing maps
+at startup. Choose **Start generation** to begin or **Play now** to use the
+original maps. **Skip and don’t ask again** hides the startup prompt. Use the
+D-pad or arrow keys to select a choice and Confirm or Enter to accept it.
+
+During generation, choose **Play now** or press Escape to stop. You can resume
+from **Options → Graphics → HD maps**. Completed tiles are reused.
 
 The cache is stored in `modern-ui/local-maps/` inside the game folder, with a
 subfolder for each module, such as `Arcanum`. Allow approximately **8 GB** for
@@ -18,9 +20,8 @@ Arcanum and Vormantown, plus temporary working space. Actual size depends on the
 installed game data. Generated maps are local files and are not included in
 release packages.
 
-Deleting the cache causes preparation to run again at the next launch. You can
-choose **Play now** to continue using the original maps. If preparation fails,
-check the error code on screen and `modern-ui/.map-work/generation.log`.
+Deleting the cache restores the original maps. If preparation fails, check
+the error code on screen and `modern-ui/.map-work/generation.log`.
 
 ## Map content and display
 
@@ -49,9 +50,29 @@ trigger regeneration. Rewriting loose source files with identical contents does
 not invalidate the cache solely because their timestamps changed.
 
 Generation runs in a separate process using `modern-ui/.map-work/`. Archives are
-hard-linked when possible and copied otherwise; loose files are copied and saves
-are excluded. A lock prevents simultaneous generators from writing to the same
-cache. The working directory can be deleted while the game is closed.
+hard-linked when possible and copied otherwise. The generator copies loose
+files and excludes saves. A lock prevents simultaneous generators from writing to the same
+cache. The engine removes temporary staging folders when generation stops
+and checks for leftovers at startup. The work directory retains the log,
+progress, lock file and cache verification receipt.
+
+## Parallel encoding
+
+The engine renders one tile at a time and queues a copy of its pixels before
+reusing the render buffer. Rust workers compute all four zoom levels and call
+the same lossless PNG writer as the serial encoder. The queue holds at most one
+waiting tile per worker. Progress counts a tile only when all four files are
+ready. Each map waits for pending writes before publishing its completion marker.
+
+CMake enables parallel encoding when it finds Rust 1.65 or later and the target
+standard library. Set `-DARCANUM_RUST_MAPS=ON` to require it, or `OFF` for a
+C-only build. Cross-compiling with LLVM-MinGW uses the
+`x86_64-pc-windows-gnu` Rust target. The library is linked statically.
+
+The default worker count is the number of logical CPUs minus one, bounded
+between one and eight. Set `ARCANUM_MAP_THREADS` to a number from 1 to 8 to
+override it, or to 0 to use serial C encoding. The generation log records
+the encoder, staging and indexing times, tile count and total elapsed time.
 
 ## Command-line generation
 
@@ -100,6 +121,15 @@ Manifests must declare `roofs: true`.
 `tools/verify-map-cache.py` checks expected tiles, dimensions, PNG CRCs and the
 absence of textual PNG metadata. `tests/test_map_archive.py` checks compressed
 DAT reading and local-map identifiers in sectors.
+
+For a comparison, generate separate empty caches from identical game data.
+Verify each cache first, then compare the decoded RGB values with Pillow.
+
+```sh
+python3 tools/verify-map-cache.py /path/to/reference/local-maps
+python3 tools/verify-map-cache.py /path/to/candidate/local-maps
+python3 tools/compare-map-cache.py /path/to/reference/local-maps /path/to/candidate/local-maps
+```
 
 `tools/check-map-cache.c` loads a copied save in a test installation, captures
 the native map, checks the fallback without a cache, and checks that unexplored

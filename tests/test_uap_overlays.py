@@ -132,20 +132,22 @@ int main(void){
    assert(mkdir("modern-ui/language-packs/zz/global",0700)==0);
    assert(mkdir("modern-ui/language-packs/zz/module",0700)==0);
    language="zz";
-   added=removed=0;assert(modern_uap_load()&&modern_uap_spanish());
-   assert(added==10&&!strcmp(paths[8],UAP_SPANISH "global.dat")
-          &&!strcmp(paths[9],"modern-ui/language-packs/zz/global"));
-   added=removed=0;fail_at=4;assert(!modern_uap_module_load("Arcanum"));
-   assert(added==5&&removed==4&&!strcmp(removed_paths[0],UAP_SPANISH "module.dat"));
-   for(int i=0;i<4;i++)assert(!strcmp(removed_paths[i],paths[3-i]));
-   modern_uap_module_unload();assert(removed==4);
+   added=removed=0;assert(modern_uap_load()&&!modern_uap_spanish());
+   assert(added==9&&!strcmp(paths[8],"modern-ui/language-packs/zz/global"));
+   added=removed=0;fail_at=3;assert(!modern_uap_module_load("Arcanum"));
+   assert(added==4&&removed==3);
+   for(int i=0;i<3;i++)assert(!strcmp(removed_paths[i],paths[2-i]));
+   modern_uap_module_unload();assert(removed==3);
    added=removed=0;fail_at=-1;assert(modern_uap_module_load("Arcanum"));
-   assert(added==5&&!strcmp(paths[3],UAP_SPANISH "module.dat")
-          &&!strcmp(paths[4],"modern-ui/language-packs/zz/module"));
+   assert(added==4&&!strcmp(paths[3],"modern-ui/language-packs/zz/module"));
    assert(modern_uap_module_load("Vormantown"));
-   assert(added==6&&removed==5&&strstr(paths[5],"vormantown.patch9"));
-   for(int i=0;i<5;i++)assert(!strcmp(removed_paths[i],paths[4-i]));
-   modern_uap_module_unload();assert(removed==6);
+   assert(added==5&&removed==4&&strstr(paths[4],"vormantown.patch9"));
+   for(int i=0;i<4;i++)assert(!strcmp(removed_paths[i],paths[3-i]));
+   assert(modern_uap_module_load("Arcanum"));
+   assert(added==9&&removed==5&&!strcmp(removed_paths[4],paths[4]));
+   for(int i=0;i<4;i++)assert(!strcmp(paths[i],paths[i+5]));
+   modern_uap_module_unload();assert(removed==9);
+   language="off";added=removed=0;assert(modern_uap_load()&&!modern_uap_spanish()&&added==8);
    language=NULL;
    assert(rmdir("modern-ui/language-packs/zz/global")==0);
    assert(rmdir("modern-ui/language-packs/zz/module")==0);

@@ -41,7 +41,13 @@ static void check_retreat(int64_t pc,int64_t enemy)
         AnimPath path;
         if(!target_pick_at_screen_xy_ex((int)x,(int)y,&td,TGT_OBJECT|TGT_OBJ_NO_T_WALL|TGT_TILE,false)
             || !td.is_loc || td.loc!=to || !anim_preview_path(pc,to,false,&path))continue;
-        assert(anim_goal_attack(pc,enemy));
+        /* Taking over an ally can inherit the very attack we want to cancel. */
+        if(!anim_is_attacking(pc,NULL,enemy)){
+            AnimID current;AnimRunInfo* run;
+            if(sub_423300(pc,&current) && anim_id_to_run_info(&current,&run))
+                printf("Retreat: initial goal=%d\n",run->goals[0].type);
+            assert(anim_goal_attack(pc,enemy));
+        }
         for(int i=0;i<8;i++){tig_ping();gamelib_ping();modern_ui_tick();SDL_Delay(20);}
         assert(anim_is_attacking(pc,NULL,enemy));
         location_xy(to,&x,&y);x+=40;y+=20;
@@ -70,7 +76,7 @@ static void check_retreat(int64_t pc,int64_t enemy)
             tig_ping();gamelib_ping();modern_ui_tick();SDL_Delay(20);
         }
         assert(combat_realtime_active() && obj_field_int64_get(pc,OBJ_F_LOCATION)==to);
-        puts("PASS: live ground click interrupts attack and moves the hero");
+        puts("PASS: live ground click interrupts attack and moves the selected fighter");
         return;
     }
     assert(false);
@@ -81,13 +87,14 @@ static void verify_order(int64_t pc)
     int64_t order[128];
     int count=combat_turn_order(order,128);
     assert(tactical_active() && combat_is_turn_based() && count>1);
-    bool hero=false;
+    bool hero=false,current=false;
     for(int i=0;i<count;i++){
         assert(critter_is_active(order[i]));
         if(order[i]==pc)hero=true;
+        if(order[i]==combat_turn_based_whos_turn_get())current=true;
         for(int j=0;j<i;j++)assert(order[i]!=order[j]);
     }
-    assert(hero && combat_turn_based_whos_turn_get()==order[0]);
+    assert(hero && current);
 }
 
 int main(int argc,char** argv)
@@ -102,23 +109,60 @@ int main(int argc,char** argv)
     combat_companion_ai_set(false);combat_companion_ai_sync();
     combat_turn_based_whos_turn_set(ally);settle_ui();
     assert(combat_input_actor()==ally);
+    int64_t before[128],after[128];
+    int count=combat_turn_order(before,128),round=combat_turn_based_turn_get();
+    assert(combat_consume_action_points(ally,2));
+    int ally_ap=combat_action_points_get();
     capture(argv[3],"turns");
     SDL_FRect mode=action_rect(1112);
     held_binding(KB_MODE);
     assert(combat_realtime_active() && !tactical_active() && !combat_turn_based_whos_turn_get());
-    assert(!modern_party_selected() && !modern_party_select(ally) && !combat_player_controls(ally));
+    assert(modern_party_selected()==ally && combat_input_actor()==ally && combat_player_controls(ally));
     assert(!modern_follower_command_available(ally,0));
     held_click(1800);assert(combat_input_actor()==pc);
+    held_click(1800);assert(combat_input_actor()==ally);
+    if(party_count>1 && critter_is_active(party_members[1])){
+        held_click(1801);assert(combat_input_actor()==party_members[1]);
+        held_click(1800);assert(combat_input_actor()==ally);
+        puts("PASS: real-time control switched between two companions");
+    }
+    held_click(2730);assert(combat_input_actor()==pc);
+    held_click(1800);assert(combat_input_actor()==ally);
+    assert(player_get_local_pc_obj()==pc && !modern_party_detached(ally));
     capture(argv[3],"melee");
     assert(mode.x==action_rect(1112).x);
     held_click(1112);verify_order(pc);settle_ui();
-    assert(combat_player_controls(ally) && !combat_companion_ai_get());
+    assert(combat_input_actor()==ally && combat_player_controls(ally) && !combat_companion_ai_get());
+    assert(combat_action_points_get()==ally_ap && combat_turn_based_turn_get()==round);
+    assert(combat_turn_order(after,128)==count && !memcmp(before,after,count*sizeof(*after)));
+    combat_turn_based_whos_turn_set(pc);settle_ui();
+    assert(!combat_shared_turn_available(ally));
+    assert(combat_consume_action_points(pc,3));
+    int pc_ap=combat_action_points_get();
+    combat_companion_ai_set(true);combat_companion_ai_sync();
+    held_binding(KB_MODE);assert(combat_realtime_active() && combat_input_actor()==pc);
+    held_click(1800);assert(combat_input_actor()==ally);
+    held_binding(KB_MODE);verify_order(pc);settle_ui();
+    assert(combat_input_actor()==pc && combat_action_points_get()==pc_ap && combat_companion_ai_get());
+    assert(combat_player_controls(ally) && !combat_shared_turn_available(ally));
+    assert(combat_turn_order(after,128)==count && !memcmp(before,after,count*sizeof(*after)));
+    held_binding(KB_MODE);assert(combat_realtime_active());
+    assert(gamelib_save("SlotMode","Suspended round"));
+    assert(gamelib_load("SlotMode"));sub_5412D0();intgame_mode_set(INTGAME_MODE_MAIN);
+    pc=player_get_local_pc_obj();object_flags_unset(pc,OF_OFF);render_check(NULL);
+    assert(combat_realtime_active() && party_count>0);ally=party_members[0];
+    held_binding(KB_MODE);verify_order(pc);settle_ui();
+    assert(combat_input_actor()==pc && combat_action_points_get()==pc_ap && combat_turn_based_turn_get()==round);
+    combat_companion_ai_set(false);combat_companion_ai_sync();
+    combat_turn_based_whos_turn_set(ally);settle_ui();assert(combat_action_points_get()==ally_ap);
+    puts("PASS: toggles preserve initiative, automatic allies and spent AP across a real-time save");
     SDL_SetWindowSize(window,1024,768);update_geometry();capture(argv[3],"narrow-turns");
     held_click(1112);assert(combat_realtime_active());
+    assert(combat_input_actor()==ally);
     capture(argv[3],"narrow-melee");
     combat_critter_deactivate_combat_mode(pc);
-    assert(!combat_realtime_active() && !combat_is_turn_based() && modern_party_detached(ally));
-    assert(modern_party_set_grouped(ally,true));
+    assert(!combat_realtime_active() && !combat_is_turn_based() && !modern_party_detached(ally));
+    assert(modern_party_selected()==ally && modern_party_select(OBJ_HANDLE_NULL));
     assert(gamelib_save("SlotMode","Combat mode test"));
     assert(gamelib_load("SlotMode"));sub_5412D0();intgame_mode_set(INTGAME_MODE_MAIN);
     pc=player_get_local_pc_obj();object_flags_unset(pc,OF_OFF);
@@ -147,12 +191,21 @@ int main(int argc,char** argv)
         tig_ping();gamelib_ping();modern_ui_tick();SDL_Delay(20);
     }
     assert(ai_is_fighting(ally) && !combat_player_controls(ally));
+    held_click(1800);assert(combat_input_actor()==ally);
+    held_binding(KB_MODE);verify_order(pc);assert(combat_input_actor()==ally);
+    held_binding(KB_MODE);assert(combat_realtime_active() && combat_input_actor()==ally);
+    held_click(2730);assert(combat_input_actor()==pc);
     assert(anim_goal_attack(pc,enemy));modern_ui_tick();
     assert(anim_is_attacking(pc,NULL,enemy));
     held_binding(KB_MODE);verify_order(pc);
     assert(!anim_is_attacking(pc,NULL,enemy));
     held_binding(KB_MODE);assert(combat_realtime_active());
+    if(combat_input_actor()!=pc)held_click(2730);
+    assert(combat_input_actor()==pc);
     check_retreat(pc,enemy);
+    held_click(1800);assert(combat_input_actor()==ally);
+    check_retreat(ally,enemy);
+    assert(combat_input_actor()==ally && player_get_local_pc_obj()==pc);
     puts("PASS: modes, held shortcuts, companion AI, initiative, save/load, combat transitions and key pages");
     return 0;
 }

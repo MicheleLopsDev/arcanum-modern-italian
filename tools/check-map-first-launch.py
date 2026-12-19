@@ -52,8 +52,9 @@ for group in groups:
         assert not cache.exists()
         for count in (1, 2):
             result = subprocess.run([str(engine), '--modern-generate-maps', str(root), '1'], timeout=300)
-            log = (root/'modern-ui/.map-work/generation.log').read_text(errors='replace')
+            log = (root/'modern-ui/.map-work/generation.log').read_text(errors='replace').replace('\\', '/')
             assert result.returncode == 75, log[-4000:]
+            assert not list((root/'modern-ui/.map-work').glob('sandbox-*')), 'Staging files were left behind'
             for language in overlays:
                 assert f'uap-{language}/active/global/arcanum5.dat' in log
                 if language == 'fr':

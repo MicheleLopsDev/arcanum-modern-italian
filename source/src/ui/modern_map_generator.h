@@ -9,6 +9,7 @@ typedef struct ModernMapProgress {
 } ModernMapProgress;
 
 char* modern_maps_executable(const char* argv0);
+void modern_maps_cleanup(void);
 bool modern_maps_ready(void);
 bool modern_maps_cached_ready(void);
 SDL_Process* modern_maps_start(const char* executable);

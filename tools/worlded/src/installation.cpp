@@ -4,10 +4,33 @@
 #include <charconv>
 #include <set>
 #include <stdexcept>
+#ifdef __APPLE__
+#include <CoreFoundation/CoreFoundation.h>
+#endif
 
 namespace worlded {
 namespace fs = std::filesystem;
 namespace {
+std::string resource_key(const fs::path& relative) {
+    auto text = relative.generic_u8string();
+#ifdef __APPLE__
+    // macOS may return decomposed accents. Compose only the lookup key, keeping the disk path intact.
+    if (std::any_of(text.begin(), text.end(), [](unsigned char c) { return c >= 0x80; })) {
+        auto name = CFStringCreateWithFileSystemRepresentation(nullptr, text.c_str());
+        if (!name) throw std::runtime_error("Invalid resource path encoding");
+        auto composed = CFStringCreateMutableCopy(nullptr, 0, name);
+        CFRelease(name);
+        if (!composed) throw std::bad_alloc();
+        CFStringNormalize(composed, kCFStringNormalizationFormC);
+        const auto ok = CFStringGetCString(composed, text.data(), text.size() + 1, kCFStringEncodingUTF8);
+        CFRelease(composed);
+        if (!ok) throw std::runtime_error("Cannot normalize resource path");
+        text.resize(std::char_traits<char>::length(text.c_str()));
+    }
+#endif
+    return resource_name(utf8_cp1252(text));
+}
+
 std::string lower(std::string value) {
     for (char& c : value) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
     return value;
@@ -34,7 +57,7 @@ void Installation::add_directory(const fs::path& path) {
         // Do not traverse redirected folders or saved game files.
         if (it->is_symlink()) continue;
         if (!it->is_regular_file()) continue;
-        auto name = resource_name(utf8_cp1252(relative.generic_u8string()));
+        auto name = resource_key(relative);
         resources_[name].push_back({it->path(), {}, it->file_size(),{}});
     }
 }
@@ -49,7 +72,7 @@ Installation::Installation(const fs::path& game, const std::string& module) {
         if (!fs::is_directory(directory)) continue;
         for (fs::recursive_directory_iterator it(directory), end; it != end; ++it) {
             if (it->is_symlink() || !it->is_regular_file()) continue;
-            auto name = resource_name(utf8_cp1252(it->path().lexically_relative(game).generic_u8string()));
+            auto name = resource_key(it->path().lexically_relative(game));
             resources_[name].push_back({it->path(), {}, it->file_size(),{}});
         }
     }
@@ -138,7 +161,7 @@ std::size_t Installation::add_default_prototypes(const fs::path& directory) {
     std::size_t decoded=0,total=0;
     for (const auto& entry : fs::directory_iterator(directory)) {
         if (entry.is_symlink() || !entry.is_regular_file()) throw std::runtime_error("Invalid generated prototype file");
-        auto name=resource_name(utf8_cp1252(entry.path().filename().u8string()));
+        auto name=resource_key(entry.path().filename());
         if (fs::path(name).extension()!=".pro") throw std::runtime_error("Unexpected generated prototype extension");
         total+=entry.file_size();
         if(++decoded>10000 || total>resource_limit) throw std::runtime_error("Generated prototypes exceed the catalog limit");

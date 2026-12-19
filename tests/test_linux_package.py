@@ -47,6 +47,7 @@ class LinuxPackageTests(unittest.TestCase):
     def test_requires_only_system_libraries(self):
         valid = '0x1 (NEEDED) Shared library: [libm.so.6]\n0x1 (NEEDED) Shared library: [libc.so.6]\n'
         self.assertEqual(self.p.validate_dependencies(valid), ['libc.so.6', 'libm.so.6'])
+        self.p.validate_dependencies('0x1 (NEEDED) Shared library: [ld-linux-x86-64.so.2]')
         for extra in ('0x1 (NEEDED) Shared library: [libSDL3.so.0]',
                       '0x1 (NEEDED) Shared library: [libz.so.1]',
                       '0x1 (RUNPATH) Library runpath: [/home/builder/lib]'):
@@ -134,6 +135,7 @@ def verify_archive(path):
         assert metadata['target'] == 'linux-x86_64' and metadata['includes_game_data'] is False
         assert tuple(map(int, metadata['minimum_glibc'].split('.'))) <= (2, 35)
         required = {'arcanum-modern', 'renaissance-launcher', 'ArcanumModern/launcher/renaissance-launcher-ui', 'ArcanumModern/launcher/background.png', 'Play Arcanum Renaissance.sh'} | {'modern-ui/'+s for s in p.resources.ASSETS}
+        required |= {'ArcanumModern/licenses/Rust.txt', 'ArcanumModern/uap/uap-helper'}
         required |= {'ArcanumModern/lib/'+name for name in p.resources.MOVIE_LIBRARIES['linux']}
         assert required.issubset(names)
         for name in names:

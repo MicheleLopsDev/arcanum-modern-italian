@@ -4,6 +4,7 @@
 #include <stdbool.h>
 
 #define MAX_STRING 2000
+#define MES_LEGACY_BOOK_CAPACITY 4096
 
 typedef int mes_file_handle_t;
 #define MES_FILE_HANDLE_INVALID ((mes_file_handle_t)(-1))
@@ -14,6 +15,9 @@ typedef struct MesFileEntry {
 } MesFileEntry;
 
 bool mes_load(const char* path, mes_file_handle_t* mes_file_handle_ptr);
+/* Load a separate long-text view only for the four opt-in written UI files. */
+bool mes_load_written_document(const char* path, bool utf8, mes_file_handle_t* classic, mes_file_handle_t* modern);
+bool mes_load_repository(const char* repository, const char* path, const char* cache_key, mes_file_handle_t* handle);
 void mes_get_msg(mes_file_handle_t mes_file_handle, MesFileEntry* mes_file_entry);
 bool mes_find_first(mes_file_handle_t mes_file_handle, MesFileEntry* mes_file_entry);
 bool mes_find_next(mes_file_handle_t mes_file_handle, MesFileEntry* mes_file_entry);

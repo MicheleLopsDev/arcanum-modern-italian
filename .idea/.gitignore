@@ -15,7 +15,6 @@
 !gradle.xml
 !vcs.xml
 !encodings.xml
-!go.mod.xml
 !externalDependencies.xml
 !codeStyles/
 !codeStyles/*.xml

@@ -22,12 +22,19 @@ static bool party_can_dismiss(int64_t obj)
         && critter_can_command_familiar(obj);
 }
 static SDL_FRect party_menu_rect(void){return (SDL_FRect){114,party_menu_y,265,party_can_dismiss(party_menu_obj)?329:294};}
+static SDL_FRect party_player_rect(void)
+{
+    int rows=party_count>party_rows()?party_rows():party_count;
+    float width=fmaxf(94,text_measure(BUTTON_FONT,tr("Personnage","Player"))+20);
+    return (SDL_FRect){12,88+rows*party_row_height()+(party_count>party_rows()?28:0),width,28};
+}
 static bool party_region(float x,float y)
 {
     if(!party_visible())return false;
     /* Keep the footer inside the input region on partially filled pages. */
     int count=party_count>party_rows()?party_rows():party_count;
-    return (count>0 && inside((SDL_FRect){12,88,94,count*party_row_height()+(party_count>party_rows()?28:0)+(modern_party_selected()?30:0)},x,y))
+    return (count>0 && inside((SDL_FRect){12,88,94,count*party_row_height()+(party_count>party_rows()?28:0)},x,y))
+        || (modern_party_selected() && inside(party_player_rect(),x,y))
         || (party_menu_obj && inside(party_menu_rect(),x,y));
 }
 static void party_tick(void)
@@ -36,6 +43,7 @@ static void party_tick(void)
     if(!party_visible()){party_menu_obj=0;return;}
     if(combat_realtime_active())party_menu_obj=0;
     party_count=modern_followers_get(party_members,128);
+    modern_party_follow_tick(party_members,party_count);
     int pages=(party_count+party_rows()-1)/party_rows();
     if(party_page>=pages)party_page=pages>0?pages-1:0;
     if(party_menu_obj){
@@ -89,7 +97,9 @@ static void draw_party(void)
             SDL_FRect content={126,0,width-24,0};
             int rows=menu_paragraph(detail,content,0,GOLD);
             float height=rows*text_line_height()+16;
-            SDL_FRect tip={114,fmaxf(8,fminf(canvas_h-height-8,r.y+15)),width,height};
+            float tip_y=r.y+15;
+            if(tutorial_gamepad && modern_tutorial_active())tip_y=fmaxf(tip_y,canvas_h*0.42f);
+            SDL_FRect tip={114,fmaxf(8,fminf(canvas_h-height-8,tip_y)),width,height};
             hud_panel(tip);content.y=tip.y+8;content.h=height-16;
             menu_paragraph(detail,content,0,GOLD);
         }
@@ -100,8 +110,7 @@ static void draw_party(void)
         button((SDL_FRect){63,y,43,27},1931,">",-1,false,(party_page+1)*party_rows()<party_count);
     }
     if(modern_party_selected()){
-        int rows=party_count>party_rows()?party_rows():party_count;
-        button((SDL_FRect){12,88+rows*party_row_height()+(party_count>party_rows()?28:0),94,28},2730,tr("Personnage","Player"),-1,false,true);
+        button(party_player_rect(),2730,tr("Personnage","Player"),-1,false,true);
     }
     if(party_menu_obj){
         SDL_FRect r=party_menu_rect();hud_panel(r);
@@ -116,13 +125,23 @@ static void draw_party(void)
             tactical_button((SDL_FRect){r.x+8,r.y+288,r.w-16,31},1948,tr("Renvoyer le familier","Dismiss familiar"),false,true);
     }
 }
+static void party_control_portrait(int64_t obj)
+{
+    int64_t previous=combat_input_actor();
+    if(obj==previous)obj=OBJ_HANDLE_NULL;
+    bool changed=modern_party_select(obj);
+    int64_t actor=combat_input_actor();
+    combat_log_control(previous,actor,changed?"portrait":"portrait_rejected");
+    if(changed && actor)location_origin_set(obj_field_int64_get(actor,OBJ_F_LOCATION));
+}
+
 static bool party_action(int action)
 {
     if(action>=2800 && action<2928) {
         if(party_has_points(party_action_obj))modern_follower_command(party_action_obj,7);
         return true;
     }
-    if(action==2730){modern_party_select(0);location_origin_set(obj_field_int64_get(player_get_local_pc_obj(),OBJ_F_LOCATION));return true;}
+    if(action==2730){party_control_portrait(0);return true;}
     if(action>=2600 && action<2728){
         modern_party_set_grouped(party_action_obj,modern_party_detached(party_action_obj));return true;
     }
@@ -152,9 +171,7 @@ static bool party_action(int action)
         if(!combat_shared_turn_select(obj))tactical_camera_focus(obj,false);return true;
     }
     if(!tactical_active() && intgame_mode_get()==INTGAME_MODE_MAIN){
-        if(combat_realtime_active())return true;
-        if(modern_party_selected()==obj)modern_party_select(0);
-        else if(modern_party_select(obj))location_origin_set(obj_field_int64_get(obj,OBJ_F_LOCATION));
+        party_control_portrait(obj);
         return true;
     }
     if(tactical_active() && !combat_input_ready(combat_input_actor()))return true;

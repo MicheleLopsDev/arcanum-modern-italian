@@ -1,0 +1,10 @@
+[package]
+name = "map-tiles"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+path = "src/ui/map_tiles.rs"
+crate-type = ["staticlib"]

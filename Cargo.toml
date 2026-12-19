@@ -1,0 +1,29 @@
+[workspace]
+members = ["source", "shared", "tools/launcher", "tools/uap"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+publish = false
+
+[profile.release]
+strip = true
+
+[workspace.dependencies]
+renaissance-desktop = { path = "shared" }
+anyhow = "1"
+serde = {version = "1", features = ["derive"]}
+serde_json = "1"
+sha2 = "0.10"
+hex = "0.4"
+time = {version = "=0.3.41", features = ["formatting", "macros"]}
+regex = "1"
+tempfile = "3"
+zip = {version = "2.4", default-features = false, features = ["deflate"]}
+ureq = {version = "2.12", features = ["json", "proxy-from-env"]}
+encoding_rs = "0.8"
+libc = "0.2"
+url = "2"
+flate2 = "1"

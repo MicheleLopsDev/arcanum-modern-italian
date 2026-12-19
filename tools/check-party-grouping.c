@@ -52,11 +52,13 @@ int main(int argc,char** argv)
     int original_count=critter_num_followers(pc,false);
     ObjectID detached_id=obj_get_id(allies[0]);
     assert(modern_party_select(allies[0]));
+    assert(!modern_party_detached(allies[0]) && modern_party_follow_target(pc,0)==allies[0]);
+    assert(modern_party_set_grouped(allies[0],false));
     assert(modern_party_selected()==allies[0] && modern_party_detached(allies[0]));
     assert(critter_pc_leader_get(allies[0])==pc && critter_num_followers(pc,false)==original_count);
     assert(gamelib_save("Slot0097","Party grouping test"));
     assert(modern_party_set_grouped(allies[0],true));
-    assert(!modern_party_detached(allies[0]));
+    assert(!modern_party_detached(allies[0]) && modern_party_selected()==allies[0]);
     assert(gamelib_load("Slot0097"));
     sub_5412D0();
     pc=player_get_local_pc_obj();object_flags_unset(pc,OF_OFF);

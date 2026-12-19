@@ -16,11 +16,10 @@ static int sub_41E960(int a1);
 static bool sub_41F190(TigMessage* msg);
 static void sub_41F240(void);
 
-// 0x5A1064
-static const char* off_5A1064 = "art";
-
-// 0x5A1068
-static const char* off_5A1068 = "art\\missing.dat";
+// This generated cache belongs to the installation, not a mounted resource directory.
+static const char* name_missing_art_directory = "./art";
+static const char* name_missing_art_path = "./art/missing.dat";
+static const char* name_missing_art_legacy_path = "art\\missing.dat";
 
 // 0x5A106C
 static int dword_5A106C[] = {
@@ -517,7 +516,11 @@ bool name_missing_art_load(void)
     int expected_cnt;
     int actual_cnt;
 
-    stream = tig_file_fopen(off_5A1068, "rb");
+    stream = tig_file_fopen(name_missing_art_path, "rb");
+    if (stream == NULL) {
+        // Preserve read-only access to caches in existing resource repositories.
+        stream = tig_file_fopen(name_missing_art_legacy_path, "rb");
+    }
     if (stream == NULL) {
         return false;
     }
@@ -561,9 +564,9 @@ bool name_missing_art_save(void)
     TigFile* stream;
 
     cnt = sub_41D390();
-    tig_file_mkdir(off_5A1064);
+    tig_file_mkdir(name_missing_art_directory);
 
-    stream = tig_file_fopen(off_5A1068, "wb");
+    stream = tig_file_fopen(name_missing_art_path, "wb");
     if (stream == NULL) {
         return false;
     }

@@ -11,9 +11,19 @@ typedef struct ModernPadState {
     ModernPadVector left, right;
     bool left_trigger, right_trigger;
     bool initialized, active, focused, neutral;
-    bool enabled, rumble;
+    bool enabled, rumble, swap_confirm;
     int deadzone, cursor_speed;
 } ModernPadState;
+
+static inline SDL_GamepadButton modern_pad_confirm(const ModernPadState* pad)
+{
+    return pad->swap_confirm ? SDL_GAMEPAD_BUTTON_EAST : SDL_GAMEPAD_BUTTON_SOUTH;
+}
+
+static inline SDL_GamepadButton modern_pad_back(const ModernPadState* pad)
+{
+    return pad->swap_confirm ? SDL_GAMEPAD_BUTTON_SOUTH : SDL_GAMEPAD_BUTTON_EAST;
+}
 
 void modern_pad_init(ModernPadState* pad);
 void modern_pad_exit(ModernPadState* pad);

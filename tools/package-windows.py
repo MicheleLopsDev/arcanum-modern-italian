@@ -14,18 +14,19 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ('Book.ttf', 'Heading.ttf', 'FONT-LICENSE.txt', 'menu-background.png', 'main-menu.png', 'single-player.png',
-          'death-background.png', 'inventory-actions.png', 'skill-icons.png', 'hud-atlas.png', 'gamepad-wheel.png', 'confirmation.png', 'top-bar.png', 'bottom-bar.png', 'play-panel.png',
+          'death-background.png', 'inventory-actions.png', 'skill-icons.png', 'hud-atlas.png', 'top-bar.png', 'bottom-bar.png', 'play-panel.png',
           'control-icons.png', 'splash/splash1.png', 'splash/splash2.png', 'splash/splash3.png')
 SYSTEM_DLLS = set('kernel32.dll user32.dll winmm.dll advapi32.dll ole32.dll setupapi.dll shell32.dll '
                  'gdi32.dll oleaut32.dll imm32.dll version.dll ws2_32.dll bcrypt.dll comdlg32.dll '
                  'comctl32.dll shlwapi.dll secur32.dll rpcrt4.dll ntdll.dll ucrtbase.dll '
-                 'msvcrt.dll winspool.drv cfgmgr32.dll dwmapi.dll'.split())
+                 'msvcrt.dll winspool.drv cfgmgr32.dll dwmapi.dll userenv.dll bcryptprimitives.dll'.split())
 REQUIRED_GAME_FILES = {'arcanum1.dat', 'arcanum2.dat', 'arcanum3.dat', 'tig.dat', 'modules/arcanum.dat'}
 MOVIE_LIBRARIES = {'windows': ('avformat-62.dll', 'avcodec-62.dll', 'avutil-60.dll'),
                    'macos': ('libavformat.62.dylib', 'libavcodec.62.dylib', 'libavutil.60.dylib'),
                    'linux': ('libavformat.so.62', 'libavcodec.so.62', 'libavutil.so.60')}
 DEPENDENCY_SOURCE_HASHES = {
     'ffmpeg-8.1.3.tar.xz': '7138d28c96d9d3e3af4ee3d8cad72741f8ffb40da90c1112235dea3ecd3178a3',
+    '7z2606-src.tar.xz': 'a4e374c8f864f51df48c2cfd0e1413ec3b2ea030deae852d6a655402ebb61ac4',
     '7z2604-src.tar.xz': '9691944c0fe0d01bb49373a704fb983fd33bc98b1738695179dfbf99ac1734f6',
 }
 
@@ -46,12 +47,12 @@ def movie_files(build_dir, platform):
     return files
 
 
-def uap_files(platform):
+def uap_files(platform, *, macos_arch="arm64"):
     spec = importlib.util.spec_from_file_location('uap_builder', ROOT/'tools/build-uap.py')
     builder = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(builder)
     with tempfile.TemporaryDirectory(prefix='arcanum-uap-') as directory:
-        return builder.build(platform, Path(directory), ROOT/'build/uap-tools')
+        return builder.build(platform, Path(directory), ROOT/'build/uap-tools', macos_arch=macos_arch)
 
 
 def separate_dependency_sources(files, output, target, components=('ffmpeg', '7zip')):
@@ -62,7 +63,7 @@ def separate_dependency_sources(files, output, target, components=('ffmpeg', '7z
     url = f'https://github.com/adraenor/arcanum-modern/releases/download/v{version}/{name}'
     source_names = {
         'ffmpeg': ('ffmpeg-8.1.3.tar.xz', 'build-ffmpeg.py'),
-        '7zip': ('7z2604-src.tar.xz',),
+        '7zip': ('7z2606-src.tar.xz' if target == 'macos-x86_64' else '7z2604-src.tar.xz',),
     }
     sources, replacements, removed = {}, {}, []
     for component in components:
@@ -101,11 +102,11 @@ def separate_dependency_sources(files, output, target, components=('ffmpeg', '7z
     print(f'Created optional dependency sources: {destination}')
 
 
-def launcher_files(target="windows", build_dir=None):
+def launcher_files(target="windows", build_dir=None, *, macos_arch="arm64"):
     spec = importlib.util.spec_from_file_location('launcher_builder', ROOT/'tools/build-launcher.py')
     builder = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(builder)
-    return builder.files(target, build_dir)
+    return builder.files(target, build_dir, macos_arch=macos_arch)
 
 
 def house_files():
@@ -301,9 +302,11 @@ def package(exe, build_dir, output, include_game=None):
     toolchain = os.environ.get('LLVM_MINGW')
     if toolchain:
         tc = Path(toolchain)
-        files['ArcanumModern/licenses/llvm.txt'] = (tc/'LICENSE.TXT').read_bytes()
+        # Older local builds left untracked COPYING files in the parent directory.
+        notices = 'ArcanumModern/licenses/llvm-mingw/'
+        files[notices+'llvm.txt'] = (tc/'LICENSE.TXT').read_bytes()
         for p in (tc/'x86_64-w64-mingw32/share/mingw32').glob('COPYING*'):
-            files['ArcanumModern/licenses/'+p.name] = p.read_bytes()
+            files[notices+p.name] = p.read_bytes()
     git = ['git','-c',f'safe.directory={ROOT}','-C',str(ROOT)]
     revision = subprocess.check_output(git+['rev-parse','HEAD'],text=True).strip()
     dirty = bool(subprocess.check_output(git+['status','--porcelain'],text=True).strip())
