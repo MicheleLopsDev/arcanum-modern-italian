@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "revision": 5,
+  "revision": 6,
   "packs": [
     {
       "format": 1,
@@ -52,9 +52,9 @@
       "name": "Русский",
       "author": "Double G / Gentle_Giant (Grand Fix 1.3, co-author eml78), Thorn (Mini Fix GG2); Arcanum Renaissance contributors",
       "license": "See notices/credits.txt and notices/aid-mit.txt. Third-party terms are unchanged.",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "minimum": "2.6.0",
-      "maximum": "2.6.1",
+      "maximum": "2.99.99",
       "editions": [
         "en"
       ],
@@ -65,8 +65,8 @@
       ],
       "encoding": "utf-8",
       "repo": "ginkokun/arcanum-renaissance-russian-pack",
-      "asset": "arcanum-ru-1.0.1.zip",
-      "sha256": "687d2819e84a1ad3a5e19fa3fe4b7d5bbf0f690a44ac6c835a965e819413e964"
+      "asset": "arcanum-ru-1.0.2.zip",
+      "sha256": "2e0703b9b85016ae8121c8e7d69e42cc6634ea84b37cd6d32d35c223bf5efd1c"
     },
     {
       "format": 1,
@@ -74,9 +74,9 @@
       "name": "Українська",
       "author": "Artem Sylchuk (lu4nik, Arcanum UA); Arcanum Renaissance contributors",
       "license": "Arcanum UA text adaptation: CC BY-NC-SA 4.0; see notices/arcanum-ua.txt, notices/credits.txt and notices/aid-mit.txt.",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "minimum": "2.6.0",
-      "maximum": "2.6.1",
+      "maximum": "2.99.99",
       "editions": [
         "en"
       ],
@@ -87,8 +87,8 @@
       ],
       "encoding": "utf-8",
       "repo": "ginkokun/arcanum-renaissance-ukrainian-pack",
-      "asset": "arcanum-uk-1.0.1.zip",
-      "sha256": "a21c21c59aa5968e57f02cca4c3a1de1a2dabbd764ea46bd00f0fc5e18fc3296"
+      "asset": "arcanum-uk-1.0.2.zip",
+      "sha256": "50a50ba347a3448f3d8f45601f8abe086e6fd936fdb64bcd4960adc81199c2a2"
     }
   ]
 }
