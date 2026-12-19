@@ -201,7 +201,8 @@ bool tf_init(GameInitInfo* init_info)
     dword_6028C0 = tig_color_make(0, 0, 0);
 
     // Set up font creation parameters.
-    font_desc.flags = TIG_FONT_NO_ALPHA_BLEND | TIG_FONT_SHADOW;
+    /* tf_add has its own UTF-8/bitmap dispatch; do not decode its converted bytes again. */
+    font_desc.flags = TIG_FONT_NO_ALPHA_BLEND | TIG_FONT_SHADOW | TIG_FONT_BITMAP_ONLY;
     tig_art_interface_id_create(229, 0, 0, 0, &(font_desc.art_id));
 
     // Determine line height from font metrics.

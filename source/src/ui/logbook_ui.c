@@ -1142,7 +1142,7 @@ int logbook_ui_draw_text(char* buffer, tig_font_handle_t font, TigRect* rect, bo
             tig_debug_printf("Had to shorten logbook entry: %s\n", buffer);
         }
 
-        buffer[pos - 1] = '\0';
+        buffer[modern_ui_classic_trim_offset(buffer, pos)] = '\0';
         warned = true;
     }
 
