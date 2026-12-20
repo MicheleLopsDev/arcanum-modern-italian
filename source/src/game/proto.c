@@ -477,17 +477,133 @@ void sub_468800(void)
     }
 }
 
-// Generated `.pro` files are kept between launches, so pregen names stored in
-// them follow the language active when the files were created. Reapply the
-// names from the current `gamelevelname.mes`.
+// Built-in pregens are generated without a name, and the name is looked up in
+// the current language when the prototypes are loaded. Older generated `.pro`
+// files stored the name of the language active when they were created. Such a
+// name is replaced in memory only when the pregen still has its generated setup
+// and the name is blank or one of the official translations, so names given by
+// mods are kept. Neither the `.pro` files nor saves are rewritten.
+
+#define PREGEN_NAME_PACKS 32
+
+typedef struct PregenNameSources {
+    mes_file_handle_t base;
+    char* packs[PREGEN_NAME_PACKS];
+    int num_packs;
+} PregenNameSources;
+
+// Returns true if `text`, in `.mes` format, maps `num` to exactly `name`.
+static bool pregen_name_in_mes_text(const char* text, int num, const char* name)
+{
+    size_t length = strlen(name);
+    const char* pos = text;
+
+    while (*pos != '\0') {
+        if (pos[0] == '/' && pos[1] == '/') {
+            while (*pos != '\0' && *pos != '\n') pos++;
+            continue;
+        }
+        if (*pos++ != '{') continue;
+
+        char* end;
+        long value = strtol(pos, &end, 10);
+        if (end == pos || end[0] != '}' || end[1] != '{') continue;
+
+        const char* str = end + 2;
+        const char* close = strchr(str, '}');
+        if (close == NULL) break;
+        if (value == num && (size_t)(close - str) == length && strncmp(str, name, length) == 0) {
+            return true;
+        }
+        pos = close + 1;
+    }
+
+    return false;
+}
+
+static SDL_EnumerationResult SDLCALL pregen_name_add_pack(void* userdata, const char* dirname, const char* fname)
+{
+    PregenNameSources* sources = userdata;
+    char path[TIG_MAX_PATH];
+
+    if (fname[0] == '.') return SDL_ENUM_CONTINUE;
+    if (sources->num_packs == PREGEN_NAME_PACKS) return SDL_ENUM_SUCCESS;
+    if (snprintf(path, sizeof(path), "%s%s/global/mes/gamelevelname.mes", dirname, fname) >= (int)sizeof(path)) {
+        return SDL_ENUM_CONTINUE;
+    }
+
+    char* text = SDL_LoadFile(path, NULL);
+    if (text != NULL) sources->packs[sources->num_packs++] = text;
+    return SDL_ENUM_CONTINUE;
+}
+
+static void pregen_name_sources_load(PregenNameSources* sources)
+{
+    sources->num_packs = 0;
+    if (!mes_load_repository("arcanum3.dat", "mes/gamelevelname.mes", "base/gamelevelname.mes", &sources->base)) {
+        sources->base = MES_FILE_HANDLE_INVALID;
+    }
+    SDL_EnumerateDirectory("modern-ui/language-packs", pregen_name_add_pack, sources);
+}
+
+static void pregen_name_sources_unload(PregenNameSources* sources)
+{
+    if (sources->base != MES_FILE_HANDLE_INVALID) mes_unload(sources->base);
+    for (int index = 0; index < sources->num_packs; index++) SDL_free(sources->packs[index]);
+    sources->num_packs = 0;
+}
+
+static bool pregen_name_is_official(PregenNameSources* sources, int scheme, const char* name)
+{
+    MesFileEntry entry = { scheme, NULL };
+
+    if (sources->base != MES_FILE_HANDLE_INVALID && mes_search(sources->base, &entry)
+        && strcmp(entry.str, name) == 0) {
+        return true;
+    }
+    for (int index = 0; index < sources->num_packs; index++) {
+        if (pregen_name_in_mes_text(sources->packs[index], scheme, name)) return true;
+    }
+    return false;
+}
+
+// Returns true if the pregen still has the setup the generator gives it.
+static bool pregen_has_default_setup(int64_t obj, int description)
+{
+    static const int fields[] = {
+        OBJ_F_CRITTER_AUTO_LEVEL_SCHEME,
+        OBJ_F_CRITTER_PORTRAIT,
+        OBJ_F_CRITTER_INVENTORY_SOURCE,
+        OBJ_F_PC_BACKGROUND,
+        OBJ_F_PC_BACKGROUND_TEXT,
+    };
+    int64_t reference;
+    bool same = true;
+
+    obj_create_proto(OBJ_TYPE_PC, &reference);
+    sub_468930(reference, description);
+    for (size_t index = 0; index < sizeof(fields) / sizeof(fields[0]) && same; index++) {
+        same = obj_field_int32_get(obj, fields[index]) == obj_field_int32_get(reference, fields[index]);
+    }
+    same = same
+        && stat_base_get(obj, STAT_RACE) == stat_base_get(reference, STAT_RACE)
+        && stat_base_get(obj, STAT_GENDER) == stat_base_get(reference, STAT_GENDER);
+    obj_deallocate(reference);
+    return same;
+}
+
 static void proto_refresh_pregen_names(void)
 {
+    PregenNameSources sources;
     int description;
     int64_t obj;
     int scheme;
     const char* name;
     char* current;
     int refreshed = 0;
+    int kept = 0;
+
+    pregen_name_sources_load(&sources);
 
     for (description = dword_5B37FC[OBJ_TYPE_PC]; description < dword_5B384C[OBJ_TYPE_PC]; description++) {
         obj = obj_pool_perm_lookup(sub_468860(description));
@@ -507,16 +623,25 @@ static void proto_refresh_pregen_names(void)
 
         obj_field_string_get(obj, OBJ_F_PC_PLAYER_NAME, &current);
         if (current == NULL || strcmp(current, name) != 0) {
-            obj_field_string_set(obj, OBJ_F_PC_PLAYER_NAME, name);
-            refreshed++;
+            if (pregen_has_default_setup(obj, description)
+                && (current == NULL || current[0] == '\0' || pregen_name_is_official(&sources, scheme, current))) {
+                obj_field_string_set(obj, OBJ_F_PC_PLAYER_NAME, name);
+                refreshed++;
+            } else {
+                kept++;
+            }
         }
         if (current != NULL) {
             FREE(current);
         }
     }
 
-    if (refreshed != 0) {
-        tig_debug_printf("Proto: refreshed %d pregen names from the current language.\n", refreshed);
+    pregen_name_sources_unload(&sources);
+
+    if (refreshed != 0 || kept != 0) {
+        tig_debug_printf("Proto: set %d pregen names from the current language; kept %d custom names.\n",
+            refreshed,
+            kept);
     }
 }
 
@@ -549,7 +674,6 @@ void sub_468930(int64_t obj, int description)
     Script scr;
     tig_art_id_t art_id;
     unsigned int rgb;
-    const char* str;
 
     obj_field_int32_set(obj, OBJ_F_DESCRIPTION, description);
     scr.num = 0;
@@ -15764,10 +15888,6 @@ void sub_468930(int64_t obj, int description)
         case BP_MERWIN_TUMBLEBROOK:
             obj_field_int32_set(obj, OBJ_F_CRITTER_AUTO_LEVEL_SCHEME, 76);
             object_set_gender_and_race(obj, TIG_ART_CRITTER_BODY_TYPE_HALFLING, GENDER_MALE, RACE_HALFLING);
-            str = auto_level_scheme_name(obj_field_int32_get(obj, OBJ_F_CRITTER_AUTO_LEVEL_SCHEME));
-            if (str != NULL) {
-                obj_field_string_set(obj, OBJ_F_PC_PLAYER_NAME, str);
-            }
             obj_field_int32_set(obj, OBJ_F_CRITTER_PORTRAIT, 1017);
             obj_field_int32_set(obj, OBJ_F_CRITTER_INVENTORY_SOURCE, 108);
             obj_field_int32_set(obj, OBJ_F_PC_BACKGROUND, 39);
@@ -15777,10 +15897,6 @@ void sub_468930(int64_t obj, int description)
         case BP_GODFREY_CASTLEBURGER:
             obj_field_int32_set(obj, OBJ_F_CRITTER_AUTO_LEVEL_SCHEME, 77);
             object_set_gender_and_race(obj, TIG_ART_CRITTER_BODY_TYPE_HALFLING, GENDER_MALE, RACE_GNOME);
-            str = auto_level_scheme_name(obj_field_int32_get(obj, OBJ_F_CRITTER_AUTO_LEVEL_SCHEME));
-            if (str != NULL) {
-                obj_field_string_set(obj, OBJ_F_PC_PLAYER_NAME, str);
-            }
             obj_field_int32_set(obj, OBJ_F_CRITTER_PORTRAIT, 1002);
             obj_field_int32_set(obj, OBJ_F_CRITTER_INVENTORY_SOURCE, 24);
             obj_field_int32_set(obj, OBJ_F_PC_BACKGROUND, 40);
@@ -15790,10 +15906,6 @@ void sub_468930(int64_t obj, int description)
         case BP_HORACE_MCGINLEY:
             obj_field_int32_set(obj, OBJ_F_CRITTER_AUTO_LEVEL_SCHEME, 78);
             object_set_gender_and_race(obj, TIG_ART_CRITTER_BODY_TYPE_HUMAN, GENDER_MALE, RACE_HALF_ELF);
-            str = auto_level_scheme_name(obj_field_int32_get(obj, OBJ_F_CRITTER_AUTO_LEVEL_SCHEME));
-            if (str != NULL) {
-                obj_field_string_set(obj, OBJ_F_PC_PLAYER_NAME, str);
-            }
             obj_field_int32_set(obj, OBJ_F_CRITTER_PORTRAIT, 1032);
             obj_field_int32_set(obj, OBJ_F_CRITTER_INVENTORY_SOURCE, 20);
             obj_field_int32_set(obj, OBJ_F_PC_BACKGROUND, 41);
@@ -15803,10 +15915,6 @@ void sub_468930(int64_t obj, int description)
         case BP_MUCK_EVIL_EYE:
             obj_field_int32_set(obj, OBJ_F_CRITTER_AUTO_LEVEL_SCHEME, 79);
             object_set_gender_and_race(obj, TIG_ART_CRITTER_BODY_TYPE_HALF_OGRE, GENDER_MALE, RACE_HALF_OGRE);
-            str = auto_level_scheme_name(obj_field_int32_get(obj, OBJ_F_CRITTER_AUTO_LEVEL_SCHEME));
-            if (str != NULL) {
-                obj_field_string_set(obj, OBJ_F_PC_PLAYER_NAME, str);
-            }
             obj_field_int32_set(obj, OBJ_F_CRITTER_PORTRAIT, 1027);
             obj_field_int32_set(obj, OBJ_F_CRITTER_INVENTORY_SOURCE, 25);
             obj_field_int32_set(obj, OBJ_F_PC_BACKGROUND, 42);
@@ -15816,10 +15924,6 @@ void sub_468930(int64_t obj, int description)
         case BP_DREN_LELOR:
             obj_field_int32_set(obj, OBJ_F_CRITTER_AUTO_LEVEL_SCHEME, 80);
             object_set_gender_and_race(obj, TIG_ART_CRITTER_BODY_TYPE_ELF, GENDER_MALE, RACE_ELF);
-            str = auto_level_scheme_name(obj_field_int32_get(obj, OBJ_F_CRITTER_AUTO_LEVEL_SCHEME));
-            if (str != NULL) {
-                obj_field_string_set(obj, OBJ_F_PC_PLAYER_NAME, str);
-            }
             obj_field_int32_set(obj, OBJ_F_CRITTER_PORTRAIT, 1033);
             obj_field_int32_set(obj, OBJ_F_CRITTER_INVENTORY_SOURCE, 20);
             obj_field_int32_set(obj, OBJ_F_PC_BACKGROUND, 43);
@@ -15829,10 +15933,6 @@ void sub_468930(int64_t obj, int description)
         case BP_SOLOMON_DOONE:
             obj_field_int32_set(obj, OBJ_F_CRITTER_AUTO_LEVEL_SCHEME, 81);
             object_set_gender_and_race(obj, TIG_ART_CRITTER_BODY_TYPE_HUMAN, GENDER_MALE, RACE_HUMAN);
-            str = auto_level_scheme_name(obj_field_int32_get(obj, OBJ_F_CRITTER_AUTO_LEVEL_SCHEME));
-            if (str != NULL) {
-                obj_field_string_set(obj, OBJ_F_PC_PLAYER_NAME, str);
-            }
             obj_field_int32_set(obj, OBJ_F_CRITTER_PORTRAIT, 1005);
             obj_field_int32_set(obj, OBJ_F_CRITTER_INVENTORY_SOURCE, 22);
             obj_field_int32_set(obj, OBJ_F_PC_BACKGROUND, 44);
@@ -15842,10 +15942,6 @@ void sub_468930(int64_t obj, int description)
         case BP_MERIK_LUGGERTON:
             obj_field_int32_set(obj, OBJ_F_CRITTER_AUTO_LEVEL_SCHEME, 82);
             object_set_gender_and_race(obj, TIG_ART_CRITTER_BODY_TYPE_HUMAN, GENDER_MALE, RACE_HALF_ORC);
-            str = auto_level_scheme_name(obj_field_int32_get(obj, OBJ_F_CRITTER_AUTO_LEVEL_SCHEME));
-            if (str != NULL) {
-                obj_field_string_set(obj, OBJ_F_PC_PLAYER_NAME, str);
-            }
             obj_field_int32_set(obj, OBJ_F_CRITTER_PORTRAIT, 1030);
             obj_field_int32_set(obj, OBJ_F_CRITTER_INVENTORY_SOURCE, 20);
             obj_field_int32_set(obj, OBJ_F_PC_BACKGROUND, 45);
@@ -15855,10 +15951,6 @@ void sub_468930(int64_t obj, int description)
         case BP_LUGARD_BLOODSTONE:
             obj_field_int32_set(obj, OBJ_F_CRITTER_AUTO_LEVEL_SCHEME, 83);
             object_set_gender_and_race(obj, TIG_ART_CRITTER_BODY_TYPE_DWARF, GENDER_MALE, RACE_DWARF);
-            str = auto_level_scheme_name(obj_field_int32_get(obj, OBJ_F_CRITTER_AUTO_LEVEL_SCHEME));
-            if (str != NULL) {
-                obj_field_string_set(obj, OBJ_F_PC_PLAYER_NAME, str);
-            }
             obj_field_int32_set(obj, OBJ_F_CRITTER_PORTRAIT, 1020);
             obj_field_int32_set(obj, OBJ_F_CRITTER_INVENTORY_SOURCE, 24);
             obj_field_int32_set(obj, OBJ_F_PC_BACKGROUND, 46);
@@ -15868,10 +15960,6 @@ void sub_468930(int64_t obj, int description)
         case BP_VICTORIA_WARRINGTON:
             obj_field_int32_set(obj, OBJ_F_CRITTER_AUTO_LEVEL_SCHEME, 84);
             object_set_gender_and_race(obj, TIG_ART_CRITTER_BODY_TYPE_HUMAN, GENDER_FEMALE, RACE_HUMAN);
-            str = auto_level_scheme_name(obj_field_int32_get(obj, OBJ_F_CRITTER_AUTO_LEVEL_SCHEME));
-            if (str != NULL) {
-                obj_field_string_set(obj, OBJ_F_PC_PLAYER_NAME, str);
-            }
             obj_field_int32_set(obj, OBJ_F_CRITTER_PORTRAIT, 1025);
             obj_field_int32_set(obj, OBJ_F_CRITTER_INVENTORY_SOURCE, 23);
             obj_field_int32_set(obj, OBJ_F_PC_BACKGROUND, 47);
@@ -15881,10 +15969,6 @@ void sub_468930(int64_t obj, int description)
         case BP_BELAN_TSERAA:
             obj_field_int32_set(obj, OBJ_F_CRITTER_AUTO_LEVEL_SCHEME, 85);
             object_set_gender_and_race(obj, TIG_ART_CRITTER_BODY_TYPE_ELF, GENDER_FEMALE, RACE_ELF);
-            str = auto_level_scheme_name(obj_field_int32_get(obj, OBJ_F_CRITTER_AUTO_LEVEL_SCHEME));
-            if (str != NULL) {
-                obj_field_string_set(obj, OBJ_F_PC_PLAYER_NAME, str);
-            }
             obj_field_int32_set(obj, OBJ_F_CRITTER_PORTRAIT, 1024);
             obj_field_int32_set(obj, OBJ_F_CRITTER_INVENTORY_SOURCE, 22);
             obj_field_int32_set(obj, OBJ_F_PC_BACKGROUND, 48);
@@ -15894,10 +15978,6 @@ void sub_468930(int64_t obj, int description)
         case BP_CLARISSE_VORAK:
             obj_field_int32_set(obj, OBJ_F_CRITTER_AUTO_LEVEL_SCHEME, 86);
             object_set_gender_and_race(obj, TIG_ART_CRITTER_BODY_TYPE_HUMAN, GENDER_FEMALE, RACE_HALF_ORC);
-            str = auto_level_scheme_name(obj_field_int32_get(obj, OBJ_F_CRITTER_AUTO_LEVEL_SCHEME));
-            if (str != NULL) {
-                obj_field_string_set(obj, OBJ_F_PC_PLAYER_NAME, str);
-            }
             obj_field_int32_set(obj, OBJ_F_CRITTER_PORTRAIT, 1031);
             obj_field_int32_set(obj, OBJ_F_CRITTER_INVENTORY_SOURCE, 26);
             obj_field_int32_set(obj, OBJ_F_PC_BACKGROUND, 49);
@@ -15907,10 +15987,6 @@ void sub_468930(int64_t obj, int description)
         case BP_KEREE_MELANGE:
             obj_field_int32_set(obj, OBJ_F_CRITTER_AUTO_LEVEL_SCHEME, 87);
             object_set_gender_and_race(obj, TIG_ART_CRITTER_BODY_TYPE_HUMAN, GENDER_FEMALE, RACE_HALF_ELF);
-            str = auto_level_scheme_name(obj_field_int32_get(obj, OBJ_F_CRITTER_AUTO_LEVEL_SCHEME));
-            if (str != NULL) {
-                obj_field_string_set(obj, OBJ_F_PC_PLAYER_NAME, str);
-            }
             obj_field_int32_set(obj, OBJ_F_CRITTER_PORTRAIT, 1029);
             obj_field_int32_set(obj, OBJ_F_CRITTER_INVENTORY_SOURCE, 26);
             obj_field_int32_set(obj, OBJ_F_PC_BACKGROUND, 50);
