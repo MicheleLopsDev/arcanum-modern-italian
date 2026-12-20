@@ -49,18 +49,22 @@ typedef struct SectorListNode {
     /* 0018 */ struct SectorListNode* next;
 } SectorListNode;
 
+// The original 800x600 view spans at most 3x3 sectors. Zoomed-out views up to
+// 4096x4096 pixels can touch more, so rows and columns are sized for headroom.
+#define SECTOR_RECT_MAX 8
+
 typedef struct SectorRectRow {
-    /* 0000 */ int num_cols;
-    /* 0008 */ int64_t origin_locs[3];
-    /* 0020 */ int64_t sector_ids[3];
-    /* 0038 */ int tile_ids[3];
-    /* 0044 */ int num_hor_tiles[3];
-    /* 0050 */ int num_vert_tiles;
+    int num_cols;
+    int64_t origin_locs[SECTOR_RECT_MAX];
+    int64_t sector_ids[SECTOR_RECT_MAX];
+    int tile_ids[SECTOR_RECT_MAX];
+    int num_hor_tiles[SECTOR_RECT_MAX];
+    int num_vert_tiles;
 } SectorRectRow;
 
 typedef struct SectorRect {
-    /* 0000 */ int num_rows;
-    /* 0008 */ SectorRectRow rows[3];
+    int num_rows;
+    SectorRectRow rows[SECTOR_RECT_MAX];
 } SectorRect;
 
 typedef struct GameDrawInfo {
