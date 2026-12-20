@@ -65,7 +65,7 @@ typedef struct S64B870 {
 
 static void sub_5412E0(bool a1);
 static TigWindowModalDialogChoice mainmenu_ui_confirm(int num);
-static void sub_541830(char* dst, const char* src);
+static bool sub_541830(char* dst, size_t size, const char* src);
 static void sub_5418A0(char* str, TigRect* rect, tig_font_handle_t font, unsigned int flags);
 static void mainmenu_ui_create_mainmenu(void);
 static void mainmenu_ui_draw_version(void);
@@ -1282,7 +1282,9 @@ static tig_font_handle_t dword_64BC04[3];
 static tig_font_handle_t dword_64BC10[3];
 
 // 0x64BC1C
-static char byte_64BC1C[1000];
+// NOTE: Enlarged from 1000 bytes: UTF-8 translations (e.g. Cyrillic)
+// need about twice as many bytes as the original Windows-1252 text.
+static char byte_64BC1C[4000];
 
 // 0x64C004
 static MainMenuWindowType mainmenu_ui_window_stack[50];
@@ -2073,11 +2075,25 @@ void mainmenu_ui_push_window_stack(MainMenuWindowType window_type)
 }
 
 // 0x541830
-void sub_541830(char* dst, const char* src)
+bool sub_541830(char* dst, size_t size, const char* src)
 {
-    while (*src != '\0') {
+    char* start = dst;
+    char* end;
+    bool truncated;
+
+    if (size == 0) {
+        return *src != '\0';
+    }
+
+    end = dst + size - 1;
+    while (*src != '\0' && dst < end) {
         if (src[0] == '\\' && src[1] == 't') {
-            strcpy(dst, "    ");
+            // Keep the original behavior: four spaces followed by a
+            // terminator, so the drawn text ends at the "\t" escape.
+            if (end - dst < 5) {
+                break;
+            }
+            memcpy(dst, "    ", 5);
             dst += 5;
             src += 2;
         } else {
@@ -2085,7 +2101,28 @@ void sub_541830(char* dst, const char* src)
         }
     }
 
+    // Do not leave a truncated UTF-8 sequence at the end.
+    truncated = *src != '\0';
+    if (truncated) {
+        char* lead = dst;
+        unsigned char c;
+        int length;
+
+        while (lead > start && ((unsigned char)lead[-1] & 0xC0) == 0x80) {
+            lead--;
+        }
+        if (lead > start) {
+            c = (unsigned char)lead[-1];
+            length = (c & 0xE0) == 0xC0 ? 2 : (c & 0xF0) == 0xE0 ? 3 : (c & 0xF8) == 0xF0 ? 4 : 1;
+            if (length > 1 && dst - (lead - 1) < length) {
+                dst = lead - 1;
+            }
+        }
+    }
+
     *dst = '\0';
+
+    return truncated;
 }
 
 // 0x5418A0
@@ -2111,7 +2148,16 @@ void sub_5418A0(char* str, TigRect* rect, tig_font_handle_t font, unsigned int f
             *newline = '\0';
         }
 
-        sub_541830(byte_64BC1C, str);
+        if (sub_541830(byte_64BC1C, sizeof(byte_64BC1C), str)) {
+            static bool truncation_logged;
+
+            if (!truncation_logged) {
+                truncation_logged = true;
+                tig_debug_printf("MainMenu-UI: mmUITextWrite_func: text truncated to %zu bytes (source %zu bytes).\n",
+                    strlen(byte_64BC1C),
+                    strlen(str));
+            }
+        }
 
         chunk = byte_64BC1C;
         if ((flags & 0x1) != 0) {
@@ -2122,7 +2168,7 @@ void sub_5418A0(char* str, TigRect* rect, tig_font_handle_t font, unsigned int f
             tig_font_measure(&font_desc);
 
             if (font_desc.width > rect->width) {
-                pos = strlen(str);
+                pos = strlen(chunk);
                 while (pos > 0 && font_desc.width > rect->width) {
                     chunk[pos--] = '\0';
                     font_desc.width = 0;
@@ -2140,7 +2186,7 @@ void sub_5418A0(char* str, TigRect* rect, tig_font_handle_t font, unsigned int f
             tig_font_measure(&font_desc);
 
             if (font_desc.width > rect->width) {
-                pos = strlen(str);
+                pos = strlen(chunk);
                 while (pos > 0 && font_desc.width > rect->width) {
                     chunk++;
                     pos--;
