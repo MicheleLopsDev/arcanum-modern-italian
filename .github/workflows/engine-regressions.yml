@@ -97,6 +97,9 @@ jobs:
       - name: Check that Modern journal empty messages fit on the page
         if: ${{ !cancelled() }}
         run: python3 tests/test_journal_empty_text.py
+      - name: Check bounded main menu text copies
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_mainmenu_text_copy.py
       - name: Check party and shared-turn saves
         if: ${{ !cancelled() }}
         run: |
