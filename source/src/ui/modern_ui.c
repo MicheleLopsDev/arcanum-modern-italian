@@ -193,6 +193,7 @@ static void quickslot_hint(int slot,char* hint,size_t capacity,bool show_key);
 static void draw_pad_options(float x,float y,float w);
 static bool pad_options_action(int action);
 static bool pad_world_ready(void);
+static bool pad_target_locked(void);
 static bool pad_combat_preview(ModernCombatPreview* preview);
 /* The selected page is transient; deferred actions carry an absolute slot. */
 static SDL_Keymod hotbar_mods;

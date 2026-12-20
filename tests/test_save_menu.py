@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Exercise shared save/load indexing, default save naming and safe native save-name editing."""
 from pathlib import Path
-import os, subprocess, tempfile
+import os, shlex, subprocess, tempfile
 root=Path(__file__).resolve().parents[1]
 s=(root/'source/src/ui/mainmenu_ui.c').read_text(encoding='utf-8')
 body=s[s.index('static bool modern_mainmenu_save_screen(void)\n{'):s.index('const char* modern_mainmenu_save_location(')]
@@ -164,5 +164,5 @@ int main(void){
 '''
 with tempfile.TemporaryDirectory(prefix='arcanum-save-menu-') as folder:
  p=Path(folder);(p/'test.c').write_text(code)
- subprocess.run([os.environ.get('CC','cc'),'-std=c17','-Wall','-Wextra','-Werror',str(p/'test.c'),'-o',str(p/'test')],check=True)
+ subprocess.run([*shlex.split(os.environ.get('CC','cc')),'-std=c17','-Wall','-Wextra','-Werror',str(p/'test.c'),'-o',str(p/'test')],check=True)
  subprocess.run([str(p/'test')],check=True)

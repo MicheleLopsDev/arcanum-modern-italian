@@ -423,16 +423,29 @@ static bool pad_target_valid(int64_t actor)
         && pad_target!=actor && health_actor_visible(pad_target,&rect) && !critter_is_dead(pad_target);
 }
 
+static bool pad_target_locked(void)
+{
+    return gamepad.active && !pad_cursor_mode && pad_target_valid(combat_input_actor());
+}
+
 static void pad_cycle_target(void)
 {
     int64_t actor=combat_input_actor();if(!actor)return;
     ObjectList list;object_list_vicinity(actor,OBJ_TM_CRITTER,&list);
     int64_t candidates[128];int count=0;
+    bool turns=combat_turn_based_is_active();
+    bool fighting=turns || combat_critter_is_combat_mode_active(actor);
+    int early=0,skipped=0;
     for(ObjectNode* n=list.head;n && count<128;n=n->next) {
         int64_t obj=n->obj;TigRect rect;
         if(obj==actor || player_is_local_pc_obj(obj) || critter_pc_leader_get(obj)==player_get_local_pc_obj()
             || critter_is_dead(obj) || !health_actor_visible(obj,&rect))continue;
-        if(combat_critter_is_combat_mode_active(actor) && !combat_critter_is_combat_mode_active(obj))continue;
+        /* On the opening turn an enemy can already be attacking the party
+         * before its first action sets OCF_COMBAT_MODE_ACTIVE. */
+        if(fighting && !combat_critter_is_combat_mode_active(obj)) {
+            if(!turns || !combat_attacks_party(obj,actor)){skipped++;continue;}
+            early++;
+        }
         candidates[count++]=obj;
     }
     object_list_destroy(&list);
@@ -443,6 +456,11 @@ static void pad_cycle_target(void)
     pad_target=count?candidates[next]:0;
     if(pad_target)pad_target_id=obj_get_id(pad_target);
     pad_cursor_mode=false;pad_target_stick_blocked=true;
+    if(turns) {
+        tactical_has_preview=false;
+        tactical_preview_time=0;
+        modern_pad_log("target-turn-inactive",early,skipped);
+    }
     modern_pad_log("target-cycle",count,count?next:-1);
 }
 
@@ -1110,28 +1128,33 @@ static void pad_draw(void)
     pad_collect_focus();
     if(!gamepad.active || !gamepad.enabled || !gamepad.device)return;
     if(pad_radial || pad_binding.type){pad_draw_wheel();return;}
-    if(pad_modal() && !((confirming_menu || tutorial_choosing) && confirmation_texture) && !pad_cursor_mode && pad_focus_index>=0) {
+    bool modal=pad_modal();
+    if(modal && !((confirming_menu || tutorial_choosing) && confirmation_texture) && !pad_cursor_mode && pad_focus_index>=0) {
         SDL_FRect r=pad_focus_nodes[pad_focus_index].rect;
         r.x-=3;r.y-=3;r.w+=6;r.h+=6;outline(r,(SDL_Color){255,227,151,255});
         r.x-=1;r.y-=1;r.w+=2;r.h+=2;outline(r,GOLD);
     }
-    if(!pad_modal() && pad_target_valid(combat_input_actor())) {
+    int64_t actor=modal?0:combat_input_actor();
+    bool combat=!modal && (combat_turn_based_is_active() || combat_critter_is_combat_mode_active(player_get_local_pc_obj()));
+    SDL_FRect selection={0};
+    if(actor && pad_target_valid(actor)) {
         TigRect target;object_get_rect(pad_target,0,&target);
         float sx=canvas_w/hrp_iso_window_width_get(),sy=canvas_h/hrp_iso_window_height_get();
-        pad_draw_silhouette(pad_target,target,sx,sy,GOLD);
-    } else if(!pad_modal())pad_draw_interaction();
-    bool modal=pad_modal();
+        selection=(SDL_FRect){target.x*sx,target.y*sy,target.width*sx,target.height*sy};
+        pad_draw_silhouette(pad_target,target,sx,sy,combat?(SDL_Color){228,32,24,255}:GOLD);
+    } else if(!modal)pad_draw_interaction();
     bool inv_panel=native_panel()==2;
     ModernInventory inv_state={0};
     bool inv_single=inv_panel && modern_inventory_state(&inv_state) && inv_state.mode==INVEN_UI_MODE_INVENTORY;
     bool inv_member_switch=inv_single && !combat_turn_based_is_active() && !combat_realtime_active() && party_count>0;
     bool binding=inv_panel || native_panel()==5;
-    bool combat=!modal && combat_critter_is_combat_mode_active(player_get_local_pc_obj());
     float width=modal?((pad_options() || pad_sheet())?fminf(1160,canvas_w-24):inv_panel?fminf(1200,canvas_w-24):binding?740:native_panel()==3?980:360):fminf(1200,canvas_w-24);
     float x=(canvas_w-width)/2;
     /* The tactical maintained-spells panel occupies y=82..146. */
     float y=modal?8:tactical_active()?154:top_bar_rect(0,0,0,TOP_BAR_SOURCE_HEIGHT).h+8;
-    SDL_FRect strip={x,y,width,modal?40:76};if(modal)fill(strip,(SDL_Color){12,9,7,220});
+    if(combat && SDL_HasRectIntersectionFloat(&selection,&(SDL_FRect){x,y,width,76}))
+        y=selection.y+selection.h+6;
+    if(modal)fill((SDL_FRect){x,y,width,40},(SDL_Color){12,9,7,220});
     float first=modal?x:x+(width-(combat?980:360))/2;
     pad_glyph((SDL_FRect){first+8,y+6,28,28},modern_pad_confirm(&gamepad));
     button_label(0,modal?tr("Valider","Confirm"):pad_aiming()?tr("Viser","Target"):combat?tr("Attaquer","Attack"):tr("Interagir","Interact"),(SDL_FRect){first+44,y+2,125,36},true,GOLD);

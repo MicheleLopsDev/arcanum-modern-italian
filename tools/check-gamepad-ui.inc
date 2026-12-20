@@ -411,7 +411,13 @@ static void check_gamepad_ui(void)
         pad_world_ready(),combat_input_ready(pc),modern_combat_input_blocked(),(long long)pad_target,(long long)enemy,(long long)combat_input_actor());
     assert(pad_target==enemy);
     int64_t second_enemy;assert(object_create(sub_4685A0(BP_BASIC_MALE_NPC),location_make(33,32),&second_enemy));
-    combat_critter_activate_combat_mode(second_enemy);check_pad_frame(NULL);
+    /* Before its first turn, only an NPC already attacking the party belongs in the cycle. */
+    assert(!combat_critter_is_combat_mode_active(second_enemy));
+    check_pad_tap(SDL_GAMEPAD_BUTTON_RIGHT_STICK);assert(pad_target==enemy);
+    int flags_before=obj_field_int32_get(second_enemy,OBJ_F_NPC_FLAGS);
+    obj_field_handle_set(second_enemy,OBJ_F_NPC_COMBAT_FOCUS,pc);
+    obj_field_int32_set(second_enemy,OBJ_F_NPC_FLAGS,flags_before|ONF_FIGHTING);
+    assert(combat_attacks_party(second_enemy,pc) && !combat_critter_is_combat_mode_active(second_enemy));
     /* A stick click must take ownership from a pointer parked over the HUD,
      * including a simultaneous stick deflection held through release. */
     pad_cursor_mode=true;mouse_x=canvas_w/2;mouse_y=canvas_h-10;
@@ -419,9 +425,15 @@ static void check_gamepad_ui(void)
     check_pad_tap(SDL_GAMEPAD_BUTTON_RIGHT_STICK);
     assert(pad_target==second_enemy && !pad_cursor_mode);
     SDL_Delay(120);check_pad_frame(NULL);assert(pad_target==second_enemy && !pad_cursor_mode);
+    assert(tactical_has_preview && tactical_preview.target==second_enemy);
+    assert(pad_silhouette_tint==0xe42018ffu);
     assert(SDL_SetJoystickVirtualAxis(check_pad_joystick,SDL_GAMEPAD_AXIS_RIGHTX,0));check_pad_frame(NULL);
     check_pad_tap(SDL_GAMEPAD_BUTTON_RIGHT_STICK);assert(pad_target==enemy && !pad_cursor_mode);
     ModernCombatPreview preview;assert(pad_combat_preview(&preview) && preview.target==enemy);
+    assert(tactical_has_preview && tactical_preview.target==enemy);
+    obj_field_int32_set(second_enemy,OBJ_F_NPC_FLAGS,flags_before);
+    obj_field_handle_set(second_enemy,OBJ_F_NPC_COMBAT_FOCUS,OBJ_HANDLE_NULL);
+    combat_critter_activate_combat_mode(second_enemy);
     check_pad_frame("gamepad-combat-target-1280x800");
     assert(SDL_SetWindowSize(window,800,600));text_scale=150;check_pad_frame("gamepad-combat-help-800x600-150");
     assert(SDL_SetWindowSize(window,1280,800));text_scale=100;check_pad_frame(NULL);
