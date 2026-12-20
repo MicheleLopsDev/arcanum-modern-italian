@@ -19,6 +19,3 @@ zip.workspace = true
 ureq.workspace = true
 encoding_rs.workspace = true
 flate2.workspace = true
-aes = "0.8"
-ctr = "0.9"
-base64 = "0.22"
