@@ -15,7 +15,7 @@ walk = source[source.index('typedef struct FollowWalk'):source.index('\nvoid mod
 # Keep this focused keyboard harness independent of SDL and rendering.
 pad_start=walk.index('static float pad_stick_angle(')
 pad_end=walk.index('static void follow_walk_tick(void)',pad_start)
-walk=walk[:pad_start]+'static bool pad_walk_tick(void){return false;}\n'+walk[pad_end:]
+walk=walk[:pad_start]+'static bool pad_walk_tick(void){if(pad_taking_over)return true;if(pad_was_taking_over){pad_was_taking_over=false;follow_walk_stop();}return false;}\n'+walk[pad_end:]
 code = r'''
 #include <assert.h>
 #include <stdbool.h>
@@ -31,6 +31,7 @@ enum {AG_MOVE_TO_TILE,AG_RUN_TO_TILE,AG_ATTEMPT_MOVE,AGDATA_TARGET_TILE=0,OBJ_F_
 static int64_t selected,positions[4]={0,100,200,300};
 static int offsets[4][2];
 static bool active=true,allowed=true,keys[4],valid[4]={false,true,true,true},path_ok=true;
+static bool pad_taking_over,pad_was_taking_over;
 static unsigned follow_walk_taps;
 static Uint64 now=1000;
 static AnimRunInfo anim_run_info[4];
@@ -95,6 +96,18 @@ int main(void){
  assert(!follow_walk.pc && interrupted[1]==1);
  assert(anim_run_info[1].path.max==3 && (anim_run_info[1].path.flags&0x04)==0);
  assert(anim_run_info[1].path.field_F0==103);
+ /* Keyboard -> gamepad takeover -> keyboard resumption in the same direction has no stale cooldown. */
+ positions[1]=100;offsets[1][0]=0;offsets[1][1]=0;
+ keys[0]=true;now+=200;follow_walk_tick();assert(follow_walk.pc==1);
+ pad_taking_over=true;pad_was_taking_over=true;positions[1]=102;now+=16;follow_walk_tick();
+ pad_taking_over=false;int before_resume=commands[1];now+=16;follow_walk_tick();
+ assert(follow_walk.pc==1 && commands[1]==before_resume+1);
+ /* Mouse click-to-move replacing the active walk is never cancelled when WASD is released. */
+ anim_run_info[1].goals[0].params[0].loc=150;
+ int before_mouse_release=commands[1],before_mouse_interrupt=interrupted[1];
+ keys[0]=false;now+=16;follow_walk_tick();
+ assert(!follow_walk.pc && anim_run_info[1].goals[0].params[0].loc==150);
+ assert(commands[1]==before_mouse_release && interrupted[1]==before_mouse_interrupt);
  /* Rotation is bounded and preserves errno even when the directory is absent. */
  FILE* f=fopen("ArcanumModern/follow-input.log","wb");assert(f);
  assert(!fseek(f,1024*1024-1,SEEK_SET));fputc('x',f);fclose(f);

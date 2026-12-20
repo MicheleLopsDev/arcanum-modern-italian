@@ -2401,6 +2401,11 @@ static void menu_name_focus(bool focus)
     name_focused=focus;name_replace=focus;
     if(focus)SDL_StartTextInput(window);else SDL_StopTextInput(window);
 }
+static void menu_save_name_focus(void)
+{
+    menu_name_focus(true);
+    if(modern_mainmenu_save_name_is_manual())name_replace=false;
+}
 
 #include "modern_name_input.inc"
 
@@ -2427,7 +2432,7 @@ static bool creation_menu_action(int action)
     }
     if(action==522) {
         if(type==MM_WINDOW_NEW_CHAR)menu_name_focus(!name_focused);
-        else if(type==MM_WINDOW_SAVE_GAME && sub_5496C0(type)->selected_index==0)menu_name_focus(true);
+        else if(type==MM_WINDOW_SAVE_GAME && sub_5496C0(type)->selected_index==0)menu_save_name_focus();
         return true;
     }
     if(action==520 || action==521) {
@@ -2443,7 +2448,7 @@ static bool creation_menu_action(int action)
     }
     if(type==MM_WINDOW_LOAD_GAME || type==MM_WINDOW_SAVE_GAME) {
         if(action>=550 && action<558) {modern_mainmenu_save_select(save_page*8+action-550);thumbnail_index=-2;
-            if(type==MM_WINDOW_SAVE_GAME && sub_5496C0(type)->selected_index==0)menu_name_focus(true);return true;}
+            if(type==MM_WINDOW_SAVE_GAME && sub_5496C0(type)->selected_index==0)menu_save_name_focus();return true;}
         if(action==560 || action==561) {
             int pages=(sub_5496C0(type)->cnt+7)/8;
             save_page+=action==560?-1:1;
@@ -2606,18 +2611,15 @@ static void follow_render_clear(void)
 
 void modern_follow_camera_tick(void)
 {
-    static Uint64 last;
     static CameraMotion motion;
     if (!modern_follow_camera_active()) {
         follow_render_clear();
-        last=0;
         motion=(CameraMotion){0};
         return;
     }
     int64_t pc=follow_control_actor();
     if (!pc) {
         follow_render_clear();
-        last=0;
         motion=(CameraMotion){0};
         return;
     }
@@ -2635,7 +2637,6 @@ void modern_follow_camera_tick(void)
     dy-=obj_field_int32_get(pc,OBJ_F_OFFSET_Y);
 
     Uint64 now=SDL_GetTicksNS();
-    last=now;
     int64_t origin_x,origin_y;
     location_origin_get(&origin_x,&origin_y);
     double target_x,target_y;
@@ -2659,8 +2660,6 @@ void modern_follow_camera_tick(void)
     int64_t step_x=cam_x+center_x-origin_x;
     int64_t step_y=cam_y+center_y-origin_y;
     bool large_jump=llabs(step_x)>=hrp_iso_window_width_get() || llabs(step_y)>=hrp_iso_window_height_get();
-    int new_dx=large_jump ? 0 : (int)SDL_clamp(raw_x-cam_x,-48,48);
-    int new_dy=large_jump ? 0 : (int)SDL_clamp(raw_y-cam_y,-48,48);
     if (!large_jump && (step_x || step_y)) {
         if (follow_last_drawn_rect.width > 0 && follow_last_drawn_rect.height > 0) {
             iso_invalidate_rect(&follow_last_drawn_rect);
@@ -2674,6 +2673,8 @@ void modern_follow_camera_tick(void)
     location_origin_get(&after_x,&after_y);
     int64_t actual_dx=after_x-origin_x;
     int64_t actual_dy=after_y-origin_y;
+    int new_dx=(large_jump || (step_x && !actual_dx)) ? 0 : (int)SDL_clamp(raw_x-cam_x,-48,48);
+    int new_dy=(large_jump || (step_y && !actual_dy)) ? 0 : (int)SDL_clamp(raw_y-cam_y,-48,48);
     int prev_dx=follow_render_dx;
     int prev_dy=follow_render_dy;
     int64_t prev_actor=follow_render_actor;
@@ -2805,7 +2806,7 @@ void modern_ui_menu_tick(void)
             if(type==MM_WINDOW_SAVE_GAME) {
                 if(selected<0)selected=0;
                 modern_mainmenu_save_select(selected);
-                if(selected==0)menu_name_focus(true);
+                if(selected==0)menu_save_name_focus();
             }
             save_page=selected>=0?selected/8:0;
         }
@@ -3537,7 +3538,7 @@ static bool handle_ui_event(SDL_Event* event)
                     int selected=sub_5496C0(type)->selected_index;
                     if(event->key.scancode==SDL_SCANCODE_UP && selected>0) {
                         modern_mainmenu_save_select(selected-1);save_page=(selected-1)/8;thumbnail_index=-2;
-                        if(type==MM_WINDOW_SAVE_GAME && selected-1==0)menu_name_focus(true);
+                        if(type==MM_WINDOW_SAVE_GAME && selected-1==0)menu_save_name_focus();
                     } else if(event->key.scancode==SDL_SCANCODE_DOWN && selected+1<sub_5496C0(type)->cnt) {
                         modern_mainmenu_save_select(selected+1);save_page=(selected+1)/8;thumbnail_index=-2;
                     } else if(event->key.scancode==SDL_SCANCODE_RETURN
@@ -3946,10 +3947,16 @@ static bool pad_walk_tick(void)
 
 static void follow_walk_tick(void)
 {
-    if(pad_walk_tick()){follow_walk_taps=0;return;}
     static Uint64 retry_at;
     static int previous_direction=-1;
     static int64_t previous_actor;
+    if(pad_walk_tick()){
+        follow_walk_taps=0;
+        previous_direction=-1;
+        previous_actor=0;
+        retry_at=0;
+        return;
+    }
     int64_t pc=follow_control_actor();
     unsigned held=0,taps=follow_walk_taps;
     follow_walk_taps=0;

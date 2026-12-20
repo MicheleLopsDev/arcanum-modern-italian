@@ -95,6 +95,7 @@ const char* modern_mainmenu_save_name(int index);
 void modern_mainmenu_save_select(int index);
 const char* modern_mainmenu_save_description(void);
 void modern_mainmenu_save_description_set(const char* name);
+bool modern_mainmenu_save_name_is_manual(void);
 struct GameSaveInfo;
 const struct GameSaveInfo* modern_mainmenu_save_info(void);
 const char* modern_mainmenu_save_location(void);
