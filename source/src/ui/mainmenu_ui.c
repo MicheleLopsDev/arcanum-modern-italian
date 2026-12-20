@@ -5,6 +5,7 @@
 #include "ui/modern_ui.h"
 
 #include <stdio.h>
+#include <time.h>
 
 #include "game/area.h"
 #include "game/background.h"
@@ -108,6 +109,7 @@ static void sub_544210(void);
 static void sub_544250(void);
 static void sub_544290(void);
 static bool mainmenu_ui_save_game_handle_delete(void);
+static void modern_mainmenu_fill_default_save_name(void);
 static void mainmenu_ui_last_save_create(void);
 static void mainmenu_ui_intro_create(void);
 static void mainmenu_ui_credits_create(void);
@@ -1901,7 +1903,11 @@ void modern_mainmenu_save_select(int index)
     if (!modern_mainmenu_save_screen()) return;
     bool saving = mainmenu_ui_window_type == MM_WINDOW_SAVE_GAME;
     if (index < 0 || index >= (int)mainmenu_ui_gsl.count + saving) return;
+    int previous_selected = main_menu_window_info[mainmenu_ui_window_type]->selected_index;
     main_menu_window_info[mainmenu_ui_window_type]->selected_index = index;
+    if (saving && index == 0 && (previous_selected != 0 || mainmenu_ui_textedit_buffer[0] == '\0')) {
+        modern_mainmenu_fill_default_save_name();
+    }
     if (mainmenu_ui_gsi_loaded) gamelib_saveinfo_exit(&mainmenu_ui_gsi);
     mainmenu_ui_gsi_loaded = false;
     int slot = index - saving;
@@ -1945,6 +1951,69 @@ const char* modern_mainmenu_save_location(void)
     MesFileEntry entry = { 0 }; entry.num = 5050;
     mes_get_msg(mainmenu_ui_mainmenu_mes_file, &entry);
     return entry.str;
+}
+
+static const char* modern_mainmenu_current_area_name(void)
+{
+    int64_t pc = player_get_local_pc_obj();
+    if (pc == OBJ_HANDLE_NULL) return "";
+    int area = area_of_object(pc);
+    if (area <= 0) {
+        int map = map_current_map();
+        if (map == map_by_type(MAP_TYPE_START_MAP)) {
+            area = area_get_nearest_area_in_range(obj_field_int64_get(pc, OBJ_F_LOCATION), true);
+        } else if (map >= 0) {
+            map_get_area(map, &area);
+        }
+    }
+    if (area > 0) {
+        const char* name = area_get_name(area);
+        if (name && name[0]) return name;
+    }
+    return "";
+}
+
+static void modern_mainmenu_fill_default_save_name(void)
+{
+    time_t now = time(NULL);
+    struct tm local_tm;
+    memset(&local_tm, 0, sizeof(local_tm));
+#ifdef _WIN32
+    localtime_s(&local_tm, &now);
+#else
+    localtime_r(&now, &local_tm);
+#endif
+    char area_clean[12];
+    int a = 0;
+    const char* raw_area = modern_mainmenu_current_area_name();
+    for (const unsigned char* p = (const unsigned char*)raw_area; *p && a < 11; p++) {
+        if (*p >= 32 && *p != 127 && !strchr("\"'*/:<>?\\|", *p)) {
+            if (*p == ' ' && (a == 0 || area_clean[a - 1] == ' ')) continue;
+            area_clean[a++] = (char)*p;
+        }
+    }
+    while (a > 0 && area_clean[a - 1] == ' ') a--;
+    area_clean[a] = '\0';
+
+    char combined[32];
+    if (area_clean[0] != '\0') {
+        char stamp[16];
+        snprintf(stamp, sizeof(stamp), "%02d-%02d %02d-%02d",
+            local_tm.tm_mon + 1, local_tm.tm_mday,
+            local_tm.tm_hour, local_tm.tm_min);
+        snprintf(combined, sizeof(combined), "%s %s", area_clean, stamp);
+    } else {
+        snprintf(combined, sizeof(combined), "%04d-%02d-%02d %02d-%02d-%02d",
+            local_tm.tm_year + 1900, local_tm.tm_mon + 1, local_tm.tm_mday,
+            local_tm.tm_hour, local_tm.tm_min, local_tm.tm_sec);
+    }
+    int n = 0;
+    for (const unsigned char* p = (const unsigned char*)combined; *p && n < 23; p++) {
+        if (*p >= 32 && *p != 127 && !strchr("\"'*/:<>?\\|", *p)) {
+            mainmenu_ui_textedit_buffer[n++] = (char)*p;
+        }
+    }
+    mainmenu_ui_textedit_buffer[n] = '\0';
 }
 
 // 0x541690
@@ -3265,7 +3334,10 @@ bool mainmenu_ui_save_game_execute(int btn)
     }
 
     if (mainmenu_ui_textedit_buffer[0] == '\0') {
-        strcpy(mainmenu_ui_textedit_buffer, name);
+        modern_mainmenu_fill_default_save_name();
+        if (mainmenu_ui_textedit_buffer[0] == '\0') {
+            strcpy(mainmenu_ui_textedit_buffer, name);
+        }
     }
 
     if (!gamelib_save(name, mainmenu_ui_textedit_buffer)) {

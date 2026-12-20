@@ -48,23 +48,30 @@ static void pad_save(void)
 {
     FILE* f=fopen("modern-ui/gamepad.ini.tmp","w");if(!f)return;
     fprintf(f,"Enabled=%d\nRumble=%d\nDeadzone=%d\nCursorSpeed=%d\nSwapConfirm=%d\n",
-        (int)gamepad.enabled,(int)gamepad.rumble,gamepad.deadzone,gamepad.cursor_speed,(int)gamepad.swap_confirm);
+        (int)gamepad.enabled,(int)gamepad.rumble,gamepad.deadzone,gamepad.cursor_speed,
+        gamepad.swap_confirm_override?(int)gamepad.swap_confirm:-1);
     if(fclose(f)==0)SDL_RenamePath("modern-ui/gamepad.ini.tmp","modern-ui/gamepad.ini");
 }
 
 static void pad_load(void)
 {
     gamepad.swap_confirm=false;
-    FILE* f=fopen("modern-ui/gamepad.ini","r");if(!f)return;
+    gamepad.swap_confirm_override=false;
+    FILE* f=fopen("modern-ui/gamepad.ini","r");
+    if(!f){modern_pad_sync_layout(&gamepad);return;}
     char line[128];int value;
     while(fgets(line,sizeof(line),f)) {
         if(sscanf(line,"Enabled=%d",&value)==1 && (value==0 || value==1))gamepad.enabled=value!=0;
         else if(sscanf(line,"Rumble=%d",&value)==1 && (value==0 || value==1))gamepad.rumble=value!=0;
-        else if(sscanf(line,"SwapConfirm=%d",&value)==1 && (value==0 || value==1))gamepad.swap_confirm=value!=0;
+        else if(sscanf(line,"SwapConfirm=%d",&value)==1) {
+            if(value==-1)gamepad.swap_confirm_override=false;
+            else if(value==0 || value==1){gamepad.swap_confirm_override=true;gamepad.swap_confirm=value!=0;}
+        }
         else if(sscanf(line,"Deadzone=%d",&value)==1)gamepad.deadzone=SDL_clamp(value,5,40);
         else if(sscanf(line,"CursorSpeed=%d",&value)==1)gamepad.cursor_speed=SDL_clamp(value,25,200);
     }
     fclose(f);
+    modern_pad_sync_layout(&gamepad);
 }
 
 static void draw_pad_options(float x,float y,float w)
@@ -90,16 +97,21 @@ static void draw_pad_options(float x,float y,float w)
         option_button((SDL_FRect){x+option_label_width(w),y+283,220,36},464,gamepad.rumble?tr("Activées","Enabled"):tr("Désactivées","Disabled"),false,true);
         option_row(x,y+328,w,tr("Valider / Retour","Confirm / Back"),true);
         char value[64];
-        snprintf(value,sizeof(value),"%s / %s",modern_pad_button_name(&gamepad,modern_pad_confirm(&gamepad)),
-            modern_pad_button_name(&gamepad,modern_pad_back(&gamepad)));
-        option_button((SDL_FRect){x+option_label_width(w),y+331,220,36},472,value,false,true);
+        const char* confirm_name = modern_pad_button_name(&gamepad, modern_pad_confirm(&gamepad));
+        const char* back_name = modern_pad_button_name(&gamepad, modern_pad_back(&gamepad));
+        if (!gamepad.swap_confirm_override) {
+            snprintf(value, sizeof(value), "Auto (%s / %s)", confirm_name, back_name);
+        } else {
+            snprintf(value, sizeof(value), "%s / %s", confirm_name, back_name);
+        }
+        option_button((SDL_FRect){x+option_label_width(w),y+331,260,36},472,value,false,true);
         snprintf(value,sizeof(value),"%d %%",gamepad.deadzone);
         option_choice(x,y+376,w,tr("Zone morte des sticks","Stick dead zone"),value,465,466,gamepad.deadzone>5,gamepad.deadzone<40,true);
         snprintf(value,sizeof(value),"%d %%",gamepad.cursor_speed);
         option_choice(x,y+424,w,tr("Vitesse du curseur","Pointer speed"),value,467,468,gamepad.cursor_speed>25,gamepad.cursor_speed<200,true);
         char help[1024];
-        snprintf(help,sizeof(help),tr("%s : affecter un raccourci. %s : utiliser ou transférer. L3 : tout récupérer ou finir le tour. R3 : cible suivante. Carte : stick gauche. %s / %s / Start : passer une vidéo.",
-            "%s: assign a quick slot. %s: use or transfer. L3: take all loot or end turn. R3: next target. Map: left stick. %s / %s / Start: skip a movie."),
+        snprintf(help,sizeof(help),tr("%s : raccourci. %s : utiliser ou transférer. L3 : tout prendre, finir le tour ou changer de perso. R3 : cible suivante. Inventaire : LT/RT filtre. Carte : stick gauche. %s / %s / Start : passer une vidéo.",
+            "%s: quick slot. %s: use or transfer. L3: take all, end turn or switch member. R3: next target. Inventory: LT/RT filter. Map: left stick. %s / %s / Start: skip a movie."),
             modern_pad_button_name(&gamepad,SDL_GAMEPAD_BUTTON_WEST),modern_pad_button_name(&gamepad,SDL_GAMEPAD_BUTTON_NORTH),
             modern_pad_button_name(&gamepad,modern_pad_confirm(&gamepad)),modern_pad_button_name(&gamepad,modern_pad_back(&gamepad)));
         menu_paragraph(help,(SDL_FRect){x,y+474,w,162},0,MUTED);
@@ -118,11 +130,28 @@ static bool pad_options_action(int action)
     if(action==465 || action==466)gamepad.deadzone=SDL_clamp(gamepad.deadzone+(action==465?-1:1),5,40);
     if(action==467 || action==468)gamepad.cursor_speed=SDL_clamp(gamepad.cursor_speed+(action==467?-25:25),25,200);
     if(action==469 || action==470)pad_options_page=action==469?0:1;
-    if(action==471){gamepad.enabled=gamepad.rumble=true;gamepad.deadzone=18;gamepad.cursor_speed=100;}
-    if(action==471 || action==472) {
-        gamepad.swap_confirm=action==472 && !gamepad.swap_confirm;
+    if (action == 471) {
+        gamepad.enabled = gamepad.rumble = true;
+        gamepad.deadzone = 18;
+        gamepad.cursor_speed = 100;
+        gamepad.swap_confirm_override = false;
+        modern_pad_sync_layout(&gamepad);
         modern_pad_barrier(&gamepad);
-        modern_pad_log("swap-confirm",gamepad.swap_confirm,modern_pad_confirm(&gamepad));
+        modern_pad_log("swap-confirm", -1, modern_pad_confirm(&gamepad));
+    }
+    if (action == 472) {
+        bool auto_swap = modern_pad_detect_swap_confirm(&gamepad);
+        if (!gamepad.swap_confirm_override) {
+            gamepad.swap_confirm_override = true;
+            gamepad.swap_confirm = !auto_swap;
+        } else if (gamepad.swap_confirm != auto_swap) {
+            gamepad.swap_confirm_override = false;
+            gamepad.swap_confirm = auto_swap;
+        } else {
+            gamepad.swap_confirm = !auto_swap;
+        }
+        modern_pad_barrier(&gamepad);
+        modern_pad_log("swap-confirm", gamepad.swap_confirm_override ? (int)gamepad.swap_confirm : -1, modern_pad_confirm(&gamepad));
     }
     if(!gamepad.rumble || !gamepad.enabled)if(gamepad.device)SDL_RumbleGamepad(gamepad.device,0,0,0);
     pad_save();return true;
@@ -561,6 +590,67 @@ static bool pad_cycle_menu(int step)
     return false;
 }
 
+static bool pad_inventory_switch_member(bool next)
+{
+    ModernInventory inv;
+    if (!modern_inventory_state(&inv) || inv.mode != INVEN_UI_MODE_INVENTORY) return false;
+    if (intgame_mode_get() == INTGAME_MODE_QUANTITY || inven_ui_drag_item_obj_get()) return true;
+    if (combat_turn_based_is_active() || combat_realtime_active()) return true;
+    int64_t hero = player_get_local_pc_obj();
+    if (!hero || !obj_handle_is_valid(hero)) return true;
+    int64_t members[128];
+    int count = modern_followers_get(members, 128);
+    if (count <= 0) return true;
+    int total = count + 1;
+    int slot = 0;
+    if (inv.pc != hero) {
+        for (int i = 0; i < count; i++) {
+            if (members[i] == inv.pc) { slot = i + 1; break; }
+        }
+    }
+    int target_slot = slot;
+    int64_t target_obj = inv.pc;
+    int step_dir = next ? 1 : total - 1;
+    for (int step = 1; step < total; step++) {
+        int cand_slot = (slot + step * step_dir) % total;
+        int64_t cand = cand_slot == 0 ? hero : members[cand_slot - 1];
+        if (!cand || !obj_handle_is_valid(cand) || critter_is_dead(cand)) continue;
+        if (cand_slot > 0) {
+            if (!critter_is_active(cand)
+                || (obj_field_int32_get(cand, OBJ_F_CRITTER_FLAGS) & (OCF_FLEEING | OCF_SPELL_FLEE | OCF_SURRENDERED))
+                || ((obj_field_int32_get(cand, OBJ_F_SPELL_FLAGS) & OSF_MIND_CONTROLLED) && !critter_can_command_familiar(cand)))
+                continue;
+        }
+        target_slot = cand_slot;
+        target_obj = cand;
+        break;
+    }
+    if (target_slot == slot || !target_obj) return true;
+    int64_t prev_selected = modern_party_selected();
+    int64_t prev_actor = inv.pc;
+    inventory_search_focus(false);
+    modern_inventory_action(0);
+    bool selected_ok = modern_party_select(target_slot == 0 ? OBJ_HANDLE_NULL : target_obj);
+    if (selected_ok && inven_ui_open(target_obj, OBJ_HANDLE_NULL, INVEN_UI_MODE_INVENTORY)) {
+        location_origin_set(obj_field_int64_get(target_obj, OBJ_F_LOCATION));
+        if (target_slot > 0) {
+            int comp_rows = party_companion_rows();
+            if (comp_rows > 0) party_page = (target_slot - 1) / comp_rows;
+        }
+        inventory_detail_object = 0;
+        memset(&inventory_details, 0, sizeof(inventory_details));
+        inventory_detail_scroll = 0;
+        inventory_compare_scroll = 0;
+        pad_focus_index = -1;
+        modern_pad_menu_pulse(&gamepad);
+        modern_pad_log("inv-member", target_slot, count);
+    } else {
+        modern_party_select(prev_selected);
+        inven_ui_open(prev_actor, OBJ_HANDLE_NULL, INVEN_UI_MODE_INVENTORY);
+    }
+    return true;
+}
+
 static void pad_ui_tick(void)
 {
     Uint64 now=SDL_GetTicks();
@@ -683,7 +773,36 @@ static void pad_ui_tick(void)
         tactical_pressed_actor=combat_input_actor();
         if(pressed&PAD_BUTTON(SDL_GAMEPAD_BUTTON_WEST))pending_action=tactical_active()?1104:2;
         if(pressed&PAD_BUTTON(SDL_GAMEPAD_BUTTON_BACK))pending_action=0;
-        if(pressed&PAD_BUTTON(SDL_GAMEPAD_BUTTON_LEFT_STICK) && tactical_active())pending_action=1100;
+        if(pressed&PAD_BUTTON(SDL_GAMEPAD_BUTTON_LEFT_STICK)) {
+            if(tactical_active())pending_action=1100;
+            else if(party_count>0 && !combat_realtime_active() && intgame_mode_get()==INTGAME_MODE_MAIN) {
+                int64_t current=modern_party_selected();
+                int slot=0;
+                if(current) {
+                    for(int i=0;i<party_count;i++)if(party_members[i]==current){slot=i+1;break;}
+                }
+                int total=party_count+1;
+                int target_slot=slot;
+                for(int step=1;step<=total;step++) {
+                    int candidate=(slot+step)%total;
+                    if(candidate==0 || critter_is_active(party_members[candidate-1])) {
+                        target_slot=candidate;
+                        break;
+                    }
+                }
+                if(target_slot!=slot) {
+                    follow_walk_stop();
+                    if(target_slot==0)party_control_portrait(0);
+                    else {
+                        party_control_portrait(party_members[target_slot-1]);
+                        int comp_rows=party_companion_rows();
+                        if(comp_rows>0)party_page=(target_slot-1)/comp_rows;
+                    }
+                    modern_pad_menu_pulse(&gamepad);
+                    modern_pad_log("party-cycle",target_slot,party_count);
+                }
+            }
+        }
         if(pressed&PAD_BUTTON(SDL_GAMEPAD_BUTTON_DPAD_UP))pending_action=0;
         if(pressed&PAD_BUTTON(SDL_GAMEPAD_BUTTON_DPAD_LEFT))pending_action=tactical_active()?1105:1;
         if(pressed&PAD_BUTTON(SDL_GAMEPAD_BUTTON_DPAD_RIGHT))pending_action=3;
@@ -728,7 +847,9 @@ static void pad_ui_tick(void)
                     pad_focus_index=i;pad_cursor_mode=false;modern_pad_menu_pulse(&gamepad);
                     modern_pad_log("sheet-section",section,desired);break;
                 }
-            } else if(native_panel()==2)modern_inventory_scroll(next?1:-1);
+            } else if(native_panel()==2) {
+                if(!pad_inventory_switch_member(next))modern_inventory_scroll(next?1:-1);
+            }
             else handle_ui_event(&page);
         }
     }
@@ -741,7 +862,18 @@ static void pad_ui_tick(void)
         mouse_x=SDL_clamp(mouse_x+gamepad.right.x*seconds*800*gamepad.cursor_speed/100,0,canvas_w-1);
         mouse_y=SDL_clamp(mouse_y+gamepad.right.y*seconds*800*gamepad.cursor_speed/100,0,canvas_h-1);
     }
-    if(!pad_radial && (gamepad.left_trigger || gamepad.right_trigger)) {
+    static bool pad_prev_lt, pad_prev_rt;
+    bool lt_edge = gamepad.left_trigger && !pad_prev_lt;
+    bool rt_edge = gamepad.right_trigger && !pad_prev_rt;
+    pad_prev_lt = gamepad.left_trigger;
+    pad_prev_rt = gamepad.right_trigger;
+    if(!pad_radial && native_panel()==2 && intgame_mode_get()!=INTGAME_MODE_QUANTITY && (lt_edge || rt_edge)) {
+        bool next = rt_edge && !lt_edge;
+        inventory_search_focus(false);
+        inventory_filter = (inventory_filter + (next ? 1 : 4)) % 5;
+        modern_pad_menu_pulse(&gamepad);
+        modern_pad_log("inv-filter", inventory_filter, next);
+    } else if(!pad_radial && (gamepad.left_trigger || gamepad.right_trigger)) {
         float amount=(gamepad.right_trigger?1.0f:0)-(gamepad.left_trigger?1.0f:0);
         if(native_panel()==3)map_zoom(powf(2,amount*seconds),map_destination.x+map_destination.w/2,map_destination.y+map_destination.h/2);
         else if(!modal && world_zoom_allowed()) {
@@ -778,6 +910,173 @@ static void pad_glyph(SDL_FRect r,SDL_GamepadButton button)
 
 #include "modern_gamepad_wheel.inc"
 
+static SDL_Texture* pad_silhouette_tex;
+static tig_art_id_t pad_silhouette_art_id = TIG_ART_ID_INVALID;
+static unsigned int pad_silhouette_flip;
+static int pad_silhouette_w;
+static int pad_silhouette_h;
+static Uint32 pad_silhouette_tint;
+
+static void pad_silhouette_reset(void)
+{
+    if(pad_silhouette_tex) {
+        SDL_DestroyTexture(pad_silhouette_tex);
+        pad_silhouette_tex = NULL;
+    }
+    pad_silhouette_art_id = TIG_ART_ID_INVALID;
+    pad_silhouette_flip = 0;
+    pad_silhouette_w = 0;
+    pad_silhouette_h = 0;
+    pad_silhouette_tint = 0;
+}
+
+static void pad_draw_silhouette(int64_t obj, TigRect rect, float sx, float sy, SDL_Color tint)
+{
+    const int pad = 2;
+    SDL_FRect fallback = {rect.x * sx - 3, rect.y * sy - 3, rect.width * sx + 6, rect.height * sy + 6};
+    if(rect.width <= 0 || rect.height <= 0 || rect.width > 512 || rect.height > 512) {
+        outline(fallback, tint);
+        return;
+    }
+    TigArtBlitInfo bi = {0};
+    object_setup_blit(obj, &bi);
+    unsigned int flip = bi.flags & (TIG_ART_BLT_FLIP_X | TIG_ART_BLT_FLIP_Y);
+    Uint32 tint_key = ((Uint32)tint.r << 24) | ((Uint32)tint.g << 16) | ((Uint32)tint.b << 8) | tint.a;
+    if(!(pad_silhouette_tex && pad_silhouette_art_id == bi.art_id && pad_silhouette_flip == flip
+        && pad_silhouette_w == rect.width && pad_silhouette_h == rect.height && pad_silhouette_tint == tint_key)) {
+        TigArtFrameData frame_data;
+        if(tig_art_frame_data(bi.art_id, &frame_data) != TIG_OK || frame_data.width <= 0 || frame_data.height <= 0) {
+            outline(fallback, tint);
+            return;
+        }
+        TigVideoBufferCreateInfo ci = {0};
+        ci.width = rect.width;
+        ci.height = rect.height;
+        ci.background_color = 0x00FF00FFu;
+        TigVideoBuffer* vb = NULL;
+        if(tig_video_buffer_create(&ci, &vb) != TIG_OK || !vb) {
+            outline(fallback, tint);
+            return;
+        }
+        TigRect src_r = {0, 0, frame_data.width, frame_data.height};
+        TigRect dst_r = {0, 0, rect.width, rect.height};
+        TigArtBlitInfo mask_bi = {0};
+        mask_bi.art_id = bi.art_id;
+        mask_bi.flags = flip | TIG_ART_BLT_BLEND_COLOR_CONST | TIG_ART_BLT_PALETTE_ORIGINAL;
+        mask_bi.color = tig_color_make(0, 0, 0);
+        mask_bi.src_rect = &src_r;
+        mask_bi.dst_rect = &dst_r;
+        mask_bi.dst_video_buffer = vb;
+        if(tig_art_blit(&mask_bi) != TIG_OK || tig_video_buffer_lock(vb) != TIG_OK) {
+            tig_video_buffer_destroy(vb);
+            outline(fallback, tint);
+            return;
+        }
+        TigVideoBufferData vbd = {0};
+        if(tig_video_buffer_data(vb, &vbd) != TIG_OK || !vbd.pixels || vbd.pitch <= 0) {
+            tig_video_buffer_unlock(vb);
+            tig_video_buffer_destroy(vb);
+            outline(fallback, tint);
+            return;
+        }
+        int w = rect.width, h = rect.height;
+        uint8_t* mask = (uint8_t*)calloc((size_t)w * (size_t)h, 1);
+        if(!mask) {
+            tig_video_buffer_unlock(vb);
+            tig_video_buffer_destroy(vb);
+            outline(fallback, tint);
+            return;
+        }
+        int opaque_count = 0;
+        for(int y = 0; y < h; y++) {
+            const uint32_t* row = (const uint32_t*)((const uint8_t*)vbd.pixels + (size_t)y * (size_t)vbd.pitch);
+            for(int x = 0; x < w; x++) {
+                if((row[x] & 0x00FFFFFFu) != 0x00FF00FFu) {
+                    mask[y * w + x] = 1;
+                    opaque_count++;
+                }
+            }
+        }
+        tig_video_buffer_unlock(vb);
+        tig_video_buffer_destroy(vb);
+        if(opaque_count == 0) {
+            free(mask);
+            outline(fallback, tint);
+            return;
+        }
+        int ow = w + pad * 2, oh = h + pad * 2;
+        uint8_t* rgba = (uint8_t*)calloc((size_t)ow * (size_t)oh, 4);
+        if(!rgba) {
+            free(mask);
+            outline(fallback, tint);
+            return;
+        }
+        for(int oy = 0; oy < oh; oy++) {
+            int iy = oy - pad;
+            for(int ox = 0; ox < ow; ox++) {
+                int ix = ox - pad;
+                uint8_t* out = rgba + ((size_t)oy * (size_t)ow + (size_t)ox) * 4;
+                if(ix >= 0 && ix < w && iy >= 0 && iy < h && mask[iy * w + ix]) {
+                    out[0] = tint.r;
+                    out[1] = tint.g;
+                    out[2] = tint.b;
+                    out[3] = 38;
+                    continue;
+                }
+                int best = 99;
+                for(int dy = -pad; dy <= pad; dy++) {
+                    int ny = iy + dy;
+                    if(ny < 0 || ny >= h) continue;
+                    for(int dx = -pad; dx <= pad; dx++) {
+                        int nx = ix + dx;
+                        if(nx < 0 || nx >= w) continue;
+                        if(mask[ny * w + nx]) {
+                            int d2 = dx * dx + dy * dy;
+                            if(d2 < best) best = d2;
+                        }
+                    }
+                }
+                if(best == 1) {
+                    out[0] = (uint8_t)SDL_min(255, (int)tint.r + 36);
+                    out[1] = (uint8_t)SDL_min(255, (int)tint.g + 34);
+                    out[2] = (uint8_t)SDL_min(255, (int)tint.b + 42);
+                    out[3] = 245;
+                } else if(best == 2) {
+                    out[0] = (uint8_t)SDL_min(255, (int)tint.r + 22);
+                    out[1] = (uint8_t)SDL_min(255, (int)tint.g + 12);
+                    out[2] = (uint8_t)SDL_min(255, (int)tint.b + 12);
+                    out[3] = 215;
+                } else if(best <= 4) {
+                    out[0] = tint.r;
+                    out[1] = tint.g;
+                    out[2] = tint.b;
+                    out[3] = 115;
+                }
+            }
+        }
+        free(mask);
+        SDL_Texture* tex = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, ow, oh);
+        if(!tex) {
+            free(rgba);
+            outline(fallback, tint);
+            return;
+        }
+        SDL_UpdateTexture(tex, NULL, rgba, ow * 4);
+        SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
+        SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_LINEAR);
+        free(rgba);
+        pad_silhouette_reset();
+        pad_silhouette_tex = tex;
+        pad_silhouette_art_id = bi.art_id;
+        pad_silhouette_flip = flip;
+        pad_silhouette_w = w;
+        pad_silhouette_h = h;
+        pad_silhouette_tint = tint_key;
+    }
+    SDL_FRect dst = {(rect.x - pad) * sx, (rect.y - pad) * sy, (rect.width + pad * 2) * sx, (rect.height + pad * 2) * sy};
+    SDL_RenderTexture(renderer, pad_silhouette_tex, NULL, &dst);
+}
+
 static void pad_draw_interaction(void)
 {
     if(pad_cursor_mode || party_menu_obj || !pad_world_ready() || intgame_mode_get()!=INTGAME_MODE_MAIN || tactical_active())return;
@@ -788,7 +1087,7 @@ static void pad_draw_interaction(void)
     TigRect rect;object_get_rect(obj,0,&rect);
     float sx=canvas_w/hrp_iso_window_width_get(),sy=canvas_h/hrp_iso_window_height_get();
     SDL_FRect bounds={rect.x*sx-3,rect.y*sy-3,rect.width*sx+6,rect.height*sy+6};
-    outline(bounds,(SDL_Color){GOLD.r,GOLD.g,GOLD.b,180});
+    pad_draw_silhouette(obj,rect,sx,sy,GOLD);
     char raw[MAX_STRING]="";
     object_examine(obj,player_get_local_pc_obj(),raw);
     const char* name=game_text(raw);
@@ -819,12 +1118,16 @@ static void pad_draw(void)
     if(!pad_modal() && pad_target_valid(combat_input_actor())) {
         TigRect target;object_get_rect(pad_target,0,&target);
         float sx=canvas_w/hrp_iso_window_width_get(),sy=canvas_h/hrp_iso_window_height_get();
-        outline((SDL_FRect){target.x*sx-4,target.y*sy-4,target.width*sx+8,target.height*sy+8},GOLD);
+        pad_draw_silhouette(pad_target,target,sx,sy,GOLD);
     } else if(!pad_modal())pad_draw_interaction();
     bool modal=pad_modal();
-    bool binding=native_panel()==2 || native_panel()==5;
+    bool inv_panel=native_panel()==2;
+    ModernInventory inv_state={0};
+    bool inv_single=inv_panel && modern_inventory_state(&inv_state) && inv_state.mode==INVEN_UI_MODE_INVENTORY;
+    bool inv_member_switch=inv_single && !combat_turn_based_is_active() && !combat_realtime_active() && party_count>0;
+    bool binding=inv_panel || native_panel()==5;
     bool combat=!modal && combat_critter_is_combat_mode_active(player_get_local_pc_obj());
-    float width=modal?((pad_options() || pad_sheet())?fminf(1160,canvas_w-24):binding?740:native_panel()==3?980:360):fminf(1200,canvas_w-24);
+    float width=modal?((pad_options() || pad_sheet())?fminf(1160,canvas_w-24):inv_panel?fminf(1200,canvas_w-24):binding?740:native_panel()==3?980:360):fminf(1200,canvas_w-24);
     float x=(canvas_w-width)/2;
     /* The tactical maintained-spells panel occupies y=82..146. */
     float y=modal?8:tactical_active()?154:top_bar_rect(0,0,0,TOP_BAR_SOURCE_HEIGHT).h+8;
@@ -848,8 +1151,18 @@ static void pad_draw(void)
             (SDL_FRect){x+365,y+2,width-373,36},true,MUTED);
     } else if(binding) {
         pad_glyph((SDL_FRect){x+368,y+6,28,28},SDL_GAMEPAD_BUTTON_WEST);
-        button_label(0,tr("Affecter un raccourci","Assign quick slot"),(SDL_FRect){x+404,y+2,width-412,36},true,GOLD);
+        const char* hint=tr("Affecter un raccourci","Assign quick slot");
+        if(inv_member_switch) {
+            hint=tr("Raccourci · LB/RB : perso · LT/RT : filtre","Assign quick slot · LB/RB: member · LT/RT: filter");
+        } else if(inv_panel && !inv_single) {
+            hint=tr("Raccourci · LB/RB : défiler · LT/RT : filtre","Assign quick slot · LB/RB: scroll · LT/RT: filter");
+        } else if(inv_panel) {
+            hint=tr("Raccourci · LT/RT : filtre","Assign quick slot · LT/RT: filter");
+        }
+        button_label(0,hint,(SDL_FRect){x+404,y+2,width-412,36},true,GOLD);
     } else if(native_panel()==3)button_label(0,tr("Stick gauche : déplacer · LT / RT : zoom","Left stick: pan · LT / RT: zoom"),(SDL_FRect){x+365,y+2,width-373,36},true,MUTED);
-    if(!modal)button_label(0,tr("LB : raccourcis · RB : menus · LT / RT : zoom · Start : pause","LB: quick slots · RB: menus · LT / RT: zoom · Start: pause"),
+    if(!modal)button_label(0,(!combat && !tactical_active() && party_count>0)
+        ? tr("LB : raccourcis · RB : menus · LT / RT : zoom · L3 : perso · Start : pause","LB: quick slots · RB: menus · LT / RT: zoom · L3: switch member · Start: pause")
+        : tr("LB : raccourcis · RB : menus · LT / RT : zoom · Start : pause","LB: quick slots · RB: menus · LT / RT: zoom · Start: pause"),
         (SDL_FRect){x+8,y+38,width-16,34},true,MUTED);
 }

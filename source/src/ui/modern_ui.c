@@ -2426,7 +2426,8 @@ static bool creation_menu_action(int action)
         modern_mainmenu_activate(action-500);button_count=0;return true;
     }
     if(action==522) {
-        if(type==MM_WINDOW_NEW_CHAR || (type==MM_WINDOW_SAVE_GAME && sub_5496C0(type)->selected_index==0))menu_name_focus(!name_focused);
+        if(type==MM_WINDOW_NEW_CHAR)menu_name_focus(!name_focused);
+        else if(type==MM_WINDOW_SAVE_GAME && sub_5496C0(type)->selected_index==0)menu_name_focus(true);
         return true;
     }
     if(action==520 || action==521) {
@@ -2521,11 +2522,6 @@ static int64_t follow_control_actor(void)
 
 #include "modern_free_camera.inc"
 
-typedef struct CameraAxis {
-    double fraction;
-    double velocity;
-} CameraAxis;
-
 typedef struct CameraMotion {
     Uint64 sample_time;
     int64_t x, y;
@@ -2551,43 +2547,94 @@ static void follow_camera_target(CameraMotion* motion, Uint64 now, int64_t x, in
     *motion=(CameraMotion){now,x,y,*target_x,*target_y,duration};
 }
 
-static const double follow_camera_frequency=52.0;
+static int64_t follow_render_actor;
+static int follow_render_dx, follow_render_dy;
+static TigRect follow_last_drawn_rect;
 
-static int64_t follow_camera_step(CameraAxis* axis, double distance, double seconds, double decay)
+void modern_follow_actor_render_offset(int64_t obj, int* dx, int* dy)
 {
-    // Exact critically damped motion. A new animation pose changes the target
-    // without abruptly changing camera velocity between rendered frames.
-    const double frequency=follow_camera_frequency;
-    double error=distance-axis->fraction;
-    double slope=axis->velocity-frequency*error;
-    double next=distance+(-error+slope*seconds)*decay;
-    axis->velocity=(axis->velocity-frequency*slope*seconds)*decay;
-    int64_t pixels=llround(next);
-    axis->fraction=next-pixels;
-    return pixels;
+    if (obj && obj == follow_render_actor) {
+        *dx = follow_render_dx;
+        *dy = follow_render_dy;
+    } else {
+        *dx = 0;
+        *dy = 0;
+    }
+}
+
+static TigRect follow_rect_expand(TigRect r, int pad)
+{
+    r.x -= pad;
+    r.y -= pad;
+    r.width += pad * 2;
+    r.height += pad * 2;
+    return r;
+}
+
+static void follow_invalidate_actor(int64_t obj, int shift_x, int shift_y)
+{
+    if (!obj || !obj_handle_is_valid(obj)) return;
+    TigRect r = {0};
+    object_get_rect(obj, 0x7, &r);
+    if (r.width > 0 && r.height > 0) {
+        r.x += shift_x;
+        r.y += shift_y;
+        r = follow_rect_expand(r, 56);
+        iso_invalidate_rect(&r);
+    }
+}
+
+static void follow_render_clear(void)
+{
+    if (follow_last_drawn_rect.width > 0 && follow_last_drawn_rect.height > 0) {
+        iso_invalidate_rect(&follow_last_drawn_rect);
+    }
+    follow_last_drawn_rect = (TigRect){0};
+    if (follow_render_actor && (follow_render_dx || follow_render_dy)) {
+        int64_t old_actor = follow_render_actor;
+        follow_invalidate_actor(old_actor, 0, 0);
+        follow_render_actor = 0;
+        follow_render_dx = 0;
+        follow_render_dy = 0;
+        follow_invalidate_actor(old_actor, 0, 0);
+    } else {
+        follow_render_actor = 0;
+        follow_render_dx = 0;
+        follow_render_dy = 0;
+    }
 }
 
 void modern_follow_camera_tick(void)
 {
     static Uint64 last;
-    static CameraAxis horizontal, vertical;
     static CameraMotion motion;
     if (!modern_follow_camera_active()) {
+        follow_render_clear();
         last=0;
         motion=(CameraMotion){0};
-        horizontal=(CameraAxis){0};
-        vertical=(CameraAxis){0};
         return;
     }
     int64_t pc=follow_control_actor();
-    if (!pc)return;
+    if (!pc) {
+        follow_render_clear();
+        last=0;
+        motion=(CameraMotion){0};
+        return;
+    }
+    if (follow_render_actor && follow_render_actor != pc) {
+        follow_render_clear();
+    }
+    TigRect pre_rect = {0};
+    object_get_rect(pc, 0x7, &pre_rect);
+    if (pre_rect.width > 0 && pre_rect.height > 0) {
+        pre_rect = follow_rect_expand(pre_rect, 56);
+    }
     int64_t dx,dy;
     location_calc_dist_from_screen_center(obj_field_int64_get(pc,OBJ_F_LOCATION),&dx,&dy);
     dx-=obj_field_int32_get(pc,OBJ_F_OFFSET_X);
     dy-=obj_field_int32_get(pc,OBJ_F_OFFSET_Y);
 
     Uint64 now=SDL_GetTicksNS();
-    double seconds=last ? (now-last)*1e-9 : 1.0/60.0;
     last=now;
     int64_t origin_x,origin_y;
     location_origin_get(&origin_x,&origin_y);
@@ -2604,18 +2651,58 @@ void modern_follow_camera_tick(void)
             zoom_log_time=SDL_GetTicks();modern_pad_log("zoom-follow-error",(int)dx,(int)dy);
         }
     }
-    follow_camera_target(&motion,now,dx+origin_x-center_x,dy+origin_y-center_y,&target_x,&target_y);
-    double decay=exp(-follow_camera_frequency*seconds);
-    int64_t step_x=follow_camera_step(&horizontal,target_x+center_x-origin_x,seconds,decay);
-    int64_t step_y=follow_camera_step(&vertical,target_y+center_y-origin_y,seconds,decay);
-    if (step_x || step_y) {
-        if (llabs(step_x)<hrp_iso_window_width_get() && llabs(step_y)<hrp_iso_window_height_get()) {
-            scroll_by(step_x,step_y);
-        } else {
-            location_origin_scroll(step_x,step_y);
-            iso_invalidate_rect(NULL);
+    int64_t raw_x=dx+origin_x-center_x;
+    int64_t raw_y=dy+origin_y-center_y;
+    follow_camera_target(&motion,now,raw_x,raw_y,&target_x,&target_y);
+    int64_t cam_x=llround(target_x);
+    int64_t cam_y=llround(target_y);
+    int64_t step_x=cam_x+center_x-origin_x;
+    int64_t step_y=cam_y+center_y-origin_y;
+    bool large_jump=llabs(step_x)>=hrp_iso_window_width_get() || llabs(step_y)>=hrp_iso_window_height_get();
+    int new_dx=large_jump ? 0 : (int)SDL_clamp(raw_x-cam_x,-48,48);
+    int new_dy=large_jump ? 0 : (int)SDL_clamp(raw_y-cam_y,-48,48);
+    if (!large_jump && (step_x || step_y)) {
+        if (follow_last_drawn_rect.width > 0 && follow_last_drawn_rect.height > 0) {
+            iso_invalidate_rect(&follow_last_drawn_rect);
+        }
+        scroll_by(step_x,step_y);
+    } else if (large_jump) {
+        location_origin_scroll(step_x,step_y);
+        iso_invalidate_rect(NULL);
+    }
+    int64_t after_x,after_y;
+    location_origin_get(&after_x,&after_y);
+    int64_t actual_dx=after_x-origin_x;
+    int64_t actual_dy=after_y-origin_y;
+    int prev_dx=follow_render_dx;
+    int prev_dy=follow_render_dy;
+    int64_t prev_actor=follow_render_actor;
+    follow_render_actor=pc;
+    follow_render_dx=new_dx;
+    follow_render_dy=new_dy;
+    TigRect post_rect = {0};
+    object_get_rect(pc, 0x7, &post_rect);
+    if (post_rect.width > 0 && post_rect.height > 0) {
+        post_rect = follow_rect_expand(post_rect, 56);
+    }
+    if (!large_jump && (follow_render_dx!=prev_dx || follow_render_dy!=prev_dy || follow_render_actor!=prev_actor
+        || actual_dx!=0 || actual_dy!=0 || follow_render_dx!=0 || follow_render_dy!=0)) {
+        if (follow_last_drawn_rect.width > 0 && follow_last_drawn_rect.height > 0) {
+            TigRect shifted_last = follow_last_drawn_rect;
+            shifted_last.x += (int)actual_dx;
+            shifted_last.y += (int)actual_dy;
+            iso_invalidate_rect(&shifted_last);
+        }
+        if (pre_rect.width > 0 && pre_rect.height > 0) {
+            pre_rect.x += (int)actual_dx;
+            pre_rect.y += (int)actual_dy;
+            iso_invalidate_rect(&pre_rect);
+        }
+        if (post_rect.width > 0 && post_rect.height > 0) {
+            iso_invalidate_rect(&post_rect);
         }
     }
+    follow_last_drawn_rect = post_rect;
 }
 
 static void world_zoom_log(int width,int height,bool resized)
@@ -3450,6 +3537,7 @@ static bool handle_ui_event(SDL_Event* event)
                     int selected=sub_5496C0(type)->selected_index;
                     if(event->key.scancode==SDL_SCANCODE_UP && selected>0) {
                         modern_mainmenu_save_select(selected-1);save_page=(selected-1)/8;thumbnail_index=-2;
+                        if(type==MM_WINDOW_SAVE_GAME && selected-1==0)menu_name_focus(true);
                     } else if(event->key.scancode==SDL_SCANCODE_DOWN && selected+1<sub_5496C0(type)->cnt) {
                         modern_mainmenu_save_select(selected+1);save_page=(selected+1)/8;thumbnail_index=-2;
                     } else if(event->key.scancode==SDL_SCANCODE_RETURN
@@ -3613,8 +3701,9 @@ bool modern_ui_take_pause_request(void) {bool requested=pad_pause_request;pad_pa
 void modern_ui_gamepad_barrier(void) {modern_pad_barrier(&gamepad);}
 
 typedef struct FollowWalk {
-    int64_t pc, destination;
+    int64_t pc, destination, start_tile;
     int direction;
+    bool tapped;
     AnimID id;
 } FollowWalk;
 
@@ -3644,6 +3733,21 @@ static void follow_walk_log(const char* event,int64_t actor,int direction,unsign
 
 static FollowWalk follow_walk;
 
+static bool follow_walk_find_id(int64_t obj, AnimID* out)
+{
+    int prev = -1;
+    for (int slot = anim_find_first(obj); slot != -1 && slot != prev; slot = anim_find_next(slot, obj)) {
+        prev = slot;
+        AnimRunInfo* run = &anim_run_info[slot];
+        if ((run->flags & 0x01) != 0 && run->anim_obj == obj
+            && (run->goals[0].type == AG_MOVE_TO_TILE || run->goals[0].type == AG_RUN_TO_TILE)) {
+            *out = run->id;
+            return true;
+        }
+    }
+    return false;
+}
+
 static AnimRunInfo* follow_walk_animation(void)
 {
     AnimRunInfo* run;
@@ -3656,70 +3760,187 @@ static AnimRunInfo* follow_walk_animation(void)
 
 static void follow_walk_stop(void)
 {
-    AnimRunInfo* run=follow_walk_animation();
+    AnimRunInfo* run = follow_walk_animation();
     if (run && obj_handle_is_valid(follow_walk.pc)) {
-        // Finish the step already in progress. Keep its animation and offsets.
-        AnimPath* path=&run->path;
-        int64_t stop=path->field_E8;
-        if (stop && path->curr>=0 && path->curr<path->max && path->max<=sizeof(path->rotations)) {
-            for (int i=0;i<=path->curr;i++) location_in_dir(stop,path->rotations[i],&stop);
-            if (!tig_net_is_active())path->max=path->curr+1;
+        AnimPath* path = &run->path;
+        if (!tig_net_is_active()) {
+            int64_t loc = obj_field_int64_get(follow_walk.pc, OBJ_F_LOCATION);
+            int offset_x = obj_field_int32_get(follow_walk.pc, OBJ_F_OFFSET_X);
+            int offset_y = obj_field_int32_get(follow_walk.pc, OBJ_F_OFFSET_Y);
+            bool in_step = run->current_goal >= 0
+                && run->goals[run->current_goal].type == AG_ATTEMPT_MOVE
+                && (run->flags & 0x10) != 0
+                && (path->flags & 0x01) == 0
+                && path->curr >= 0 && path->curr < path->max
+                && path->max <= (int)sizeof(path->rotations);
+            bool near_center = abs(offset_x) <= 12 && abs(offset_y) <= 12
+                && ((path->flags & 0x02) == 0 || run->extra_target_tile == 0 || loc == run->extra_target_tile);
+            bool moved = follow_walk.start_tile != 0 && loc != follow_walk.start_tile;
+            if (!follow_walk.tapped && moved && (!in_step || near_center)) {
+                follow_walk_log("stop-cancel", follow_walk.pc, follow_walk.direction,
+                    (unsigned)path->curr, (unsigned)path->max, in_step ? 1 : 0);
+                anim_interrupt(&run->id, PRIORITY_3);
+            } else if (in_step) {
+                int64_t stop = loc;
+                if (run->extra_target_tile != 0) {
+                    stop = run->extra_target_tile;
+                } else if ((path->flags & 0x02) == 0) {
+                    if (!location_in_dir(loc, path->rotations[path->curr], &stop)) stop = loc;
+                }
+                path->max = path->curr + 1;
+                path->flags &= ~0x04;
+                path->field_F0 = stop;
+                for (int g = 0; g <= run->current_goal; g++) {
+                    run->goals[g].params[AGDATA_TARGET_TILE].loc = stop;
+                }
+                follow_walk_log("stop-trunc", follow_walk.pc, follow_walk.direction,
+                    (unsigned)path->curr, (unsigned)path->max, (int)location_dist(loc, stop));
+            } else {
+                int64_t stop = loc;
+                if (!location_in_dir(loc, follow_walk.direction, &stop)) stop = loc;
+                if (stop != follow_walk.destination) anim_goal_move_to_tile(follow_walk.pc, stop);
+            }
         } else {
-            int64_t tile=obj_field_int64_get(follow_walk.pc,OBJ_F_LOCATION);
-            if (!location_in_dir(tile,follow_walk.direction,&stop))stop=tile;
+            int64_t stop = path->field_E8;
+            if (stop && path->curr >= 0 && path->curr < path->max && path->max <= (int)sizeof(path->rotations)) {
+                for (int i = 0; i <= path->curr; i++) location_in_dir(stop, path->rotations[i], &stop);
+            } else {
+                int64_t tile = obj_field_int64_get(follow_walk.pc, OBJ_F_LOCATION);
+                if (!location_in_dir(tile, follow_walk.direction, &stop)) stop = tile;
+            }
+            if (stop != follow_walk.destination) anim_goal_move_to_tile(follow_walk.pc, stop);
         }
-        if (stop!=follow_walk.destination)anim_goal_move_to_tile(follow_walk.pc,stop);
     }
-    follow_walk.pc=0;
+    follow_walk.pc = 0;
+    follow_walk.tapped = false;
+    follow_walk.start_tile = 0;
 }
 
-/* The native pathfinder accepts arbitrary tile destinations. Keep the complete
- * stick vector rather than quantizing it to the eight keyboard directions. */
+static float pad_stick_angle(ModernPadVector stick)
+{
+    const float two_pi = 6.28318530718f;
+    float angle = atan2f(stick.x, -stick.y);
+    if (angle < 0.0f) angle += two_pi;
+    return angle;
+}
+
+static int pad_stick_direction(ModernPadVector stick, int current_dir)
+{
+    const float pi = 3.14159265359f;
+    const float two_pi = 6.28318530718f;
+    const float sector = 0.78539816339f; /* PI / 4 */
+    float angle = pad_stick_angle(stick);
+    if (current_dir >= 0 && current_dir < 8) {
+        float diff = angle - current_dir * sector;
+        while (diff > pi) diff -= two_pi;
+        while (diff < -pi) diff += two_pi;
+        if (fabsf(diff) <= (sector * 0.5f + 0.14f)) return current_dir;
+    }
+    return ((int)floorf((angle + sector * 0.5f) / sector)) & 7;
+}
+
+/* Use 8-way compass quantization with hysteresis and straight-line paths to
+ * prevent A* zig-zagging and abrupt posture snaps when turning. */
 static bool pad_walk_tick(void)
 {
     static bool walking,running;
-    static ModernPadVector previous;
+    static int active_dir=-1;
     static Uint64 retry_at;
+    static Uint64 slow_since;
+    static float prev_stick_len;
     ModernPadVector stick=gamepad.left;
     bool allowed=gamepad.enabled && gamepad.active && gamepad.focused && pad_world_ready()
         && !pad_radial && !tactical_active() && (intgame_mode_get()==INTGAME_MODE_MAIN || pad_aiming());
     int64_t actor=follow_control_actor();
     if(!allowed || !stick.length || !actor || !critter_is_active(actor)) {
         if(walking){follow_walk_log("pad-stop",actor,-1,0,0,allowed);follow_walk_stop();}
-        walking=false;return false;
+        walking=false;running=false;active_dir=-1;slow_since=0;retry_at=0;prev_stick_len=0.0f;return false;
     }
-    bool run=stick.length>=0.65f && critter_encumbrance_level_get(actor)<4;
-    if(!walking || follow_walk.pc!=actor || running!=run) {
-        if(!walking || running!=run) {
+    Uint64 now=SDL_GetTicks();
+    bool snapping_back = walking && (prev_stick_len - stick.length > 0.15f) && stick.length < 0.70f;
+    prev_stick_len = stick.length;
+    if (snapping_back) {
+        if (running && stick.length <= 0.48f && !slow_since) slow_since = now;
+        return true;
+    }
+    bool can_run = critter_encumbrance_level_get(actor) < 4;
+    bool run;
+    if (!can_run) {
+        run = false;
+        slow_since = 0;
+    } else if (walking && running) {
+        if (stick.length > 0.48f) {
+            run = true;
+            slow_since = 0;
+        } else {
+            if (!slow_since) slow_since = now;
+            if (now - slow_since < 160) {
+                /* Hold current run while stick may be springing back to center;
+                 * do not switch to walk or extend the path. */
+                return true;
+            }
+            run = false;
+            slow_since = 0;
+        }
+    } else if (walking) {
+        run = stick.length >= 0.72f;
+        slow_since = 0;
+    } else {
+        run = stick.length >= 0.65f;
+        slow_since = 0;
+    }
+    int dir=pad_stick_direction(stick,walking?active_dir:-1);
+    int64_t prev_start=(walking && follow_walk.pc==actor)?follow_walk.start_tile:0;
+    if(walking && ((follow_walk.pc && follow_walk.pc!=actor) || running!=run)) {
+        if(running!=run) {
             modern_pad_log("stick-motion",modern_follow_camera_active(),run);
-            follow_walk_log("pad-route",actor,-1,0,0,run);
+            follow_walk_log("pad-route",actor,dir,0,0,run);
         }
         follow_walk_stop();retry_at=0;
     }
-    walking=true;running=run;
-    Uint64 now=SDL_GetTicks();
-    if(now<retry_at)return true;
-    retry_at=now+100;
-    int64_t tile=obj_field_int64_get(actor,OBJ_F_LOCATION);
-    if(follow_walk_animation() && location_dist(tile,follow_walk.destination)>2
-        && fabsf(stick.x-previous.x)+fabsf(stick.y-previous.y)<0.12f)return true;
-    previous=stick;
-    int64_t sx,sy;location_xy(tile,&sx,&sy);
-    float dx=stick.x/stick.length,dy=stick.y/stick.length;
-    for(float distance=100+220*stick.length;distance>=40;distance-=40) {
-        int64_t destination;
-        if(!location_at(sx+40+(int)(dx*distance),sy+20+(int)(dy*distance),&destination) || destination==tile)continue;
-        AnimPath path;
-        if(!anim_preview_path(actor,destination,false,&path) || path.max>location_dist(tile,destination)+1)continue;
-        bool moved=run?anim_goal_run_to_tile(actor,destination):anim_goal_walk_to_tile(actor,destination);
-        follow_walk_log("pad-path",actor,location_rot(tile,destination),0,0,moved);
-        if(moved && sub_423300(actor,&follow_walk.id)) {
-            follow_walk.pc=actor;follow_walk.destination=destination;follow_walk.direction=location_rot(tile,destination);
-            modern_map_route_cancel_tracking();
-        }
-        return true;
+    if(dir!=active_dir) {
+        retry_at=0;
     }
-    follow_walk_log("pad-blocked",actor,-1,0,0,0);
+    walking=true;running=run;active_dir=dir;
+    if(now<retry_at)return true;
+    int64_t tile=obj_field_int64_get(actor,OBJ_F_LOCATION);
+    if(follow_walk_animation() && follow_walk.direction==dir && location_dist(tile,follow_walk.destination)>2)return true;
+    retry_at=now+80;
+    const float pi = 3.14159265359f;
+    const float two_pi = 6.28318530718f;
+    const float sector = 0.78539816339f;
+    float diff = pad_stick_angle(stick) - dir * sector;
+    while (diff > pi) diff -= two_pi;
+    while (diff < -pi) diff += two_pi;
+    int side1 = diff >= 0.0f ? ((dir + 1) & 7) : ((dir + 7) & 7);
+    int side2 = diff >= 0.0f ? ((dir + 7) & 7) : ((dir + 1) & 7);
+    const int candidates[3] = {dir, side1, side2};
+    for(int c=0;c<3;c++) {
+        int try_dir=candidates[c];
+        int max_steps=(c==0)?6:3;
+        for(int steps=max_steps;steps>0;--steps) {
+            int64_t destination;
+            AnimPath path;
+            if(!location_in_range(tile,try_dir,steps,&destination) || destination==tile)continue;
+            if(!anim_preview_path(actor,destination,false,&path) || path.max<=0 || path.max>steps)continue;
+            bool straight=true;
+            for(int i=0;i<path.max;i++) {
+                if(path.rotations[i]!=try_dir){straight=false;break;}
+            }
+            if(!straight)continue;
+            if(destination==follow_walk.destination && follow_walk_animation())return true;
+            bool moved=run?anim_goal_run_to_tile(actor,destination):anim_goal_walk_to_tile(actor,destination);
+            follow_walk_log("pad-path",actor,try_dir,0,0,moved);
+            if(moved && (follow_walk_find_id(actor,&follow_walk.id) || sub_423300(actor,&follow_walk.id))) {
+                follow_walk.start_tile=prev_start?prev_start:tile;
+                follow_walk.pc=actor;follow_walk.destination=destination;follow_walk.direction=try_dir;
+                follow_walk.tapped=false;
+                modern_map_route_cancel_tracking();
+            }
+            return true;
+        }
+    }
+    follow_walk_log("pad-blocked",actor,dir,0,0,0);
     follow_walk_stop();return true;
 }
 
@@ -3767,12 +3988,15 @@ static void follow_walk_tick(void)
         for (int i=0;i<path.max;i++)if(path.rotations[i]!=direction)straight=false;
         if (!straight)continue;
         if (destination==follow_walk.destination && follow_walk_animation())return;
-        bool moved=anim_goal_move_to_tile(pc,destination) && sub_423300(pc,&follow_walk.id);
+        bool moved=anim_goal_move_to_tile(pc,destination)
+            && (follow_walk_find_id(pc,&follow_walk.id) || sub_423300(pc,&follow_walk.id));
         follow_walk_log("path",pc,direction,held,taps,moved);
         if (moved) {
+            if (follow_walk.pc != pc) follow_walk.start_tile = tile;
             follow_walk.pc=pc;
             follow_walk.direction=direction;
             follow_walk.destination=destination;
+            follow_walk.tapped=(held==0);
         }
         return;
     }
@@ -3872,6 +4096,8 @@ void modern_ui_exit(void)
     for(int i=0;i<2;i++){SDL_DestroyTexture(bottom_bar_liquid[i]);bottom_bar_liquid[i]=NULL;}
     SDL_DestroyTexture(confirmation_texture);confirmation_texture=NULL;
     SDL_DestroyTexture(pad_wheel_texture);pad_wheel_texture=NULL;
+    pad_silhouette_reset();
+    follow_render_clear();
     SDL_DestroyTexture(hud_atlas);hud_atlas=NULL;drawing_hud=false;
     SDL_DestroyTexture(play_panel_texture);play_panel_texture=NULL;drawing_play_panel=false;
     SDL_DestroyTexture(skill_icons_texture);skill_icons_texture=NULL;

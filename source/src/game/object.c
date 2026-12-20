@@ -90,7 +90,7 @@ static void render_color_array_free(ObjectRenderColors* colors);
 static void render_color_array_reserve(void);
 static void render_color_array_clear(void);
 static void object_toggle_flat(int64_t obj, bool a2);
-static void object_setup_blit(int64_t obj, TigArtBlitInfo* blit_info);
+void object_setup_blit(int64_t obj, TigArtBlitInfo* blit_info);
 static void object_enqueue_blit(TigArtBlitInfo* blit_info, int order);
 static void object_flush_pending_blits(void);
 static int object_compare_blits(const void* va, const void* vb);
@@ -575,6 +575,10 @@ void object_draw(GameDrawInfo* draw_info)
                                                 location_xy(loc, &loc_x, &loc_y);
                                                 loc_x += obj_field_int32_get(obj_node->obj, OBJ_F_OFFSET_X);
                                                 loc_y += obj_field_int32_get(obj_node->obj, OBJ_F_OFFSET_Y);
+                                                int follow_dx = 0, follow_dy = 0;
+                                                modern_follow_actor_render_offset(obj_node->obj, &follow_dx, &follow_dy);
+                                                loc_x += follow_dx;
+                                                loc_y += follow_dy;
                                                 scale = obj_field_int32_get(obj_node->obj, OBJ_F_BLIT_SCALE);
 
                                                 loc_x += 40;
@@ -2083,6 +2087,10 @@ void object_get_rect(int64_t obj, unsigned int flags, TigRect* rect)
 
     offset_x = obj_field_int32_get(obj, OBJ_F_OFFSET_X);
     offset_y = obj_field_int32_get(obj, OBJ_F_OFFSET_Y);
+    int follow_dx = 0, follow_dy = 0;
+    modern_follow_actor_render_offset(obj, &follow_dx, &follow_dy);
+    offset_x += follow_dx;
+    offset_y += follow_dy;
     scale = obj_field_int32_get(obj, OBJ_F_BLIT_SCALE);
 
     if (scale != 100) {

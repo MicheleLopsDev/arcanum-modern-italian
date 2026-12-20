@@ -64,6 +64,30 @@ int modern_pad_focus(const SDL_FRect* rects, int count, int current, int x, int 
     return selected;
 }
 
+bool modern_pad_detect_swap_confirm(const ModernPadState* pad)
+{
+    if (!pad || !pad->device) return false;
+    if (SDL_GetGamepadButtonLabel(pad->device, SDL_GAMEPAD_BUTTON_EAST) == SDL_GAMEPAD_BUTTON_LABEL_A)
+        return true;
+    SDL_GamepadType type = SDL_GetRealGamepadType(pad->device);
+    if (type == SDL_GAMEPAD_TYPE_UNKNOWN) type = SDL_GetGamepadType(pad->device);
+    return type == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO
+        || type == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT
+        || type == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT
+        || type == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR;
+}
+
+void modern_pad_sync_layout(ModernPadState* pad)
+{
+    if (!pad || pad->swap_confirm_override) return;
+    pad->swap_confirm = modern_pad_detect_swap_confirm(pad);
+    if (pad->device) {
+        SDL_GamepadType type = SDL_GetRealGamepadType(pad->device);
+        if (type == SDL_GAMEPAD_TYPE_UNKNOWN) type = SDL_GetGamepadType(pad->device);
+        modern_pad_log("pad-layout", (int)type, pad->swap_confirm);
+    }
+}
+
 static void pad_open(ModernPadState* pad)
 {
     if(pad->device)return;
@@ -74,6 +98,7 @@ static void pad_open(ModernPadState* pad)
         if(pad->device)pad->id=ids[i];
     }
     SDL_free(ids);
+    modern_pad_sync_layout(pad);
     modern_pad_barrier(pad);
 }
 
@@ -121,7 +146,7 @@ bool modern_pad_event(ModernPadState* pad, const SDL_Event* event)
         return true;
     }
     if(event->type==SDL_EVENT_GAMEPAD_REMAPPED) {
-        if(event->gdevice.which==pad->id)modern_pad_barrier(pad);
+        if(event->gdevice.which==pad->id){modern_pad_sync_layout(pad);modern_pad_barrier(pad);}
         return true;
     }
     if(event->type==SDL_EVENT_WINDOW_FOCUS_LOST) {

@@ -54,7 +54,14 @@ int main(void)
     assert(SDL_GetGamepadButtonLabelForType(SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO,modern_pad_confirm(&pad))==SDL_GAMEPAD_BUTTON_LABEL_A);
     assert(SDL_GetGamepadButtonLabelForType(SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO,modern_pad_back(&pad))==SDL_GAMEPAD_BUTTON_LABEL_B);
     pad.swap_confirm=false;
+    assert(!pad.swap_confirm_override);
+    assert(!modern_pad_detect_swap_confirm(&pad));
     SDL_JoystickID id=attach();pump(&pad);assert(pad.device && pad.id==id);
+    modern_pad_sync_layout(&pad);assert(!pad.swap_confirm);
+    pad.swap_confirm_override=true;pad.swap_confirm=true;
+    modern_pad_sync_layout(&pad);assert(pad.swap_confirm);
+    pad.swap_confirm_override=false;
+    modern_pad_sync_layout(&pad);assert(!pad.swap_confirm);
     SDL_Joystick* stick=SDL_GetGamepadJoystick(pad.device);
     modern_pad_sample(&pad,true);modern_pad_sample(&pad,true);
     assert(SDL_SetJoystickVirtualButton(stick,SDL_GAMEPAD_BUTTON_SOUTH,true));pump(&pad);

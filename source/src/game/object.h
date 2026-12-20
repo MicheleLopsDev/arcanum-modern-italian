@@ -188,6 +188,7 @@ int object_blit_flags_get(void);
 void sub_442050(uint8_t** data_ptr, int* size_ptr, int64_t obj);
 bool sub_4420D0(uint8_t* data, int64_t* obj_ptr, int64_t loc);
 void sub_442520(int64_t obj);
+void object_setup_blit(int64_t obj, TigArtBlitInfo* blit_info);
 void sub_443770(int64_t obj);
 bool sub_4437E0(TigRect* rect);
 bool object_save_obj_handle_safe(int64_t* obj_ptr, Ryan* a2, TigFile* stream);

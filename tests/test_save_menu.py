@@ -27,6 +27,7 @@ static void gamelib_saveinfo_exit(GameSaveInfo* p){(void)p;releases++;}
 static bool gamelib_saveinfo_load(const char* name,GameSaveInfo* p){(void)p;loaded=name==mainmenu_ui_gsl.names[0]?0:1;return true;}
 static void mainmenu_ui_save_game_refresh(void* p){(void)p;}
 static void mainmenu_ui_load_game_refresh(void* p){(void)p;}
+static void modern_mainmenu_fill_default_save_name(void){strcpy(mainmenu_ui_textedit_buffer,"Crash Site 12-19 16-08");}
 '''+body+r'''
 int main(void){
  mainmenu_ui_window_type=MM_WINDOW_LOAD_GAME;
@@ -40,6 +41,7 @@ int main(void){
  assert(!*modern_mainmenu_save_name(3));
  modern_mainmenu_save_select(1);assert(loaded==0&&windows[1].selected_index==1);
  modern_mainmenu_save_select(0);assert(!modern_mainmenu_save_info()&&releases==2);
+ assert(*modern_mainmenu_save_description()&&strlen(modern_mainmenu_save_description())<=23);
  modern_mainmenu_save_description_set("Tarant \xe9t\xe9 /:*?<>|\\\"'\n");
  assert(!strcmp(modern_mainmenu_save_description(),"Tarant \xe9t\xe9 "));
  modern_mainmenu_save_description_set("12345678901234567890123456789");assert(strlen(modern_mainmenu_save_description())==23);
