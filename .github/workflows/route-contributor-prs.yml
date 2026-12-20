@@ -1,0 +1,32 @@
+name: Route contributor pull requests to main
+
+on:
+  pull_request_target:
+    branches: [release]
+    types: [opened, reopened, edited]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  retarget:
+    # Only the repository owner's PRs may target release. Leave forks alone.
+    if: >-
+      github.repository_id == '1426110778' &&
+      github.event.pull_request.user.id != github.event.repository.owner.id &&
+      (github.event.action != 'edited' || github.event.changes.base != null)
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      # This job has write access. Never check out or run code from the PR.
+      - name: Change the base branch if the PR still targets release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        shell: bash
+        run: |
+          endpoint="repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER"
+          current=$(gh api "$endpoint" --jq '.state + ":" + .base.ref')
+          if [[ "$current" == "open:release" ]]; then
+            gh api "$endpoint" --method PATCH --raw-field base=main --silent
+          fi
