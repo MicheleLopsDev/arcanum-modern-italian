@@ -5196,8 +5196,14 @@ int sub_426500(int64_t obj, int64_t to, AnimPath* path, unsigned int flags)
     return sub_426560(obj, obj_field_int64_get(obj, OBJ_F_LOCATION), to, path, flags);
 }
 
+typedef enum AnimPathMode {
+    ANIM_PATH_EXECUTE,
+    ANIM_PATH_PREVIEW,
+    ANIM_PATH_PREVIEW_CENTERED,
+} AnimPathMode;
+
 // 0x426560
-static bool anim_find_path(int64_t obj, int64_t from, int64_t to, AnimPath* path, unsigned int flags, bool preview)
+static bool anim_find_path(int64_t obj, int64_t from, int64_t to, AnimPath* path, unsigned int flags, AnimPathMode mode)
 {
     int v1;
     int8_t* rotations;
@@ -5241,7 +5247,8 @@ static bool anim_find_path(int64_t obj, int64_t from, int64_t to, AnimPath* path
     offset_y = obj_field_int32_get(obj, OBJ_F_OFFSET_Y);
 
     if ((offset_x != 0 || offset_y != 0)
-        && (!preview || from == obj_field_int64_get(obj, OBJ_F_LOCATION))) {
+        && (mode == ANIM_PATH_EXECUTE
+            || (mode == ANIM_PATH_PREVIEW && from == obj_field_int64_get(obj, OBJ_F_LOCATION)))) {
         v1--;
         rotations++;
         v2 = false;
@@ -5275,7 +5282,7 @@ static bool anim_find_path(int64_t obj, int64_t from, int64_t to, AnimPath* path
     }
 
     if (path->max == 0) {
-        if (!preview && !combat_player_controls(obj)) {
+        if (mode == ANIM_PATH_EXECUTE && !combat_player_controls(obj)) {
             combat_turn_based_end_critter_turn(obj);
         }
         return false;
@@ -5294,7 +5301,7 @@ static bool anim_find_path(int64_t obj, int64_t from, int64_t to, AnimPath* path
 }
 bool sub_426560(int64_t obj, int64_t from, int64_t to, AnimPath* path, unsigned int flags)
 {
-    return anim_find_path(obj, from, to, path, flags, false);
+    return anim_find_path(obj, from, to, path, flags, ANIM_PATH_EXECUTE);
 }
 
 _Static_assert(PATH_ROUTE_MAX_STEPS == sizeof(((AnimPath*)0)->rotations), "route capacity must match AnimPath");
@@ -5304,7 +5311,7 @@ bool anim_preview_route_segment(int64_t obj, int64_t from, int64_t to)
     AnimPath path = {0};
     path.field_CC = sizeof(path.rotations);
     return obj && obj_handle_is_valid(obj) && from != to && to != 0 && to != -1
-        && anim_find_path(obj, from, to, &path, 0, true);
+        && anim_find_path(obj, from, to, &path, 0, ANIM_PATH_PREVIEW);
 }
 
 bool anim_preview_path(int64_t obj, int64_t to, bool adjacent, AnimPath* path)
@@ -5312,9 +5319,17 @@ bool anim_preview_path(int64_t obj, int64_t to, bool adjacent, AnimPath* path)
     memset(path, 0, sizeof(*path));
     path->field_CC = sizeof(path->rotations);
     return obj && anim_find_path(obj, obj_field_int64_get(obj, OBJ_F_LOCATION), to,
-        path, adjacent ? PATH_FLAG_0x0001 : 0, true);
+        path, adjacent ? PATH_FLAG_0x0001 : 0, ANIM_PATH_PREVIEW);
 }
 
+/* Preview the remaining route from a tile center. The caller already accounted
+ * for the current stride, even when the actor has entered its target tile. */
+bool anim_preview_from_tile(int64_t obj, int64_t from, int64_t to, AnimPath* path)
+{
+    memset(path, 0, sizeof(*path));
+    path->field_CC = sizeof(path->rotations);
+    return obj && from != to && anim_find_path(obj, from, to, path, 0, ANIM_PATH_PREVIEW_CENTERED);
+}
 
 // 0x426840
 bool sub_426840(AnimRunInfo* run_info)

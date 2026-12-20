@@ -14,6 +14,7 @@ static bool party_visible(void)
 }
 static float party_row_height(void){return 78+2*text_line_height();}
 static int party_rows(void){return (int)fmaxf(1,fminf(6,(bottom_bar_rect(0,0,0,0).y-152)/party_row_height()));}
+static int party_companion_rows(void){return (int)fmaxf(1,party_rows()-1);}
 static SDL_FRect party_rect(int row){return (SDL_FRect){12,88+row*party_row_height(),94,party_row_height()-2};}
 static bool party_can_dismiss(int64_t obj)
 {
@@ -24,17 +25,18 @@ static bool party_can_dismiss(int64_t obj)
 static SDL_FRect party_menu_rect(void){return (SDL_FRect){114,party_menu_y,265,party_can_dismiss(party_menu_obj)?329:294};}
 static SDL_FRect party_player_rect(void)
 {
-    int rows=party_count>party_rows()?party_rows():party_count;
-    float width=fmaxf(94,text_measure(BUTTON_FONT,tr("Personnage","Player"))+20);
-    return (SDL_FRect){12,88+rows*party_row_height()+(party_count>party_rows()?28:0),width,28};
+    return party_rect(0);
 }
 static bool party_region(float x,float y)
 {
     if(!party_visible())return false;
-    /* Keep the footer inside the input region on partially filled pages. */
-    int count=party_count>party_rows()?party_rows():party_count;
-    return (count>0 && inside((SDL_FRect){12,88,94,count*party_row_height()+(party_count>party_rows()?28:0)},x,y))
-        || (modern_party_selected() && inside(party_player_rect(),x,y))
+    int64_t pc=player_get_local_pc_obj();
+    int comp_rows=party_companion_rows();
+    int count=party_count>comp_rows?comp_rows:party_count;
+    bool has_pager=party_count>comp_rows;
+    bool has_hero=pc && obj_handle_is_valid(pc);
+    return (has_hero && inside(party_player_rect(),x,y))
+        || (count>0 && inside((SDL_FRect){12,88+party_row_height(),94,count*party_row_height()+(has_pager?28:0)},x,y))
         || (party_menu_obj && inside(party_menu_rect(),x,y));
 }
 static void party_tick(void)
@@ -44,7 +46,8 @@ static void party_tick(void)
     if(combat_realtime_active())party_menu_obj=0;
     party_count=modern_followers_get(party_members,128);
     modern_party_follow_tick(party_members,party_count);
-    int pages=(party_count+party_rows()-1)/party_rows();
+    int comp_rows=party_companion_rows();
+    int pages=(party_count+comp_rows-1)/comp_rows;
     if(party_page>=pages)party_page=pages>0?pages-1:0;
     if(party_menu_obj){
         bool found=false;for(int i=0;i<party_count;i++)if(party_members[i]==party_menu_obj)found=true;
@@ -55,15 +58,53 @@ static void draw_party(void)
 {
     if(!party_visible())return;
     bool exploration=!tactical_active() && !combat_realtime_active();
-    for(int row=0;row<party_rows();row++){
-        int index=party_page*party_rows()+row;if(index>=party_count)break;
+    int64_t pc=player_get_local_pc_obj();
+    if(pc && obj_handle_is_valid(pc)) {
+        SDL_FRect hr=party_player_rect();
+        bool hero_selected=tactical_active()?pc==tactical_actor:!modern_party_selected();
+        button(hr,2730,"",-1,hero_selected,true);
+        SDL_FRect portrait={hr.x+27,hr.y+6,40,48};
+        fill(portrait,(SDL_Color){12,9,6,255});outline(portrait,hero_selected?GOLD:MUTED);
+        tactical_portrait(pc,(SDL_FRect){portrait.x+3,portrait.y+3,portrait.w-6,portrait.h-6});
+        char hname[1024];object_examine(pc,pc,hname);
+        button_label(0,game_text(hname),(SDL_FRect){hr.x+7,hr.y+56,hr.w-14,text_line_height()},true,menu_control_color(hr,hero_selected,true));
+        float bar_y=hr.y+58+text_line_height();
+        int hp=object_hp_current(pc),max=object_hp_max(pc);
+        int ft=critter_fatigue_current(pc),ftmax=critter_fatigue_max(pc);
+        SDL_Color health=stat_level_get(pc,STAT_POISON_LEVEL)>=20?(SDL_Color){90,174,75,255}:(SDL_Color){192,54,42,255};
+        fill((SDL_FRect){hr.x+6,bar_y,82,4},(SDL_Color){49,30,25,255});
+        fill((SDL_FRect){hr.x+6,bar_y,82*fmaxf(0,fminf(1,max>0?(float)hp/max:0)),4},health);
+        fill((SDL_FRect){hr.x+6,bar_y+6,82,3},(SDL_Color){29,30,49,255});
+        fill((SDL_FRect){hr.x+6,bar_y+6,82*fmaxf(0,fminf(1,ftmax>0?(float)ft/ftmax:0)),3},(SDL_Color){83,113,213,255});
+        char values[60];snprintf(values,sizeof(values),"%d / %d",hp,max);
+        button_label(0,values,(SDL_FRect){hr.x+4,bar_y+12,hr.w-8,text_line_height()},true,GOLD);
+        if(inside(hr,mouse_x,mouse_y) && !party_menu_obj){
+            button_overflow_hint[0]=0;
+            char detail[1200];
+            snprintf(detail,sizeof(detail),"%s  ·  %s : %d / %d  ·  %s : %d / %d  ·  %s",
+                game_text(hname),character_text(106),hp,max,character_text(107),ft,ftmax,
+                hero_selected?tr("Contrôlé","Controlled"):tr("Cliquer pour contrôler","Click to control"));
+            float width=fminf(fminf(canvas_w-138,720),text_measure(0,detail)+24);
+            SDL_FRect content={126,0,width-24,0};
+            int rows=menu_paragraph(detail,content,0,GOLD);
+            float height=rows*text_line_height()+16;
+            float tip_y=hr.y+15;
+            if(tutorial_gamepad && modern_tutorial_active())tip_y=fmaxf(tip_y,canvas_h*0.42f);
+            SDL_FRect tip={114,fmaxf(8,fminf(canvas_h-height-8,tip_y)),width,height};
+            hud_panel(tip);content.y=tip.y+8;content.h=height-16;
+            menu_paragraph(detail,content,0,GOLD);
+        }
+    }
+    int comp_rows=party_companion_rows();
+    for(int row=0;row<comp_rows;row++){
+        int index=party_page*comp_rows+row;if(index>=party_count)break;
         int64_t obj=party_members[index];if(!obj_handle_is_valid(obj))continue;
-        SDL_FRect r=party_rect(row);
+        SDL_FRect r=party_rect(1+row);
         bool selected=(tactical_active() && obj==tactical_actor) || obj==modern_party_selected();
         button(r,1800+index,"",-1,selected,true);
         if(exploration)button((SDL_FRect){r.x+4,r.y+4,22,22},2600+index,modern_party_detached(obj)?"/":"=",-1,false,intgame_mode_get()==INTGAME_MODE_MAIN);
         SDL_FRect portrait={r.x+27,r.y+6,40,48};
-        fill(portrait,(SDL_Color){12,9,6,255});outline(portrait,MUTED);
+        fill(portrait,(SDL_Color){12,9,6,255});outline(portrait,selected?GOLD:MUTED);
         tactical_portrait(obj,(SDL_FRect){portrait.x+3,portrait.y+3,portrait.w-6,portrait.h-6});
         bool has_points=party_has_points(obj);
         if(has_points) {
@@ -104,13 +145,10 @@ static void draw_party(void)
             menu_paragraph(detail,content,0,GOLD);
         }
     }
-    if(party_count>party_rows()){
-        float y=88+party_rows()*party_row_height();
+    if(party_count>comp_rows){
+        float y=88+(1+comp_rows)*party_row_height();
         button((SDL_FRect){12,y,43,27},1930,"<",-1,false,party_page>0);
-        button((SDL_FRect){63,y,43,27},1931,">",-1,false,(party_page+1)*party_rows()<party_count);
-    }
-    if(modern_party_selected()){
-        button(party_player_rect(),2730,tr("Personnage","Player"),-1,false,true);
+        button((SDL_FRect){63,y,43,27},1931,">",-1,false,(party_page+1)*comp_rows<party_count);
     }
     if(party_menu_obj){
         SDL_FRect r=party_menu_rect();hud_panel(r);
@@ -141,7 +179,15 @@ static bool party_action(int action)
         if(party_has_points(party_action_obj))modern_follower_command(party_action_obj,7);
         return true;
     }
-    if(action==2730){party_control_portrait(0);return true;}
+    if(action==2730){
+        int64_t pc=player_get_local_pc_obj();
+        if(tactical_active() && intgame_mode_get()==INTGAME_MODE_MAIN && pc){
+            if(!combat_shared_turn_select(pc))tactical_camera_focus(pc,false);
+        } else {
+            party_control_portrait(0);
+        }
+        return true;
+    }
     if(action>=2600 && action<2728){
         modern_party_set_grouped(party_action_obj,modern_party_detached(party_action_obj));return true;
     }
@@ -204,7 +250,7 @@ static bool party_event(SDL_Event* event)
     if(event->type==SDL_EVENT_MOUSE_WHEEL){
         if(!party_region(event->wheel.mouse_x*canvas_w/ww,event->wheel.mouse_y*canvas_h/wh))return false;
         if(!party_menu_obj){float delta=event->wheel.direction==SDL_MOUSEWHEEL_FLIPPED?-event->wheel.y:event->wheel.y;
-            if(delta>0 && party_page>0)party_page--;else if(delta<0 && (party_page+1)*party_rows()<party_count)party_page++;}
+            if(delta>0 && party_page>0)party_page--;else if(delta<0 && (party_page+1)*party_companion_rows()<party_count)party_page++;}
         return true;
     }
     if(event->type!=SDL_EVENT_MOUSE_BUTTON_DOWN && event->type!=SDL_EVENT_MOUSE_BUTTON_UP)return false;

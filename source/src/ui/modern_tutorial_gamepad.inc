@@ -61,8 +61,8 @@ static const char* tutorial_pad_line(enum TutorialStep step,const char** voice)
                   "Point at the small link on the guard’s portrait with the right stick and confirm [A] to detach him.");
     case TUTORIAL_POSITION:
         *voice="TUTORIAL_PAD_POSITION";
-        return tr("Sélectionnez le portrait du garde [A] puis déplacez-le vers la cheminée avec le stick gauche.",
-                  "Select the guard’s portrait [A], then move him towards the fireplace with the left stick.");
+        return tr("Appuyez sur L3 pour contrôler le garde, puis déplacez-le vers la cheminée avec le stick gauche.",
+                  "Press L3 to switch to the guard, then move him towards the fireplace with the left stick.");
     case TUTORIAL_REGROUP:
         *voice="TUTORIAL_PAD_REGROUP";
         return tr("Sélectionnez de nouveau le lien du portrait [A] pour que le garde vous suive.",
@@ -146,8 +146,8 @@ static const char* tutorial_pad_line(enum TutorialStep step,const char** voice)
 static const char* tutorial_pad_return_line(const char** voice)
 {
     *voice="TUTORIAL_PAD_RETURN";
-    return tr("Sous le portrait du garde, sélectionnez Personnage [A] pour reprendre le contrôle de votre héros.",
-              "Select Player [A] below the guard’s portrait to control your hero again.");
+    return tr("Appuyez sur L3 pour reprendre le contrôle de votre héros.",
+              "Press L3 to switch back to your hero.");
 }
 
 static void tutorial_pad_prompt(char* out,size_t size,const char* line)

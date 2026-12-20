@@ -39,6 +39,9 @@ jobs:
             /tests/
       - name: Check Expert turn-based and real-time planning
         run: python3 tests/test_expert_ai.py
+      - name: Check controller steering and keyboard handoff
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_follow_input.py
       - name: Check mouse scrolling at fullscreen display edges
         if: ${{ !cancelled() }}
         run: python3 tests/test_mouse_scroll.py
@@ -46,6 +49,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           python3 tests/test_combat_click.py
+          python3 tests/test_gamepad_target.py
           python3 tests/test_combat_exit.py
           python3 tests/test_companion_movement.py
           python3 tests/test_combat_diagnostics.py
@@ -106,6 +110,7 @@ jobs:
       - name: Check party and shared-turn saves
         if: ${{ !cancelled() }}
         run: |
+          python3 tests/test_save_menu.py
           python3 tests/test_party_grouping.py
           python3 tests/test_party_distance.py
           python3 tests/test_party_combat.py

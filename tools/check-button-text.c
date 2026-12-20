@@ -140,7 +140,7 @@ static void check_party_hints(void)
         text_scale=scales[s];capture_frame(NULL);assert(party_count>0);
         assert(control_symbol((SDL_FRect){0,0,22,22},"=",true,false));
         assert(control_symbol((SDL_FRect){0,0,22,22},"/",true,false));
-        SDL_FRect card=party_rect(0);
+        SDL_FRect card=party_rect(1);
         SDL_WarpMouseInWindow(window,sizes[size][0]/2,sizes[size][1]/2);
         char name[80];snprintf(name,sizeof(name),"party-idle-%dx%d-%d",sizes[size][0],sizes[size][1],scales[s]);
         capture_frame(name);
@@ -155,9 +155,9 @@ static void check_party_hints(void)
         capture_frame(name);assert(!*button_overflow_hint);
         click_action(2600);assert(!modern_party_detached(party_members[0]));
         /* A truncated name already has the complete party tooltip. */
-        for(int row=0;row<party_rows() && row<party_count;row++) {
+        for(int row=0;row<party_companion_rows() && row<party_count;row++) {
             char label[1024];object_examine(party_members[row],player_get_local_pc_obj(),label);
-            if(text_measure(0,game_text(label))>party_rect(row).w-14){card=party_rect(row);break;}
+            if(text_measure(0,game_text(label))>party_rect(row+1).w-14){card=party_rect(row+1);break;}
         }
         SDL_WarpMouseInWindow(window,(card.x+card.w/2)*sizes[size][0]/canvas_w,
             (card.y+56+text_line_height()/2)*sizes[size][1]/canvas_h);

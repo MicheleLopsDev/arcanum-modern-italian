@@ -11,7 +11,7 @@ typedef struct ModernPadState {
     ModernPadVector left, right;
     bool left_trigger, right_trigger;
     bool initialized, active, focused, neutral;
-    bool enabled, rumble, swap_confirm;
+    bool enabled, rumble, swap_confirm, swap_confirm_override;
     int deadzone, cursor_speed;
 } ModernPadState;
 
@@ -38,6 +38,8 @@ void modern_pad_log(const char* event, int context, int action);
 ModernPadVector modern_pad_vector(Sint16 x, Sint16 y, int deadzone);
 int modern_pad_sector(ModernPadVector vector, int count);
 int modern_pad_focus(const SDL_FRect* rects, int count, int current, int x, int y);
+bool modern_pad_detect_swap_confirm(const ModernPadState* pad);
+void modern_pad_sync_layout(ModernPadState* pad);
 const char* modern_pad_button_name(ModernPadState* pad, SDL_GamepadButton button);
 
 #define PAD_BUTTON(button) (1u << (button))

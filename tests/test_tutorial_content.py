@@ -65,9 +65,10 @@ class TutorialContentTests(unittest.TestCase):
         lessons = {key.removesuffix('_1').removesuffix('_2')
                    for key in self.builder.expected_voice_ids() if key not in {'TUTORIAL_DONE', 'TUTORIAL_RETURN_PANEL'}}
         self.assertEqual(ids, {key.replace('TUTORIAL_', 'TUTORIAL_PAD_') for key in lessons})
-        self.assertIn('[TUTORIAL_PAD_RETURN]\nSelect Player below', script)
+        self.assertIn('[TUTORIAL_PAD_POSITION]\nPress L3 to switch to the guard', script)
+        self.assertIn('[TUTORIAL_PAD_RETURN]\nPress L3 to switch back to your hero.', script)
         keyboard = (ROOT / 'tutorial/doublage/tutoriel-en.txt').read_text(encoding='utf-8-sig')
-        self.assertIn('[TUTORIAL_RETURN]\nClick Player below', keyboard)
+        self.assertIn('[TUTORIAL_RETURN]\nClick your hero’s portrait at the top left', keyboard)
         self.assertIn('[TUTORIAL_RETURN_PANEL]\nClose the panel', keyboard)
         self.assertIn('Press Start and open Options. Under Graphics, set Camera mode', script)
         res = self.work / 'res'
