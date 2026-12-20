@@ -764,6 +764,14 @@ bool sector_in_dir(int64_t sec, int dir, int64_t* new_sec_ptr)
     return true;
 }
 
+// Limit an exclusive range end so it covers at most SECTOR_RECT_MAX sectors.
+static int64_t sector_rect_clip_end(int64_t start, int64_t end)
+{
+    int64_t limit = (start / 64 + SECTOR_RECT_MAX) * 64;
+
+    return end > limit ? limit : end;
+}
+
 // 0x4D0090
 bool sector_rect_from_loc_rect(LocRect* loc_rect, SectorRect* sector_rect)
 {
@@ -771,15 +779,33 @@ bool sector_rect_from_loc_rect(LocRect* loc_rect, SectorRect* sector_rect)
     int y;
     int width;
     int height;
-    int64_t horizontal[4];
-    int64_t vertical[4];
+    int64_t horizontal[SECTOR_RECT_MAX + 1];
+    int64_t vertical[SECTOR_RECT_MAX + 1];
+    int64_t x2 = sector_rect_clip_end(loc_rect->x1, loc_rect->x2 + 1);
+    int64_t y2 = sector_rect_clip_end(loc_rect->y1, loc_rect->y2 + 1);
 
-    width = sector_compute_boundaries(loc_rect->x1, loc_rect->x2 + 1, 64, horizontal) - 1;
+    sector_rect->num_rows = 0;
+
+    if (x2 != loc_rect->x2 + 1 || y2 != loc_rect->y2 + 1) {
+        static bool clip_logged;
+
+        if (!clip_logged) {
+            clip_logged = true;
+            tig_debug_printf("Sector: view spans more than %d sectors; clipped (x %lld-%lld, y %lld-%lld).\n",
+                SECTOR_RECT_MAX,
+                (long long)loc_rect->x1,
+                (long long)loc_rect->x2,
+                (long long)loc_rect->y1,
+                (long long)loc_rect->y2);
+        }
+    }
+
+    width = sector_compute_boundaries(loc_rect->x1, x2, 64, horizontal) - 1;
     if (width == 0) {
         return false;
     }
 
-    height = sector_compute_boundaries(loc_rect->y1, loc_rect->y2 + 1, 64, vertical) - 1;
+    height = sector_compute_boundaries(loc_rect->y1, y2, 64, vertical) - 1;
     if (height == 0) {
         return false;
     }

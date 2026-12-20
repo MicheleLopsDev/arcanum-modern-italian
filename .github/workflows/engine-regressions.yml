@@ -107,6 +107,9 @@ jobs:
       - name: Check that cached pregen names follow the current language
         if: ${{ !cancelled() }}
         run: python3 tests/test_pregen_names.py
+      - name: Check that zoomed-out views stay inside sector rectangle limits
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_sector_rect_bounds.py
       - name: Check party and shared-turn saves
         if: ${{ !cancelled() }}
         run: |

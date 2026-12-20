@@ -79,7 +79,7 @@ static_assert(sizeof(FollowerInfo) == 0x30, "wrong size");
 
 typedef struct ObjectList {
     /* 0000 */ int num_sectors;
-    /* 0008 */ int64_t sectors[9];
+    int64_t sectors[SECTOR_RECT_MAX * SECTOR_RECT_MAX];
     /* 0050 */ ObjectNode* head;
 } ObjectList;
 
