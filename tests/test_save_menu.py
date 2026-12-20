@@ -47,11 +47,12 @@ static bool is_valid_utf8(const char* s){
  return true;
 }
 static bool is_short_stamp(const char* s){
- /* MM-DD HH-MM */
+ /* YYMMDD-HHMM */
  return strlen(s)==11
-  && isdigit((unsigned char)s[0]) && isdigit((unsigned char)s[1]) && s[2]=='-'
-  && isdigit((unsigned char)s[3]) && isdigit((unsigned char)s[4]) && s[5]==' '
-  && isdigit((unsigned char)s[6]) && isdigit((unsigned char)s[7]) && s[8]=='-'
+  && isdigit((unsigned char)s[0]) && isdigit((unsigned char)s[1])
+  && isdigit((unsigned char)s[2]) && isdigit((unsigned char)s[3])
+  && isdigit((unsigned char)s[4]) && isdigit((unsigned char)s[5]) && s[6]=='-'
+  && isdigit((unsigned char)s[7]) && isdigit((unsigned char)s[8])
   && isdigit((unsigned char)s[9]) && isdigit((unsigned char)s[10]);
 }
 static bool is_full_stamp(const char* s){

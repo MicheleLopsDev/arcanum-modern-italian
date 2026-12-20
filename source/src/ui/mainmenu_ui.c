@@ -2002,8 +2002,10 @@ static void modern_mainmenu_fill_default_save_name(void)
     char combined[96];
     if (area_clean[0] != '\0') {
         char stamp[64];
-        snprintf(stamp, sizeof(stamp), "%02d-%02d %02d-%02d",
-            local_tm.tm_mon + 1, local_tm.tm_mday,
+        int year2 = (local_tm.tm_year + 1900) % 100;
+        if (year2 < 0) year2 = 0;
+        snprintf(stamp, sizeof(stamp), "%02d%02d%02d-%02d%02d",
+            year2, local_tm.tm_mon + 1, local_tm.tm_mday,
             local_tm.tm_hour, local_tm.tm_min);
         snprintf(combined, sizeof(combined), "%s %s", area_clean, stamp);
     } else {
