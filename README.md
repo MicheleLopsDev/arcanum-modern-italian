@@ -15,10 +15,9 @@ Download the [installer](https://github.com/adraenor/arcanum-modern/releases/lat
 
 ## Features
 
-- Turn-based combat with direct companion control, switching between allies
-  with consecutive turns, action previews, a scrollable combat log, and floating HP feedback above actors
-- Optional Expert mode features a complete overhaul of combat AI, giving
-  allies and enemies meaningful tactical choices.
+- Switch between real-time and turn-based combat mid-fight. Control companions
+  directly, preview actions, see HP changes above characters and review the combat log.
+- With **Expert AI**, allies and enemies plan sequences of moves, attacks and spells.
 - Redesigned HUD, character sheet, inventory, trading, dialogue, journal, maps,
   spell and skill panels, save/load menus, and display options.
 - Custom portraits imported during character creation or from your
@@ -34,8 +33,8 @@ Download the [installer](https://github.com/adraenor/arcanum-modern/releases/lat
   campaign: item effects, strength requirements, quest and crafting tags,
   offerings, and gifts.
 - Independent companion positioning, regrouping, and control outside combat.
-- Find where your companions are awaiting your return in the journal.
-- Improved ground traps avoidance for player and companions.
+- Check the journal to see where your companions are waiting.
+- Improved trap avoidance for your party.
 - Select automatic level-up schemes for your character and companions.
   Choose None for a companion to assign their available points yourself.
 - Equal combat XP for the hero and living companions at the end of each fight,
@@ -48,8 +47,6 @@ Download the [installer](https://github.com/adraenor/arcanum-modern/releases/lat
 - Books, letters, newspapers, inscriptions, telegrams and floating dialogue
   using the installed game's text, plus playback of its original cinematics.
 - Optional unlimited companions; disabled by default. Recruitment conditions apply.
-- Various bug fixes not covered by UAP.
-
 
 Game text follows the installed edition or the [selected language pack](#optional-language-packs).
 
@@ -211,13 +208,16 @@ Choose an AZERTY or QWERTY preset or customize controls in **Options → Key bin
 **Inventory.** Switching weapons keeps their shortcuts in place. Potion and scroll
 shortcuts reactivate when you restock. **Transfer all** moves bag contents to
 or from a companion or container, leaving equipped and immovable items in place.
+When trading, select **Sellable** to see which items the merchant accepts.
+Items marked **!** cost more gold than the merchant has.
 
 **Companions.** Click a portrait to control a companion during exploration
 and real-time combat. A grouped companion leads the party, including your
 hero, while selected. Outside combat, click `=` to detach or `/` to regroup
-without changing selection. Return to your hero with the same portrait,
-**Player**, or a right-click in the world outside combat. Right-click a
-familiar’s portrait to give orders or dismiss it permanently.
+without changing selection. To return to your hero, click their portrait at
+the top left or click the selected companion again. Outside combat, you can
+also right-click the ground. Right-click a familiar’s portrait to give orders
+or dismiss it permanently.
 
 **Combat** starts in turn-based mode. Use the initiative bar to switch between
 allies with consecutive turns and action points left. **End turn** affects only the
@@ -243,15 +243,15 @@ shows each companion’s status and last known location.
 
 ### Controllers and Steam Deck
 
-Open **Options → Key bindings → Gamepad**. On page 2, select **Confirm / Back**
-to swap the two buttons. On a Nintendo layout, choose **A / B** to confirm
-with A and go back with B. The prompts and tutorial follow your selection.
-This page also controls vibration, stick dead zone and pointer speed.
+**Confirm / Back** defaults to **Auto**, which detects the controller layout.
+To swap buttons or adjust vibration, stick dead zone and pointer speed, open
+page 2 of **Options → Key bindings → Gamepad**. Prompts and the tutorial
+follow your button layout.
 
-The table shows the default Xbox and PlayStation controls. During exploration,
-a frame marks the object ahead and a prompt shows its name and interaction button.
+During exploration, a gold outline marks the object you can interact with.
+In combat, a red outline marks your selected target.
 
-| Control | Action |
+| Xbox / PlayStation | Action |
 | --- | --- |
 | Left stick | Tilt to walk, push fully to run, or navigate panels |
 | D-pad | Navigate panels or open the journal (↑), character sheet (←), map (→) or inventory (↓) |
@@ -262,10 +262,12 @@ a frame marks the object ahead and a prompt shows its name and interaction butto
 | Y / Triangle | Ready weapons, equip or remove gear, use or transfer an item, or open orders from a companion’s portrait |
 | Hold LB / L1 | Open quick slots. Hold LT / L2 for the second bar. |
 | Hold RB / R1 | Open the menu wheel |
-| Right stick click | Cycle visible targets |
-| LT / L2 on the character sheet | Hold the trigger and press up to add a point or down to remove one. Release the direction before adjusting again. Without the trigger, directions move the selection. |
-| LB / RB in panels | Cycle menu choices, tabs, journal chapters or schematic disciplines. In the bindings list, turn pages first. In the character sheet, jump between sections. In inventory, scroll. |
-| Left stick click | Take all available loot from a container or corpse, or end the current combat turn outside the loot panel |
+| Left stick click (L3) | Switch party members during exploration, take all loot from a container or corpse, or end your turn in combat |
+| Right stick click (R3) | Cycle visible targets |
+| LT / RT (L2 / R2) | Zoom the world or map. In inventory, cycle item categories. |
+| LB / RB (L1 / R1) in inventory | Switch party members outside combat. Scroll when looting or trading. |
+| LT / L2 on the character sheet | Hold and press up to add a point or down to remove one. Release the direction between adjustments. |
+| LB / RB (L1 / R1) in other panels | Cycle menu choices, tabs, journal chapters, character sheet sections or schematic disciplines. Turn pages in key bindings. |
 | Start / Options | Pause menu |
 | Back / View | Open the journal or skip an optional gamepad tutorial lesson |
 
@@ -275,15 +277,19 @@ to open the on-screen keyboard.
 
 ## Preferences and saves
 
-Paths are relative to the game folder.
+In **Options → Graphics**, set **Camera mode** to **Follow Camera** to keep
+your character centered or **Free** to pan manually. In turn-based combat,
+the camera follows the active character.
 
-In **Options → Graphics**, set **Camera** to **Follow Camera** to keep your character centered as you move with the keyboard or left stick. Select **Free** to pan manually. During turn-based combat, the tactical camera follows the active turn.
+Set **Replacement media** to **Originals only** to use the game's original
+portraits, inventory icons and cinematics. **When available** uses installed
+replacements by default.
 
-In **Options → Graphics**, **Text size** adjusts the HUD, dialogues, descriptions
-and journal. **Button text** scales button labels independently. Both settings
-range from 75% to 150% and default to 100%. The journal’s **A− / A+** controls
-change only the reading size. Long labels wrap or show their full text on hover.
-F9’s original interface keeps its native fonts.
+**Text size** adjusts the HUD, dialogues, descriptions and journal.
+**Button text** scales labels separately. Both range from 75% to 150%
+(default 100%). The journal’s **A− / A+** controls adjust reading size only.
+Long labels wrap or show their full text on hover. The original interface (F9)
+keeps its native fonts.
 
 In **Options → Game**, choose the progression rules for single-player games.
 Changes from the main menu set defaults for new games. Changes during play
@@ -296,10 +302,11 @@ are stored with your next save. Older saves start uncapped at 100% XP gain.
   the rate to combat and quest rewards after difficulty and background
   modifiers. Fractional points carry over to the next reward.
 
-| Path | Contents |
+| Path relative to the game folder | Contents |
 | --- | --- |
 | `modern-ui/settings.ini` | Interface and gameplay preferences |
 | `modern-ui/graphics.ini` | Display mode and resolution |
+| `modern-ui/media.ini` | Replacement media preference |
 | `modern-ui/keys.ini` | Keyboard and inventory sorting bindings |
 | `modern-ui/gamepad.ini` | Controller settings |
 | `modern-ui/notebook-*.txt` | Favorites, tracked quests and map notes per character |
@@ -307,7 +314,8 @@ are stored with your next save. Older saves start uncapped at 100% XP gain.
 | `modern-ui/save-directory.txt` | Selected save directory |
 | `modules/<module>/Save/` | Default save directory for each campaign |
 
-In **Options > Game > Save directory**, choose where Renaissance stores manual
+You can edit the suggested area name and timestamp when creating a save.
+In **Options → Game → Save directory**, choose where Renaissance stores manual
 saves and autosaves. You can move existing saves or leave them in their current
 folder. Each campaign has its own subfolder. Choose **Default location** to
 return to the game's save folders. If filenames conflict, the move stops and

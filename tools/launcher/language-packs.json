@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "revision": 7,
+  "revision": 8,
   "packs": [
     {
       "format": 1,
@@ -8,7 +8,7 @@
       "name": "Español",
       "author": "Clan DLAN, L@Zar0 and Arcanum Renaissance contributors",
       "license": "See notices/Clan-DLAN-V3.txt, notices/Clan-DLAN-license.rtf and notices/AID.txt",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "minimum": "2.5.0",
       "maximum": "2.99.99",
       "editions": [
@@ -21,8 +21,8 @@
       ],
       "encoding": "windows-1252",
       "repo": "adraenor/arcanum-renaissance-spanish-pack",
-      "asset": "arcanum-es-1.0.3.zip",
-      "sha256": "b8b0f25fc50c3cf485dd0cbfc76438c86be9ff080e89462a31b1bf15ce7ae408"
+      "asset": "arcanum-es-1.0.4.zip",
+      "sha256": "be9dc2456d6493403e6e9180fb969cbda63263303da66d4ea3e9d43c69be777c"
     },
     {
       "format": 1,
@@ -30,7 +30,7 @@
       "name": "Français",
       "author": "Arcanum French localization and Arcanum Renaissance contributors",
       "license": "See notices/credits.txt",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "minimum": "2.6.1",
       "maximum": "2.99.99",
       "editions": [
@@ -43,8 +43,8 @@
       ],
       "encoding": "windows-1252",
       "repo": "adraenor/arcanum-renaissance-french-pack",
-      "asset": "arcanum-fr-1.0.1.zip",
-      "sha256": "4708d30c674291909b2010ce4e3e25811b800201c733b72d312d328bdd619c5f"
+      "asset": "arcanum-fr-1.0.2.zip",
+      "sha256": "fb76a7515352fc7523ca07e92e144714193752b1eee2f6519a6c69096a86e95d"
     },
     {
       "format": 1,
