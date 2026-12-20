@@ -68,6 +68,7 @@ static int sub_468600(ObjectType object_type);
 static void sub_468660(bool* rescan_ptr);
 static int sub_468720(ObjectType object_type);
 static void sub_468800(void);
+static void proto_refresh_pregen_names(void);
 static bool proto_save(int64_t obj);
 static ObjectID sub_468860(int a1);
 static void sub_468890(int description);
@@ -264,6 +265,8 @@ bool proto_init(GameInitInfo* init_info)
         }
     }
     tig_file_list_destroy(&file_list);
+
+    proto_refresh_pregen_names();
 
     initialized = true;
 
@@ -471,6 +474,49 @@ void sub_468800(void)
         for (description = dword_5B37FC[object_type]; description < dword_5B384C[object_type]; description++) {
             obj_deallocate(obj_pool_perm_lookup(sub_468860(description)));
         }
+    }
+}
+
+// Generated `.pro` files are kept between launches, so pregen names stored in
+// them follow the language active when the files were created. Reapply the
+// names from the current `gamelevelname.mes`.
+static void proto_refresh_pregen_names(void)
+{
+    int description;
+    int64_t obj;
+    int scheme;
+    const char* name;
+    char* current;
+    int refreshed = 0;
+
+    for (description = dword_5B37FC[OBJ_TYPE_PC]; description < dword_5B384C[OBJ_TYPE_PC]; description++) {
+        obj = obj_pool_perm_lookup(sub_468860(description));
+        if (obj == OBJ_HANDLE_NULL) {
+            continue;
+        }
+
+        scheme = obj_field_int32_get(obj, OBJ_F_CRITTER_AUTO_LEVEL_SCHEME);
+        if (scheme <= 0) {
+            continue;
+        }
+
+        name = auto_level_scheme_name(scheme);
+        if (name == NULL || name[0] == '\0') {
+            continue;
+        }
+
+        obj_field_string_get(obj, OBJ_F_PC_PLAYER_NAME, &current);
+        if (current == NULL || strcmp(current, name) != 0) {
+            obj_field_string_set(obj, OBJ_F_PC_PLAYER_NAME, name);
+            refreshed++;
+        }
+        if (current != NULL) {
+            FREE(current);
+        }
+    }
+
+    if (refreshed != 0) {
+        tig_debug_printf("Proto: refreshed %d pregen names from the current language.\n", refreshed);
     }
 }
 
