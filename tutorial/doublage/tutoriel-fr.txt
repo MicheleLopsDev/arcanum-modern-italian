@@ -110,7 +110,7 @@ Les deux secteurs sont sûrs. Vous pouvez explorer, ou revenir au menu pour rejo
 Fermez le panneau pour reprendre votre personnage.
 
 [TUTORIAL_RETURN]
-Cliquez sur Personnage sous le portrait du garde pour reprendre le contrôle de votre héros.
+Cliquez sur le portrait de votre héros en haut à gauche pour en reprendre le contrôle.
 
 INVITATION ET BOUTONS (facultatif)
 

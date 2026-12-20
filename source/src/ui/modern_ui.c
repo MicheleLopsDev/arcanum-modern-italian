@@ -3825,27 +3825,58 @@ static float pad_stick_angle(ModernPadVector stick)
     return angle;
 }
 
-static int pad_stick_direction(ModernPadVector stick, int current_dir)
+/* Even headings follow one native direction. Odd headings aim between two
+ * neighbours. Keep a wider band around the eight straight runs. */
+static int pad_heading(float angle, int previous)
 {
-    const float pi = 3.14159265359f;
-    const float two_pi = 6.28318530718f;
-    const float sector = 0.78539816339f; /* PI / 4 */
-    float angle = pad_stick_angle(stick);
-    if (current_dir >= 0 && current_dir < 8) {
-        float diff = angle - current_dir * sector;
-        while (diff > pi) diff -= two_pi;
-        while (diff < -pi) diff += two_pi;
-        if (fabsf(diff) <= (sector * 0.5f + 0.14f)) return current_dir;
+    const float step = 0.3926990817f; /* 22.5 degrees */
+    /* Enter a native heading within 13.5 degrees. Stay in it to 16.6
+     * degrees, or within 12 degrees of an intermediate heading. */
+    if (previous >= 0) {
+        float diff = remainderf(angle - previous * step, 16 * step);
+        if (fabsf(diff) <= ((previous & 1) ? 0.21f : 0.29f)) return previous;
     }
-    return ((int)floorf((angle + sector * 0.5f) / sector)) & 7;
+    int nearest = (int)floorf(angle / (2 * step) + 0.5f);
+    float diff = angle - nearest * (2 * step);
+    return (2 * nearest + (diff > 0.235f) - (diff < -0.235f) + 16) % 16;
 }
 
-/* Use 8-way compass quantization with hysteresis and straight-line paths to
- * prevent A* zig-zagging and abrupt posture snaps when turning. */
+static int64_t pad_stride_end(AnimRunInfo* run, int64_t tile)
+{
+    if (!run || run->current_goal < 0 || run->goals[run->current_goal].type != AG_ATTEMPT_MOVE
+        || !(run->flags & 0x10) || (run->path.flags & 1) || run->path.curr < 0
+        || run->path.curr >= run->path.max || run->path.max > (int)sizeof(run->path.rotations)) return tile;
+    if (run->extra_target_tile) return run->extra_target_tile;
+    int64_t next;
+    if (!(run->path.flags & 2) && location_in_dir(tile, run->path.rotations[run->path.curr], &next)) return next;
+    return tile;
+}
+
+/* Reject detours. An intermediate target combines equal
+ * numbers of steps in the two bordering directions. */
+static bool pad_preview(int64_t actor, int64_t from, int heading, int steps, int64_t* dest, int* first)
+{
+    int a = heading / 2, b = ((heading + 1) / 2) & 7;
+    int split = a == b ? 0 : steps / 2;
+    int64_t mid;
+    AnimPath path;
+    if (!location_in_range(from, a, steps - split, &mid)
+        || !location_in_range(mid, b, split, dest)
+        || !anim_preview_from_tile(actor, from, *dest, &path) || path.max != steps) return false;
+    for (int i = 0; i < steps; i++) {
+        if (path.rotations[i] != a && path.rotations[i] != b) return false;
+    }
+    *first = path.rotations[0];
+    return true;
+}
+
 static bool pad_walk_tick(void)
 {
     static bool walking,running;
-    static int active_dir=-1;
+    static int active_heading=-1, routed_heading=-1;
+    static int64_t active_actor;
+    static float angle;
+    static Uint64 sample_time;
     static Uint64 retry_at;
     static Uint64 slow_since;
     static float prev_stick_len;
@@ -3853,9 +3884,14 @@ static bool pad_walk_tick(void)
     bool allowed=gamepad.enabled && gamepad.active && gamepad.focused && pad_world_ready()
         && !pad_radial && !tactical_active() && (intgame_mode_get()==INTGAME_MODE_MAIN || pad_aiming());
     int64_t actor=follow_control_actor();
+    if(walking && actor!=active_actor) {
+        follow_walk_stop();
+        walking=false;running=false;slow_since=0;retry_at=0;
+    }
+    active_actor=actor;
     if(!allowed || !stick.length || !actor || !critter_is_active(actor)) {
         if(walking){follow_walk_log("pad-stop",actor,-1,0,0,allowed);follow_walk_stop();}
-        walking=false;running=false;active_dir=-1;slow_since=0;retry_at=0;prev_stick_len=0.0f;return false;
+        walking=false;running=false;slow_since=0;retry_at=0;prev_stick_len=0.0f;return false;
     }
     Uint64 now=SDL_GetTicks();
     bool snapping_back = walking && (prev_stick_len - stick.length > 0.15f) && stick.length < 0.70f;
@@ -3890,49 +3926,54 @@ static bool pad_walk_tick(void)
         run = stick.length >= 0.65f;
         slow_since = 0;
     }
-    int dir=pad_stick_direction(stick,walking?active_dir:-1);
+    const float sector = 0.7853981634f;
+    float raw = pad_stick_angle(stick);
+    float delta = remainderf(raw - angle, 8 * sector);
+    /* Smooth small running corrections in time, not frames. Large intentional
+     * turns, releases and the first input on another actor respond immediately. */
+    if (walking && running && run && fabsf(delta) < 0.65f) {
+        angle += delta * (1.0f - expf(-(float)(now - sample_time) / 42.0f));
+        if (angle < 0) angle += 8 * sector;
+        if (angle >= 8 * sector) angle -= 8 * sector;
+    } else {
+        angle = raw;
+    }
+    sample_time = now;
+    int heading = pad_heading(angle, walking ? active_heading : -1);
+    int dir = ((int)floorf(angle / sector + 0.5f)) & 7;
     int64_t prev_start=(walking && follow_walk.pc==actor)?follow_walk.start_tile:0;
-    if(walking && ((follow_walk.pc && follow_walk.pc!=actor) || running!=run)) {
-        if(running!=run) {
-            modern_pad_log("stick-motion",modern_follow_camera_active(),run);
-            follow_walk_log("pad-route",actor,dir,0,0,run);
-        }
+    if(walking && running!=run) {
+        modern_pad_log("stick-motion",modern_follow_camera_active(),run);
+        follow_walk_log("pad-route",actor,dir,0,0,run);
         follow_walk_stop();retry_at=0;
     }
-    if(dir!=active_dir) {
+    if(!walking || heading!=active_heading) {
+        if(walking) modern_pad_log("stick-turn",active_heading,heading);
         retry_at=0;
     }
-    walking=true;running=run;active_dir=dir;
+    walking=true;running=run;active_heading=heading;
     if(now<retry_at)return true;
     int64_t tile=obj_field_int64_get(actor,OBJ_F_LOCATION);
-    if(follow_walk_animation() && follow_walk.direction==dir && location_dist(tile,follow_walk.destination)>2)return true;
+    AnimRunInfo* motion = follow_walk.pc==actor ? follow_walk_animation() : NULL;
+    int64_t from = pad_stride_end(motion,tile);
+    /* Renew a four-step mixed route after a pair. Renewing after three
+     * repeatedly drops its last step and biases long runs towards an axis. */
+    if(motion && routed_heading==heading && location_dist(from,follow_walk.destination)>2)return true;
     retry_at=now+80;
-    const float pi = 3.14159265359f;
-    const float two_pi = 6.28318530718f;
-    const float sector = 0.78539816339f;
-    float diff = pad_stick_angle(stick) - dir * sector;
-    while (diff > pi) diff -= two_pi;
-    while (diff < -pi) diff += two_pi;
-    int side1 = diff >= 0.0f ? ((dir + 1) & 7) : ((dir + 7) & 7);
-    int side2 = diff >= 0.0f ? ((dir + 7) & 7) : ((dir + 1) & 7);
-    const int candidates[3] = {dir, side1, side2};
-    for(int c=0;c<3;c++) {
-        int try_dir=candidates[c];
-        int max_steps=(c==0)?6:3;
-        for(int steps=max_steps;steps>0;--steps) {
+    int side = remainderf(angle - dir * sector, 8 * sector) >= 0 ? 1 : -1;
+    const int candidates[] = {heading, 2*dir, 2*((dir+side+8)&7), 2*((dir-side+8)&7)};
+    for(int c=(heading&1)?0:1;c<4;c++) {
+        int route=candidates[c];
+        int max_steps=c==0 ? 4 : (route==heading ? 6 : 3);
+        for(int steps=max_steps;steps>0;steps-=c==0?2:1) {
             int64_t destination;
-            AnimPath path;
-            if(!location_in_range(tile,try_dir,steps,&destination) || destination==tile)continue;
-            if(!anim_preview_path(actor,destination,false,&path) || path.max<=0 || path.max>steps)continue;
-            bool straight=true;
-            for(int i=0;i<path.max;i++) {
-                if(path.rotations[i]!=try_dir){straight=false;break;}
-            }
-            if(!straight)continue;
+            int try_dir;
+            if(!pad_preview(actor,from,route,steps,&destination,&try_dir))continue;
             if(destination==follow_walk.destination && follow_walk_animation())return true;
             bool moved=run?anim_goal_run_to_tile(actor,destination):anim_goal_walk_to_tile(actor,destination);
             follow_walk_log("pad-path",actor,try_dir,0,0,moved);
             if(moved && (follow_walk_find_id(actor,&follow_walk.id) || sub_423300(actor,&follow_walk.id))) {
+                routed_heading=route;
                 follow_walk.start_tile=prev_start?prev_start:tile;
                 follow_walk.pc=actor;follow_walk.destination=destination;follow_walk.direction=try_dir;
                 follow_walk.tapped=false;

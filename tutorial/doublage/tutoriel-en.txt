@@ -110,7 +110,7 @@ Both sectors are safe. Explore the island or return to the menu to replay the tu
 Close the panel to return to your character.
 
 [TUTORIAL_RETURN]
-Click Player below the guard’s portrait to control your hero again.
+Click your hero’s portrait at the top left to take control again.
 
 INVITATION AND BUTTONS (optional)
 

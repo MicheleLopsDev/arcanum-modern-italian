@@ -41,7 +41,7 @@ Close your pack. Hold the left bumper, then squeeze the left trigger to see the 
 Point at the small link on the guard’s portrait with the right stick and confirm to detach him.
 
 [TUTORIAL_PAD_POSITION]
-Select the guard’s portrait, then move him towards the fireplace with the left stick.
+Press L3 to switch to the guard, then move him towards the fireplace with the left stick.
 
 [TUTORIAL_PAD_REGROUP]
 Select the link on the portrait again so the guard follows you.
@@ -101,4 +101,4 @@ Point at the highlighted companion control with the right stick and confirm to s
 Point at the combat log with the right stick and open it to review attacks. Defeat all three wolves.
 
 [TUTORIAL_PAD_RETURN]
-Select Player below the guard’s portrait to control your hero again.
+Press L3 to switch back to your hero.

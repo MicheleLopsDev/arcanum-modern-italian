@@ -141,8 +141,8 @@ static void tutorial_draw_lesson(void)
             if(tutorial_gamepad)line=tutorial_pad_return_line(&voice);
             else{
                 voice="TUTORIAL_RETURN";
-                line=tr("Cliquez sur Personnage sous le portrait du garde pour reprendre le contrôle de votre héros.",
-                        "Click Player below the guard’s portrait to control your hero again.");
+                line=tr("Cliquez sur le portrait de votre héros en haut à gauche pour en reprendre le contrôle.",
+                        "Click your hero’s portrait at the top left to take control again.");
             }
         }
     }else switch(tutorial_step){
