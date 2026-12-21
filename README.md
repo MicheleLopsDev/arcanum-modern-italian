@@ -271,6 +271,9 @@ In combat, a red outline marks your selected target.
 | Start / Options | Pause menu |
 | Back / View | Open the journal or skip an optional gamepad tutorial lesson |
 
+When an NPC opens your inventory for identification or repair, highlight an item
+to see the price. Press **Confirm** on the item to pay for the service.
+
 Use either stick to select a wheel option, then release the shoulder button to confirm.
 On Steam Deck, choose a **Gamepad** layout in Steam Input and press **Steam + X**
 to open the on-screen keyboard.

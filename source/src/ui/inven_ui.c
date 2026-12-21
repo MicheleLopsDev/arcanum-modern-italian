@@ -1837,27 +1837,28 @@ static inline bool inven_ui_message_filter_handle_mouse_lbutton_up(int x, int y,
         switch (inven_ui_mode) {
         case INVEN_UI_MODE_NPC_IDENTIFY:
             sub_5786C0(v1);
-            if (dword_681440 > 0
-                && item_gold_get(inven_ui_pc_obj) >= dword_681440) {
-                item_perform_identify_service(v1, qword_682C78, inven_ui_pc_obj, dword_681440);
-            } else {
-                dialog_copy_npc_not_enough_money_msg(qword_682C78, inven_ui_pc_obj, byte_68241C);
-            }
             break;
         case INVEN_UI_MODE_NPC_REPAIR:
             sub_578760(v1);
-            if (dword_681440 > 0
-                && item_gold_get(inven_ui_pc_obj) >= dword_681440) {
-                skill_perform_repair_service(v1, qword_682C78, inven_ui_pc_obj, dword_681440);
-            } else {
-                dialog_copy_npc_not_enough_money_msg(qword_682C78, inven_ui_pc_obj, byte_68241C);
-            }
             break;
         default:
             return false;
         }
 
-        byte_68241C[0] = '\0';
+        /* A declined service already has an explanation from the NPC. */
+        if (dword_681440 <= 0) {
+            return false;
+        }
+        if (item_gold_get(inven_ui_pc_obj) < dword_681440) {
+            dialog_copy_npc_not_enough_money_msg(qword_682C78, inven_ui_pc_obj, byte_68241C);
+        } else {
+            if (inven_ui_mode == INVEN_UI_MODE_NPC_IDENTIFY) {
+                item_perform_identify_service(v1, qword_682C78, inven_ui_pc_obj, dword_681440);
+            } else {
+                skill_perform_repair_service(v1, qword_682C78, inven_ui_pc_obj, dword_681440);
+            }
+            byte_68241C[0] = '\0';
+        }
         dword_681440 = -1;
         redraw_inven(false);
 
@@ -3896,6 +3897,7 @@ void sub_578330(int64_t a1, int64_t a2)
 // 0x5786C0
 void sub_5786C0(int64_t obj)
 {
+    dword_681440 = -1;
     if (item_is_identified(obj)) {
         dialog_copy_npc_wont_identify_already_msg(qword_682C78, inven_ui_pc_obj, byte_68241C);
     } else {
@@ -3913,6 +3915,7 @@ void sub_578760(int64_t obj)
     int hp_dam;
     tig_art_id_t art_id;
 
+    dword_681440 = -1;
     hp_max = object_hp_max(obj);
     art_id = obj_field_int32_get(obj, OBJ_F_CURRENT_AID);
     if (tig_art_item_id_destroyed_get(art_id) != 0) {
@@ -4715,8 +4718,16 @@ void modern_inventory_gamepad_activate(int x,int y,bool secondary)
     if(!inven_ui_created)return;
     dword_68346C=false;
     modern_inventory_mouse(x,y,TIG_MESSAGE_MOUSE_MOVE);
-    int event=secondary?TIG_MESSAGE_MOUSE_RIGHT_BUTTON_UP:
-        inven_ui_drag_item_obj==OBJ_HANDLE_NULL?TIG_MESSAGE_MOUSE_LEFT_BUTTON_DOWN:TIG_MESSAGE_MOUSE_LEFT_BUTTON_UP;
+    int event;
+    if(secondary) {
+        event=TIG_MESSAGE_MOUSE_RIGHT_BUTTON_UP;
+    } else if(inven_ui_mode==INVEN_UI_MODE_NPC_IDENTIFY || inven_ui_mode==INVEN_UI_MODE_NPC_REPAIR) {
+        /* NPC services ignore button down and act on release without a drag. */
+        event=TIG_MESSAGE_MOUSE_LEFT_BUTTON_UP;
+        modern_pad_log("inventory-service",inven_ui_mode,event);
+    } else {
+        event=inven_ui_drag_item_obj==OBJ_HANDLE_NULL?TIG_MESSAGE_MOUSE_LEFT_BUTTON_DOWN:TIG_MESSAGE_MOUSE_LEFT_BUTTON_UP;
+    }
     modern_inventory_mouse(x,y,event);
     dword_68346C=false;
 }

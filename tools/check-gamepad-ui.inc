@@ -39,6 +39,76 @@ static void check_pad_focus_action(int action)
     fprintf(stderr,"Missing pad focus action %d on screen %d\n",action,pad_screen());assert(false);
 }
 #include "check-save-directory-ui.inc"
+static void check_pad_inventory_services(int64_t pc,int64_t dagger)
+{
+    int64_t npc;
+    assert(object_create(sub_4685A0(BP_BASIC_MALE_NPC),location_make(32,30),&npc));
+    int fee=spell_money(SPELL_DIVINE_MAGICK);
+    assert(fee>0 && item_gold_get(pc)==0);
+    obj_field_int32_set(dagger,OBJ_F_ITEM_MAGIC_TECH_COMPLEXITY,1);
+    item_flags_unset(dagger,OIF_IDENTIFIED);
+    assert(inven_ui_open(pc,npc,INVEN_UI_MODE_NPC_IDENTIFY));
+    check_pad_frame(NULL);
+    int cell=-1;
+    for(int i=0;i<pad_focus_count;i++){
+        PadFocus* node=&pad_focus_nodes[i];
+        if(node->action==-2 && modern_inventory_at(node->x,node->y)==dagger){cell=i;break;}
+    }
+    assert(cell>=0);
+    pad_focus_index=cell;
+    check_pad_tap(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+    check_pad_tap(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
+    assert(pad_focus_index==cell);
+    ModernInventory state;
+    assert(modern_inventory_state(&state) && *state.feedback);
+    char quote[1024];
+    SDL_strlcpy(quote,state.feedback,sizeof(quote));
+    check_pad_tap(modern_pad_confirm(&gamepad));
+    assert(!item_is_identified(dagger) && item_gold_get(pc)==0);
+    assert(*state.feedback && strcmp(quote,state.feedback));
+    check_pad_frame("gamepad-identify-no-gold");
+    check_pad_tap(modern_pad_back(&gamepad));
+
+    assert(item_transfer(item_gold_create(2*fee,location_make(30,30)),pc));
+    int gold=item_gold_get(pc);
+    assert(inven_ui_open(pc,npc,INVEN_UI_MODE_NPC_IDENTIFY));
+    check_pad_frame(NULL);
+    pad_focus_index=cell;
+    check_pad_tap(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+    check_pad_tap(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
+    check_pad_frame("gamepad-identify-quote");
+    assert(modern_inventory_state(&state) && !strcmp(quote,state.feedback));
+    /* The gold stack next to the dagger must not inherit its service fee. */
+    check_pad_tap(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+    PadFocus* next=&pad_focus_nodes[pad_focus_index];
+    assert(modern_inventory_at(next->x,next->y)==item_find_first_of_type(pc,OBJ_TYPE_GOLD));
+    check_pad_tap(modern_pad_confirm(&gamepad));
+    assert(item_gold_get(pc)==gold);
+    check_pad_tap(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
+    check_pad_tap(SDL_GAMEPAD_BUTTON_NORTH);
+    assert(!item_is_identified(dagger) && item_gold_get(pc)==gold);
+    check_pad_press(modern_pad_confirm(&gamepad));
+    check_pad_release(modern_pad_confirm(&gamepad));
+    assert(item_is_identified(dagger) && item_gold_get(pc)==gold-fee);
+    assert(!inven_ui_drag_item_obj_get() && native_panel()==2);
+    check_pad_frame("gamepad-identified");
+    check_pad_tap(modern_pad_confirm(&gamepad));
+    assert(item_gold_get(pc)==gold-fee);
+    check_pad_tap(modern_pad_back(&gamepad));
+    assert(native_panel()==0);
+
+    object_hp_damage_set(dagger,1);
+    assert(inven_ui_open(pc,npc,INVEN_UI_MODE_NPC_REPAIR));
+    check_pad_frame(NULL);
+    pad_focus_index=cell;
+    assert(modern_inventory_at(pad_focus_nodes[cell].x,pad_focus_nodes[cell].y)==dagger);
+    check_pad_tap(modern_pad_confirm(&gamepad));
+    assert(object_hp_damage_get(dagger)==0 && item_gold_get(pc)<gold-fee);
+    check_pad_tap(modern_pad_back(&gamepad));
+    assert(native_panel()==0);
+    object_destroy(npc);
+    puts("PASS: gamepad NPC identification, refusal, single payment, repair and back");
+}
 static void check_gamepad_ui(void)
 {
     /* ShopMap's blank floor is impassable. Create a real, walkable test patch
@@ -129,6 +199,7 @@ static void check_gamepad_ui(void)
     check_pad_press(SDL_GAMEPAD_BUTTON_EAST);assert(native_panel()==0);
     check_pad_release(SDL_GAMEPAD_BUTTON_EAST);assert(!mainmenu_ui_is_active());
     int64_t sheet_pc=player_get_local_pc_obj();
+    check_pad_inventory_services(sheet_pc,dagger);
     int points_before=stat_base_get(sheet_pc,STAT_UNSPENT_POINTS);stat_base_set(sheet_pc,STAT_UNSPENT_POINTS,10);
     check_pad_tap(SDL_GAMEPAD_BUTTON_DPAD_LEFT);assert(native_panel()==1);
     check_pad_focus_action(692);check_pad_tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
