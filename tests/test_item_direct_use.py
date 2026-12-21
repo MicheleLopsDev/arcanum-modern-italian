@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise native self/area item routing with synthetic scrolls."""
+"""Exercise companion targeting and direct item use with synthetic scrolls."""
 import os
 from pathlib import Path
 import re
@@ -68,7 +68,7 @@ static int obj_field_int32_get(int64_t obj, int field)
     switch (field) {
     case OBJ_F_TYPE: return OBJ_TYPE_SCROLL;
     case OBJ_F_ITEM_SPELL_MANA_STORE: return 1;
-    case OBJ_F_ITEM_FLAGS: return OIF_IS_MAGICAL;
+    case OBJ_F_ITEM_FLAGS: return OIF_IS_MAGICAL | (flags == TGT_OBJECT ? OIF_NEEDS_TARGET : 0);
     case OBJ_F_ITEM_SPELL_1: return SPELL;
     default: return 0;
     }
@@ -118,7 +118,26 @@ static bool get_always_run(int64_t actor) { (void)actor; return false; }
 
 static bool item_parent(int64_t item, int64_t* owner)
 { assert(item == SCROLL); *owner = item_owner; return true; }
-static void mp_item_activate(int64_t a, int64_t b) { (void)a; (void)b; assert(false); }
+static bool network, host;
+static int packets;
+static const char* route;
+typedef struct {
+    int type, subtype;
+    struct { struct { int64_t field_8, field_20; } s; } d;
+} Packet100;
+static bool player_is_local_pc_obj(int64_t obj) { return obj == OWNER && owner_type == OBJ_TYPE_PC; }
+static bool tig_net_is_active(void) { return network; }
+static bool tig_net_is_host(void) { return host; }
+static void sub_4F0640(int64_t obj, int64_t* id) { *id = obj; }
+static void tig_net_send_app_all(Packet100* pkt, size_t size)
+{
+    assert(size == sizeof(*pkt) && pkt->type == 100 && pkt->subtype == 5);
+    assert(pkt->d.s.field_8 == OWNER && pkt->d.s.field_20 == SCROLL);
+    packets++;
+}
+static void combat_log_control(int64_t owner, int64_t actor, const char* reason)
+{ assert(owner == OWNER && actor == active_actor); route = reason; }
+static void ui_item_activate(int64_t owner, int64_t item) { item_ui_activate(owner, item); }
 static void trap_use_at_loc(int64_t a, int64_t b, int64_t c)
 { (void)a; (void)b; (void)c; assert(false); }
 static int mt_item_spell(int64_t item, int slot) { assert(item == SCROLL); return slot == 0 ? SPELL : -1; }
@@ -167,6 +186,35 @@ static void reset(uint64_t target)
 
 int main(void)
 {
+    reset(TGT_OBJECT);
+    owner_type = OBJ_TYPE_NPC;
+    item_use_on_loc(OWNER, SCROLL, 0);
+    assert(mode == INTGAME_MODE_ITEM && qword_6810D8 == SCROLL && !consumed);
+    assert(route && !strcmp(route, "item_target_dispatched"));
+    item_ui_deactivate();
+    assert(!consumed && !charged);
+
+    active_actor = OTHER;
+    mp_item_activate(OWNER, SCROLL);
+    assert(mode == INTGAME_MODE_MAIN && !strcmp(route, "item_target_inactive"));
+    active_actor = OWNER;
+    item_owner = OTHER;
+    mp_item_activate(OWNER, SCROLL);
+    assert(mode == INTGAME_MODE_MAIN && !strcmp(route, "item_target_wrong_owner"));
+
+    item_owner = OWNER;
+    network = true;
+    mp_item_activate(OWNER, SCROLL);
+    assert(mode == INTGAME_MODE_MAIN && !packets);
+    host = true;
+    mp_item_activate(OWNER, SCROLL);
+    assert(mode == INTGAME_MODE_MAIN && packets == 1);
+    owner_type = OBJ_TYPE_PC;
+    mp_item_activate(OWNER, SCROLL);
+    assert(mode == INTGAME_MODE_ITEM && packets == 1);
+    item_ui_deactivate();
+    network = host = false;
+
     GoalData goal = { .params = { { .data = SPELL } } };
     AnimRunInfo animation = { .params = { { .obj = OWNER } }, .cur_stack_data = &goal };
     const uint64_t direct[] = { TGT_NONE, TGT_SELF, TGT_OBJ_RADIUS };
@@ -248,7 +296,8 @@ int main(void)
 
 with tempfile.TemporaryDirectory() as directory:
     path = Path(directory)
-    source = [setup, extract("game/item.c", "item_scroll_meets_intelligence"),
+    source = [setup, extract("game/mp_utils.c", "mp_item_activate"),
+              extract("game/item.c", "item_scroll_meets_intelligence"),
               extract("game/item.c", "item_use_on_loc")]
     source += [extract("ui/item_ui.c", name) for name in
                ("item_ui_activate", "item_ui_deactivate", "item_ui_apply")]
