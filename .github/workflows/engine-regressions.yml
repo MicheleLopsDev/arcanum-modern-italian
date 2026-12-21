@@ -67,7 +67,9 @@ jobs:
         run: python3 tests/test_missing_art_cache.py
       - name: Check dialog shutdown
         if: ${{ !cancelled() }}
-        run: python3 tests/test_dialog_shutdown.py
+        run: |
+          python3 tests/test_dialog_shutdown.py
+          python3 tests/test_dialog_text_writers.py
       - name: Check random encounter save counters
         if: ${{ !cancelled() }}
         run: python3 tests/test_wmap_encounter_save.py
