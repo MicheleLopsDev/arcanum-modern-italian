@@ -7,9 +7,11 @@ import io
 import json
 import os
 from pathlib import Path
+import stat
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
@@ -181,6 +183,55 @@ class ConversionTests(unittest.TestCase):
         self.assertEqual(status["limit_bytes"], converter.MAX_RESOURCE_BYTES)
         self.assertEqual(source.read_bytes(), raw)
         self.assertEqual(list(self.output.iterdir()), [])
+
+    def test_windows_path_ctime_can_differ_from_handle_ctime(self):
+        source = self.source / "rewritten.mes"
+        raw = b"{1}{test}"
+        source.write_bytes(raw)
+        common = dict(st_mode=stat.S_IFREG | 0o600, st_ino=13, st_dev=42,
+                      st_size=len(raw), st_mtime_ns=300)
+        for stamps in ({}, {"st_birthtime_ns": 100}):
+            with self.subTest(birthtime_available=bool(stamps)):
+                named = SimpleNamespace(**common, **stamps, st_ctime_ns=100)
+                opened = SimpleNamespace(**common, **stamps, st_ctime_ns=300)
+                with patch.object(converter, "WINDOWS", True), \
+                     patch.object(converter.Path, "lstat", side_effect=[named, named]), \
+                     patch.object(converter.os, "fstat", side_effect=[opened, opened]):
+                    self.assertEqual(converter.read_regular(source), raw)
+
+    def test_metadata_comparison_still_refuses_observed_input_changes(self):
+        source = self.source / "changed.mes"
+        raw = b"{1}{test}"
+        source.write_bytes(raw)
+        common = dict(st_mode=stat.S_IFREG | 0o600, st_ino=13, st_dev=42,
+                      st_size=len(raw), st_mtime_ns=300, st_birthtime_ns=100)
+        named = SimpleNamespace(**common, st_ctime_ns=100)
+        opened = SimpleNamespace(**common, st_ctime_ns=300)
+
+        def changed(snapshot, **changes):
+            return SimpleNamespace(**{**vars(snapshot), **changes})
+
+        for case, windows, start, end, final_path in (
+            ("new descriptor inode", True, changed(opened, st_ino=14), opened, named),
+            ("non-regular input descriptor", True, changed(opened, st_mode=stat.S_IFIFO), opened, named),
+            ("larger opened descriptor", True, changed(opened, st_size=converter.MAX_RESOURCE_BYTES + 1),
+             opened, named),
+            ("different path/handle mtime", True, changed(opened, st_mtime_ns=400), opened, named),
+            ("same handle now has different ctime", True, opened, changed(opened, st_ctime_ns=400), named),
+            ("same handle now has different mtime", True, opened, changed(opened, st_mtime_ns=400), named),
+            ("path was replaced", True, opened, opened, changed(named, st_ino=14)),
+            ("path has different explicit creation time", True, opened, opened,
+             changed(named, st_birthtime_ns=400)),
+            ("POSIX path/descriptor ctime differs", False, opened, opened, named),
+        ):
+            with self.subTest(case=case):
+                with patch.object(converter, "WINDOWS", windows), \
+                     patch.object(converter.Path, "lstat", side_effect=[named, final_path]), \
+                     patch.object(converter.os, "fstat", side_effect=[start, end]):
+                    with self.assertRaises(converter.ConversionError) as error:
+                        converter.read_regular(source)
+                self.assertEqual(error.exception.code, "input_changed")
+                self.assertEqual(source.read_bytes(), raw)
 
     def test_source_growth_attempt_is_read_with_original_size_bound(self):
         source = self.source / "growth.mes"

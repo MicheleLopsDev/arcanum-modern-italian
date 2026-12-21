@@ -26,6 +26,7 @@ import unicodedata
 
 
 MAX_RESOURCE_BYTES = 8 * 1024 * 1024  # Per-resource limit in pack.py.
+WINDOWS = os.name == "nt"
 
 
 class ConversionError(Exception):
@@ -75,10 +76,21 @@ def convert_bytes(raw):
     return encoded
 
 
-def unchanged_regular(first, second):
-    return (stat.S_ISREG(second.st_mode) and os.path.samestat(first, second)
-            and (first.st_size, first.st_mtime_ns, first.st_ctime_ns)
-            == (second.st_size, second.st_mtime_ns, second.st_ctime_ns))
+def unchanged_regular(first, second, *, path_and_fd=False):
+    # samestat compares the device and file index; a zero index carries no
+    # file identity. The type, size and mtime checks also apply in that case.
+    if (not stat.S_ISREG(first.st_mode) or not stat.S_ISREG(second.st_mode)
+            or not os.path.samestat(first, second)
+            or (first.st_size, first.st_mtime_ns) != (second.st_size, second.st_mtime_ns)):
+        return False
+    if WINDOWS and path_and_fd:
+        # Windows path stat and fstat may report creation and change time,
+        # respectively, in deprecated st_ctime_ns (CPython issue #157671).
+        # Compare explicit creation times only when both are available.
+        first_birth = getattr(first, "st_birthtime_ns", None)
+        second_birth = getattr(second, "st_birthtime_ns", None)
+        return first_birth is None or second_birth is None or first_birth == second_birth
+    return first.st_ctime_ns == second.st_ctime_ns
 
 
 def read_regular(path):
@@ -89,8 +101,9 @@ def read_regular(path):
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     with os.fdopen(os.open(path, flags), "rb") as stream:
         opened = os.fstat(stream.fileno())
-        if not unchanged_regular(before, opened):
+        if not unchanged_regular(before, opened, path_and_fd=True):
             raise ConversionError("input_changed", "Input changed before it could be read")
+        require_input_size(opened.st_size)
         # A concurrent grow must not turn a bounded stat into an unbounded read.
         raw = stream.read(opened.st_size + 1)
         if len(raw) != opened.st_size or not unchanged_regular(opened, os.fstat(stream.fileno())):
@@ -99,7 +112,7 @@ def read_regular(path):
             named = path.lstat()
         except FileNotFoundError as error:
             raise ConversionError("input_changed", "Input no longer names the file that was read") from error
-        if not unchanged_regular(opened, named):
+        if not unchanged_regular(opened, named, path_and_fd=True):
             raise ConversionError("input_changed", "Input no longer names the file that was read")
         return raw
 
