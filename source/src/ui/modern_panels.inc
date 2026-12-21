@@ -1184,16 +1184,23 @@ static void draw_world_bubbles(void)
 /* A page is what the player sees: speaker, reply and options. A new page opens
  * at the top even when the reply repeats; redraws and returning from barter to
  * the same page keep the scroll. */
+static const char* dialogue_visible_text(const DialogState* state, int field)
+{
+    const char* full = dialog_ui_full_text(state, field);
+    if (full != NULL) return full;
+    return game_text(field == 0 ? state->reply : state->options[field - 1]);
+}
+
 static bool dialogue_page_changed(const DialogState* state)
 {
-    static struct { int64_t npc; int count; char reply[1000]; char options[5][1000]; } page;
+    static struct { int64_t npc; int count; char reply[DIALOG_MODERN_TEXT_CAPACITY]; char options[5][DIALOG_MODERN_TEXT_CAPACITY]; } page;
     int count=state->num_options<0?0:state->num_options>5?5:state->num_options;
-    bool same=page.npc==state->npc_obj && page.count==count && !strcmp(page.reply,state->reply);
-    for(int i=0;same && i<count;i++)same=!strcmp(page.options[i],state->options[i]);
+    bool same=page.npc==state->npc_obj && page.count==count && !strcmp(page.reply,dialogue_visible_text(state,0));
+    for(int i=0;same && i<count;i++)same=!strcmp(page.options[i],dialogue_visible_text(state,i+1));
     if(same)return false;
     page.npc=state->npc_obj;page.count=count;
-    SDL_strlcpy(page.reply,state->reply,sizeof(page.reply));
-    for(int i=0;i<count;i++)SDL_strlcpy(page.options[i],state->options[i],sizeof(page.options[i]));
+    SDL_strlcpy(page.reply,dialogue_visible_text(state,0),sizeof(page.reply));
+    for(int i=0;i<count;i++)SDL_strlcpy(page.options[i],dialogue_visible_text(state,i+1),sizeof(page.options[i]));
     return true;
 }
 static void draw_dialogue(void)
@@ -1203,7 +1210,7 @@ static void draw_dialogue(void)
     float width=fminf(1000,canvas_w-140),x=(canvas_w-width)/2;
     float choices_height=0;
     for(int i=0;i<state->num_options && i<5;i++)
-        choices_height+=menu_paragraph(game_text(state->options[i]),(SDL_FRect){0,0,width-48,0},0,GOLD)*text_line_height()+12;
+        choices_height+=menu_paragraph(dialogue_visible_text(state,i+1),(SDL_FRect){0,0,width-48,0},0,GOLD)*text_line_height()+12;
     float view_height=fminf(195,choices_height);
     float footer_top=bottom_bar_rect(0,0,BOTTOM_BAR_SOURCE_WIDTH,BOTTOM_BAR_SOURCE_HEIGHT).y;
     dialogue_view=(SDL_FRect){x,footer_top-view_height-32,width,view_height};
@@ -1211,7 +1218,7 @@ static void draw_dialogue(void)
     int ax=0,ay=0;modern_dialog_anchor(&ax,&ay);
     float rx=ax*canvas_w/hrp_iso_window_width_get()-190;
     float ry=ay*canvas_h/hrp_iso_window_height_get();
-    const char* reply=game_text(state->reply);
+    const char* reply=dialogue_visible_text(state,0);
     int rows=menu_paragraph(reply,(SDL_FRect){0,0,380,0},0,GOLD);
     float reply_height=fminf(243,rows*text_line_height());
     rx=fmaxf(26,fminf(canvas_w-444,rx));ry=fmaxf(160,fminf(dialogue_view.y-reply_height-48,ry));
@@ -1231,7 +1238,7 @@ static void draw_dialogue(void)
     SDL_Rect clip={(int)dialogue_view.x,(int)dialogue_view.y,(int)dialogue_view.w,(int)dialogue_view.h};SDL_SetRenderClipRect(renderer,&clip);
     float cy=dialogue_view.y-dialogue_scroll;
     for(int i=0;i<state->num_options && i<5;i++) {
-        const char* option=game_text(state->options[i]);
+        const char* option=dialogue_visible_text(state,i+1);
         int lines=menu_paragraph(option,(SDL_FRect){0,0,width-48,0},0,GOLD);
         float h=lines*text_line_height()+12;SDL_FRect r={x,cy,width,h};
         bool hovered=inside(r,mouse_x,mouse_y) && inside(dialogue_view,mouse_x,mouse_y);

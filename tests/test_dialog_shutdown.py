@@ -59,6 +59,8 @@ PREAMBLE = r"""
 #define MES_FILE_HANDLE_INVALID (-1)
 #define CALLOC calloc
 #define FREE free
+#define DIALOG_CLASSIC_TEXT_CAPACITY 1000
+#define DIALOG_MODERN_TEXT_CAPACITY 8192
 
 typedef struct { int placeholder; } GameInitInfo;
 typedef struct { int placeholder; } TigMessage;
@@ -73,7 +75,8 @@ typedef struct {
     int num;
     int script_num;
     int field_17E8;
-    char reply[100];
+    char reply[DIALOG_CLASSIC_TEXT_CAPACITY];
+    char options[5][DIALOG_CLASSIC_TEXT_CAPACITY];
     int speech_id;
 } DialogState;
 typedef struct { void (*field_4)(int64_t); } UiCallbacks;
@@ -81,6 +84,8 @@ typedef struct { char path[16]; int refcount; } DialogFile;
 typedef struct { void (*exit_func)(void); } ExitModule;
 typedef int mes_file_handle_t;
 typedef int tig_sound_handle_t;
+static size_t SDL_strlcpy(char* dst,const char* src,size_t cap)
+{size_t n=strlen(src);if(cap){size_t copy=n<cap-1?n:cap-1;memcpy(dst,src,copy);dst[copy]=0;}return n;}
 
 static int invalid_releases;
 static int released;

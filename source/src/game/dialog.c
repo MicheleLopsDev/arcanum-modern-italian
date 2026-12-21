@@ -1,4 +1,5 @@
 #include "game/dialog.h"
+#include "game/dialog_presentation.h"
 #include "game/dialog_utf8_plain_file.h"
 #include "game/obj_private.h"
 
@@ -194,6 +195,8 @@ typedef struct DialogFileEntry {
     /* 0010 */ char* conditions;
     /* 0014 */ int response_val;
     /* 0018 */ char* actions;
+    char* full_text;
+    char* full_female;
 } DialogFileEntry;
 
 typedef struct DialogFile {
@@ -216,12 +219,13 @@ static int sub_4167C0(const char* str);
 static bool sub_416840(DialogState* a1, bool a2);
 static bool dialog_search(int dlg, DialogFileEntry* entry);
 static void sub_416B00(char* dst, char* src, DialogState* a3);
+static bool dialog_publish_prose(DialogState* state, int field, const char* text, const char* prefix);
 static bool sub_416C10(int a1, int a2, DialogState* a3);
 static void sub_417590(int a1, int* a2, int* a3);
 static bool find_dialog(const char* path, int* index_ptr);
 static void dialog_load_internal(DialogFile* dialog);
-static bool dialog_parse_entry(TigFile* stream, DialogFileEntry* entry, int* line_ptr);
-static bool dialog_parse_field(TigFile* stream, char* str, int* line_ptr);
+static bool dialog_parse_entry(TigFile* stream, DialogFileEntry* entry, int* line_ptr, char* full_text, char* full_female);
+static bool dialog_parse_field(TigFile* stream, char* str, int* line_ptr, char* full_text);
 static TigFile* dialog_file_fopen(const char* fname, const char* mode);
 static int dialog_file_fclose(TigFile* stream);
 static int dialog_file_fgetc(TigFile* stream);
@@ -2385,11 +2389,10 @@ bool sub_416840(DialogState* a1, bool a2)
         return false;
     }
 
-    if (obj_type_is_critter(obj_field_int32_get(a1->pc_obj, OBJ_F_TYPE))
-        && stat_level_get(dialog_speaker_get(a1->pc_obj), STAT_GENDER) != GENDER_MALE) {
-        sub_416B00(REPLY_W(a1), entry.data.female_str, a1);
-    } else {
-        sub_416B00(REPLY_W(a1), entry.str, a1);
+    bool female = obj_type_is_critter(obj_field_int32_get(a1->pc_obj, OBJ_F_TYPE))
+        && stat_level_get(dialog_speaker_get(a1->pc_obj), STAT_GENDER) != GENDER_MALE;
+    if (!dialog_publish_prose(a1, 0, female ? entry.full_female : entry.full_text, "")) {
+        sub_416B00(REPLY_W(a1), female ? entry.data.female_str : entry.str, a1);
     }
 
     return true;
@@ -2445,6 +2448,60 @@ void sub_416B00(char* dst, char* src, DialogState* a3)
     strcat(dst, remainder);
 }
 
+/* Each span is already UTF-8. Stop at the first capped span so the result
+ * is a prefix of the expansion rather than skipping a wide code point. */
+static bool dialog_prose_append(char* out, size_t* length, const char* src, size_t size)
+{
+    size_t take = dialog_utf8_prefix_length(src, size, DIALOG_MODERN_TEXT_CAPACITY - 1 - *length);
+    memcpy(out + *length, src, take);
+    *length += take;
+    out[*length] = '\0';
+    return take == size;
+}
+
+static void dialog_expand_prose(DialogState* state, char out[static DIALOG_MODERN_TEXT_CAPACITY],
+    const char* source, const char* prefix)
+{
+    size_t length = 0;
+    dialog_prose_append(out, &length, prefix, strlen(prefix));
+    while (*source != '\0') {
+        const char* start = strchr(source, '@');
+        const char* end = start == NULL ? NULL : strchr(start + 1, '@');
+        /* An unmatched delimiter is literal text, not a dereference. */
+        if (end == NULL) {
+            dialog_prose_append(out, &length, source, strlen(source));
+            return;
+        }
+        if (!dialog_prose_append(out, &length, source, (size_t)(start - source))) return;
+        size_t token_length = (size_t)(end - start - 1);
+        bool pc = token_length == 6 && SDL_strncasecmp(start + 1, "pcname", 6) == 0;
+        bool npc = token_length == 7 && SDL_strncasecmp(start + 1, "npcname", 7) == 0;
+        if (pc || npc) {
+            char name[DIALOG_MODERN_TEXT_CAPACITY + 4];
+            char converted[DIALOG_MODERN_TEXT_CAPACITY];
+            /* Keep exactly the stock object/viewer pairing. */
+            object_examine_bounded(state->pc_obj, pc ? OBJ_HANDLE_NULL : state->npc_obj, name, sizeof(name));
+            modern_ui_normalize_game_text(name, converted, sizeof(converted));
+            if (!dialog_prose_append(out, &length, converted, strlen(converted))) return;
+        }
+        /* The stock formatter consumes unknown paired substitutions. */
+        source = end + 1;
+    }
+}
+
+static bool dialog_publish_prose(DialogState* state, int field, const char* text, const char* prefix)
+{
+    if (text == NULL || !dialog_files[state->dlg].confirmed_utf8 || !dialog_ui_can_publish_text(state)) return false;
+    char modern[DIALOG_MODERN_TEXT_CAPACITY];
+    dialog_expand_prose(state, modern, text, prefix);
+    char* classic = field == 0 ? REPLY_W(state) : OPTION_W(state, field - 1);
+    size_t size = dialog_utf8_prefix_length(modern, strlen(modern), DIALOG_CLASSIC_TEXT_CAPACITY - 1);
+    memcpy(classic, modern, size);
+    classic[size] = '\0';
+    dialog_ui_publish_text(state, field, modern);
+    return true;
+}
+
 // 0x416C10
 bool sub_416C10(int a1, int a2, DialogState* a3)
 {
@@ -2458,6 +2515,7 @@ bool sub_416C10(int a1, int a2, DialogState* a3)
 
     entry.num = a1;
     dialog_search(a3->dlg, &entry);
+    bool extended_text = false;
 
     if (SDL_strcasecmp(entry.str, "a:") == 0) {
         dialog_copy_pc_class_specific_msg(OPTION_W(a3, a2), a3, 1000);
@@ -2566,13 +2624,16 @@ bool sub_416C10(int a1, int a2, DialogState* a3)
     } else if (SDL_strncasecmp(entry.str, "z:", 2) == 0) {
         dialog_build_use_spell_option(a2, atoi(entry.str + 2), entry.response_val, a3);
     } else {
-        sub_416B00(OPTION_W(a3, a2), entry.str, a3);
+        char prefix[20] = "";
+        if (dialog_numbers_enabled) snprintf(prefix, sizeof(prefix), "[%d]", entry.num);
+        extended_text = dialog_publish_prose(a3, a2 + 1, entry.full_text, prefix);
+        if (!extended_text) sub_416B00(OPTION_W(a3, a2), entry.str, a3);
         sub_417590(entry.response_val, &(a3->field_17F0[a2]), &(a3->field_1804[a2]));
     }
 
     a3->actions[a2] = entry.actions;
 
-    if (dialog_numbers_enabled) {
+    if (dialog_numbers_enabled && !extended_text) {
         char str[20];
         size_t len;
         size_t pos;
@@ -2654,7 +2715,8 @@ bool find_dialog(const char* path, int* index_ptr)
 void dialog_load_internal(DialogFile* dialog)
 {
     TigFile* stream;
-    DialogFileEntry tmp_entry;
+    DialogFileEntry tmp_entry = { 0 };
+    char full_text[DIALOG_SOURCE_TEXT_LIMIT + 2], full_female[DIALOG_SOURCE_TEXT_LIMIT + 2];
     char female_str[1000];
     char conditions[1000];
     char str[1000];
@@ -2672,8 +2734,21 @@ void dialog_load_internal(DialogFile* dialog)
     tmp_entry.str = str;
     tmp_entry.actions = actions;
 
+    TigFileSource source = tig_file_source(stream);
+    bool candidate = source.utf8_text && modern_ui_game_text_is_utf8();
+    size_t kept = 0;
     line = 1;
-    while (dialog_parse_entry(stream, &tmp_entry, &line)) {
+    while (dialog_parse_entry(stream, &tmp_entry, &line, candidate && kept < DIALOG_UTF8_FILE_LIMIT ? full_text : NULL,
+        candidate && kept < DIALOG_UTF8_FILE_LIMIT ? full_female : NULL)) {
+        /* Do not accumulate optional prose without bound before raw validation. */
+        size_t text_size = tmp_entry.full_text != NULL ? strlen(tmp_entry.full_text) + 1 : 0;
+        size_t female_size = tmp_entry.full_female != NULL ? strlen(tmp_entry.full_female) + 1 : 0;
+        if (text_size + female_size > DIALOG_UTF8_FILE_LIMIT - kept) {
+            kept = DIALOG_UTF8_FILE_LIMIT;
+            tmp_entry.full_text = tmp_entry.full_female = NULL;
+        } else {
+            kept += text_size + female_size;
+        }
         if (dialog->entries_length == dialog->entries_capacity) {
             dialog->entries_capacity += 10;
             dialog->entries = (DialogFileEntry*)REALLOC(dialog->entries, sizeof(*dialog->entries) * dialog->entries_capacity);
@@ -2685,11 +2760,16 @@ void dialog_load_internal(DialogFile* dialog)
         tmp_entry.data.female_str = female_str;
     }
 
-    TigFileSource source = tig_file_source(stream);
-    if (source.utf8_text && modern_ui_game_text_is_utf8()) {
+    if (candidate) {
         dialog->confirmed_utf8 = tig_file_check_raw_utf8_pack(stream, dialog_utf8_validate_plain_file);
         if (!dialog->confirmed_utf8) {
             tig_debug_printf("DLG UTF-8 confirmation unavailable or failed: %s\n", dialog->path);
+            for (int i = 0; i < dialog->entries_length; ++i) {
+                DialogFileEntry* entry = &dialog->entries[i];
+                if (entry->full_text != NULL) FREE(entry->full_text);
+                if (entry->full_female != NULL) FREE(entry->full_female);
+                entry->full_text = entry->full_female = NULL;
+            }
         }
     }
     dialog_file_fclose(stream);
@@ -2703,28 +2783,28 @@ void dialog_load_internal(DialogFile* dialog)
 }
 
 // 0x417860
-bool dialog_parse_entry(TigFile* stream, DialogFileEntry* entry, int* line_ptr)
+bool dialog_parse_entry(TigFile* stream, DialogFileEntry* entry, int* line_ptr, char* full_text, char* full_female)
 {
     char str[1000];
     char gender_str[1000];
 
-    if (!dialog_parse_field(stream, str, line_ptr)) {
+    if (!dialog_parse_field(stream, str, line_ptr, NULL)) {
         return false;
     }
     entry->num = atoi(str);
 
-    if (!dialog_parse_field(stream, str, line_ptr)) {
+    if (!dialog_parse_field(stream, str, line_ptr, full_text)) {
         tig_debug_printf("Missing text on line: %d (dialog line %d)\n", *line_ptr, entry->num);
         return false;
     }
     strcpy(entry->str, str);
 
-    if (!dialog_parse_field(stream, gender_str, line_ptr)) {
+    if (!dialog_parse_field(stream, gender_str, line_ptr, full_female)) {
         tig_debug_printf("Missing gender field on line: %d (dialog line %d)\n", *line_ptr, entry->num);
         return false;
     }
 
-    if (!dialog_parse_field(stream, str, line_ptr)) {
+    if (!dialog_parse_field(stream, str, line_ptr, NULL)) {
         tig_debug_printf("Missing minimum IQ value on line: %d (dialog line %d)\n", *line_ptr, entry->num);
         return false;
     }
@@ -2735,13 +2815,13 @@ bool dialog_parse_entry(TigFile* stream, DialogFileEntry* entry, int* line_ptr)
         return false;
     }
 
-    if (!dialog_parse_field(stream, str, line_ptr)) {
+    if (!dialog_parse_field(stream, str, line_ptr, NULL)) {
         tig_debug_printf("Missing test field on line: %d (dialog line %d)\n", *line_ptr, entry->num);
         return false;
     }
     strcpy(entry->conditions, str);
 
-    if (!dialog_parse_field(stream, str, line_ptr)) {
+    if (!dialog_parse_field(stream, str, line_ptr, NULL)) {
         tig_debug_printf("Missing response value on line: %d (dialog line %d)\n", *line_ptr, entry->num);
         return false;
     }
@@ -2752,7 +2832,7 @@ bool dialog_parse_entry(TigFile* stream, DialogFileEntry* entry, int* line_ptr)
     }
     entry->response_val = atoi(str);
 
-    if (!dialog_parse_field(stream, str, line_ptr)) {
+    if (!dialog_parse_field(stream, str, line_ptr, NULL)) {
         tig_debug_printf("Missing effect field on line: %d (dialog line %d)\n", *line_ptr, entry->num);
         return false;
     }
@@ -2795,16 +2875,19 @@ bool dialog_parse_entry(TigFile* stream, DialogFileEntry* entry, int* line_ptr)
         }
     }
 
+    entry->full_text = full_text;
+    entry->full_female = entry->iq == 0 ? full_female : NULL;
     return true;
 }
 
 // 0x417C20
-bool dialog_parse_field(TigFile* stream, char* str, int* line_ptr)
+bool dialog_parse_field(TigFile* stream, char* str, int* line_ptr, char* full_text)
 {
     int prev = 0;
     int ch;
     int len;
     bool overflow;
+    size_t full_length = 0;
 
     ch = dialog_file_fgetc(stream);
     while (ch != '{') {
@@ -2854,10 +2937,18 @@ bool dialog_parse_field(TigFile* stream, char* str, int* line_ptr)
             overflow = true;
         }
 
+        /* One byte beyond the limit lets us identify a split UTF-8 character.
+         * This provisional copy is never used until the same stream validates. */
+        if (full_text != NULL && full_length <= DIALOG_SOURCE_TEXT_LIMIT) {
+            full_text[full_length++] = (char)(unsigned char)ch;
+        }
         ch = dialog_file_fgetc(stream);
     }
 
     str[len] = '\0';
+    if (full_text != NULL) {
+        full_text[dialog_utf8_prefix_length(full_text, full_length, DIALOG_SOURCE_TEXT_LIMIT)] = '\0';
+    }
 
     if (overflow) {
         tig_debug_printf("String too long on line: %d\n", *line_ptr);
@@ -2925,6 +3016,8 @@ void dialog_entry_copy(DialogFileEntry* dst, const DialogFileEntry* src)
 
     *dst = *src;
     dst->str = STRDUP(src->str);
+    dst->full_text = src->full_text != NULL ? STRDUP(src->full_text) : NULL;
+    dst->full_female = src->full_female != NULL ? STRDUP(src->full_female) : NULL;
 
     pos = 0;
     end = strlen(src->conditions);
@@ -2969,6 +3062,8 @@ void dialog_entry_free(DialogFileEntry* entry)
     }
 
     FREE(entry->str);
+    if (entry->full_text != NULL) FREE(entry->full_text);
+    if (entry->full_female != NULL) FREE(entry->full_female);
 
     if (entry->conditions != NULL) {
         FREE(entry->conditions);

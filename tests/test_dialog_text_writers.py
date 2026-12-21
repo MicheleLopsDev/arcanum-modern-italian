@@ -54,14 +54,14 @@ ALLOWED = {'source/src/game/dialog.c': {'return state->reply;': 1,
                               'ui_message.str = v1.reply;': 1},
  'source/src/ui/dialog_ui.c': {'entry->state.reply,': 3,
                                'entry->state.options[option]);': 1,
-                               'intgame_dialog_set_option(index, entry->state.options[index]);': 1},
- 'source/src/ui/modern_panels.inc': {'bool same=page.npc==state->npc_obj && page.count==count && !strcmp(page.reply,state->reply);': 1,
-                                     'for(int i=0;same && i<count;i++)same=!strcmp(page.options[i],state->options[i]);': 1,
-                                     'SDL_strlcpy(page.reply,state->reply,sizeof(page.reply));': 1,
-                                     'for(int i=0;i<count;i++)SDL_strlcpy(page.options[i],state->options[i],sizeof(page.options[i]));': 1,
-                                     'choices_height+=menu_paragraph(game_text(state->options[i]),(SDL_FRect){0,0,width-48,0},0,GOLD)*text_line_height()+12;': 1,
-                                     'const char* reply=game_text(state->reply);': 1,
-                                     'const char* option=game_text(state->options[i]);': 1}}
+                               'intgame_dialog_set_option(index, entry->state.options[index]);': 1,
+                               'return field == 0 ? state->reply : state->options[field - 1];': 1},
+ 'source/src/ui/modern_panels.inc': {'bool same=page.npc==state->npc_obj && page.count==count && !strcmp(page.reply,dialogue_visible_text(state,0));': 1,
+                                     'for(int i=0;same && i<count;i++)same=!strcmp(page.options[i],dialogue_visible_text(state,i+1));': 1,
+                                     'SDL_strlcpy(page.reply,dialogue_visible_text(state,0),sizeof(page.reply));': 1,
+                                     'for(int i=0;i<count;i++)SDL_strlcpy(page.options[i],dialogue_visible_text(state,i+1),sizeof(page.options[i]));': 1,
+                                     'return game_text(field == 0 ? state->reply : state->options[field - 1]);': 1}}
+
 
 def references(text):
     masked = C_QUOTED.sub(lambda match: re.sub(r'[^\n]', ' ', match[0]), text)
@@ -103,7 +103,12 @@ def behavior():
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
+#include <stddef.h>
 #define MAX_ENTRIES 8
+#define DIALOG_CLASSIC_TEXT_CAPACITY 1000
+#define DIALOG_MODERN_TEXT_CAPACITY 8192
+static size_t SDL_strlcpy(char* dst,const char* src,size_t cap)
+{size_t n=strlen(src);if(cap){size_t copy=n<cap-1?n:cap-1;memcpy(dst,src,copy);dst[copy]=0;}return n;}
 typedef struct { int dlg; char reply[1000]; char options[5][1000]; } DialogState;
 typedef struct { bool owns_dialog; DialogState state; } DialogUiEntry;
 static DialogUiEntry stru_66DAB8[MAX_ENTRIES];
@@ -132,24 +137,43 @@ int main(void)
     strcpy(reply, "Same visible line");
     const Record record = { 1, 12, "Same visible line", "Same visible line; longer tail." };
     assert(choose(0, 0, live->reply, &record) == record.full);
+    assert(dialog_ui_can_publish_text(live));
+    assert(!dialog_ui_can_publish_text(&stack));
+    dialog_ui_publish_text(live,0,record.full);
+    assert(!strcmp(dialog_ui_full_text(live,0),record.full));
+    dialog_ui_publish_text(&stack,0,"Should not escape");
+    assert(dialog_ui_full_text(&stack,0)==NULL);
 
     strcpy(REPLY_W(&stack), "Script stack");
     assert(dialog_text_writes[0][0] == 1);
     /* Release/reload for barter and suspend/resume make no text writes.
      * The record owns copies (modeled here with data independent of the file). */
     stru_66DAB8[0].owns_dialog = false;
+    assert(dialog_ui_full_text(live,0)!=NULL);
     assert(choose(0, 0, live->reply, &record) == record.full);
     stru_66DAB8[0].owns_dialog = true;
     assert(choose(0, 0, live->reply, &record) == record.full);
     stru_66DAB8[0].owns_dialog = false;
     strcpy(REPLY_W(live), "Same visible line");
     assert(dialog_text_writes[0][0] == 2);
+    assert(dialog_ui_full_text(live,0)==NULL);
     assert(choose(0, 0, live->reply, &record) == live->reply);
     stru_66DAB8[0].owns_dialog = true;
     assert(choose(0, 0, live->reply, &record) == live->reply);
     const Record next = { 2, 12, record.classic, "Same visible line; a different longer tail." };
     assert(choose(0, 0, live->reply, &next) == next.full);
     assert(strcmp(record.full, next.full) != 0);
+    dialog_ui_publish_text(live,0,next.full);
+    assert(!strcmp(dialog_ui_full_text(live,0),next.full));
+    live->dlg++;
+    assert(dialog_ui_full_text(live,0)==NULL);
+    live->dlg--;
+    live->reply[0]='X';
+    assert(dialog_ui_full_text(live,0)==NULL);
+    live->reply[0]='S';
+    assert(!strcmp(dialog_ui_full_text(live,0),next.full));
+    dialog_ui_clear_text();
+    assert(dialog_ui_full_text(live,0)==NULL && dialog_text_writes[0][0]==2);
 
     int option = 2;
     stru_66DAB8[0].owns_dialog = false;
@@ -159,6 +183,10 @@ int main(void)
     strcpy(out + strlen(out) + 1, "command");
     assert(dialog_text_writes[0][3] == 1 && dialog_text_writes[0][2] == 0);
     assert(strcmp(out + strlen(out) + 1, "command") == 0);
+    dialog_ui_publish_text(live,3,"Full option");
+    assert(!strcmp(dialog_ui_full_text(live,3),"Full option"));
+    assert(dialog_ui_full_text(live,2)==NULL);
+    assert(!strcmp(out + strlen(out) + 1,"command"));
 
     dialog_text_writes[0][0] = UINT64_MAX - 1;
     strcpy(REPLY_W(live), "Same visible line");

@@ -70,6 +70,7 @@ jobs:
         run: |
           python3 tests/test_dialog_shutdown.py
           python3 tests/test_dialog_text_writers.py
+          python3 tests/test_dialog_two_views.py
       - name: Check random encounter save counters
         if: ${{ !cancelled() }}
         run: python3 tests/test_wmap_encounter_save.py
