@@ -324,7 +324,10 @@ impl PackPage {
             // original edition (not Automatic's legacy-Spanish fallback).
             match active.as_str() {
                 "" => "off".into(),
-                "legacy" => "es".into(),
+                // The header shows the active legacy Spanish data, but its
+                // catalogue row installs a managed pack rather than selecting
+                // what is already active. Advertise the real action there.
+                "legacy" => String::new(),
                 id => id.to_owned(),
             }
         };

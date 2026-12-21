@@ -1131,7 +1131,7 @@ fn game_language_label_reports_effective_fallback_not_saved_unavailable_pack() -
         page.update_picker(&store, true);
         assert!(page.picker_title.contains(effective), "{failure}: {}", page.picker_title);
         assert!(!page.picker_title.contains(&meta.name));
-        assert_eq!(page.picker_selected, if legacy { "es" } else { "off" });
+        assert_eq!(page.picker_selected, if legacy { "" } else { "off" });
         assert_eq!(page.picker_status, format!("{requested}: Saved language unavailable"));
         assert_eq!(store.choice(), requested);
     }
@@ -1246,5 +1246,40 @@ fn game_language_names_native_french_once_and_keeps_legacy_tokens() -> Result<()
         assert_eq!(page.picker_choices[0].command(), "pick:local:off");
         assert_eq!(store.choice(), stored.unwrap_or("auto"));
     }
+    Ok(())
+}
+
+#[test]
+fn active_legacy_spanish_does_not_mark_a_managed_download_as_selected() -> Result<()> {
+    let (root, store) = fixture("en", true);
+    assert_eq!(store.choice(), "auto");
+    assert_eq!(store.active(), "legacy");
+    assert!(!store.dir.join("es").exists());
+
+    let mut page = PackPage {
+        language: "en".into(),
+        picker_open: true,
+        ..Default::default()
+    };
+    page.update_picker(&store, true);
+    assert_eq!(page.picker_title, "Game language: Español");
+    assert!(page.picker_selected.is_empty());
+    let mut rows = page.picker_choices.iter().filter(|row| row.id == "es");
+    let row = rows.next().unwrap();
+    assert!(rows.next().is_none());
+    assert_eq!(row.title, "Español · Download");
+    assert_eq!(row.command(), "pick:download:es");
+
+    let app = App::new(root.path().to_owned(), Vec::new(), false);
+    app.set(|v| {
+        v.ready = true;
+        v.pack = page;
+    });
+    app.game_language_command("pick:local:es");
+    let page = app.snapshot().pack;
+    assert!(page.picker_open && !page.picker_pending && !page.working);
+    assert_eq!(store.choice(), "auto");
+    assert_eq!(store.active(), "legacy");
+    assert!(!store.dir.join("es").exists());
     Ok(())
 }
