@@ -141,13 +141,18 @@ int main(void)
     assert(choose(0, 0, live->reply, &record) == record.full);
     stru_66DAB8[0].owns_dialog = true;
     assert(choose(0, 0, live->reply, &record) == record.full);
+    stru_66DAB8[0].owns_dialog = false;
     strcpy(REPLY_W(live), "Same visible line");
+    assert(dialog_text_writes[0][0] == 2);
+    assert(choose(0, 0, live->reply, &record) == live->reply);
+    stru_66DAB8[0].owns_dialog = true;
     assert(choose(0, 0, live->reply, &record) == live->reply);
     const Record next = { 2, 12, record.classic, "Same visible line; a different longer tail." };
     assert(choose(0, 0, live->reply, &next) == next.full);
     assert(strcmp(record.full, next.full) != 0);
 
     int option = 2;
+    stru_66DAB8[0].owns_dialog = false;
     char* out = OPTION_W(live, option++);
     assert(option == 3 && out == live->options[2]);
     strcpy(out, "Choose this");
@@ -166,7 +171,8 @@ int main(void)
     assert(choose(0, 0, live->reply, NULL) == live->reply);
     assert(dialog_text_writes[0][0] == UINT64_MAX && dialog_text_writes[0][3] == 1);
     stru_66DAB8[0].owns_dialog = false;
-    strcpy(REPLY_W(live), "Not registered");
+    strcpy(REPLY_W(&stack), "Not registered");
+    assert(dialog_text_writes[0][3] == 1);
     assert(dialog_text_writes[0][0] == UINT64_MAX);
     return 0;
 }

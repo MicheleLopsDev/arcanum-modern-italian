@@ -67,7 +67,8 @@ void dialog_ui_text_written(const DialogState* state, int field)
         return;
     }
     for (int slot = 0; slot < MAX_ENTRIES; slot++) {
-        if (state == &stru_66DAB8[slot].state && stru_66DAB8[slot].owns_dialog) {
+        /* A registered UI slot retains its identity when its file is released. */
+        if (state == &stru_66DAB8[slot].state) {
             uint64_t* count = &dialog_text_writes[slot][field];
             if (*count != UINT64_MAX) {
                 ++*count;
