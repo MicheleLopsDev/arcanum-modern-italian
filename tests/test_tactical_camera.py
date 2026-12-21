@@ -18,17 +18,18 @@ harness = r'''
 typedef uint64_t Uint64;
 typedef uint32_t Uint32;
 typedef int tig_sound_handle_t;
-enum {SDL_SCANCODE_UNKNOWN,SDL_SCANCODE_ESCAPE,SDL_SCANCODE_E,SDL_SCANCODE_SPACE,SDL_SCANCODE_COUNT};
+enum {SDL_SCANCODE_UNKNOWN,SDL_SCANCODE_ESCAPE,SDL_SCANCODE_E,SDL_SCANCODE_SPACE,SDL_SCANCODE_U,SDL_SCANCODE_COUNT};
 enum {SDL_EVENT_KEY_DOWN,SDL_EVENT_KEY_UP,SDL_EVENT_MOUSE_BUTTON_DOWN,SDL_EVENT_MOUSE_BUTTON_UP,SDL_EVENT_MOUSE_WHEEL,SDL_EVENT_MOUSE_MOTION};
 enum {TIG_MOUSE_BUTTON_LEFT,TIG_MOUSE_BUTTON_RIGHT,TIG_MOUSE_BUTTON_MIDDLE};
 enum {TIG_SOUND_HANDLE_INVALID=-1,SND_INTERFACE_BUTTON_LOW_RELEASE=3015,OBJ_F_LOCATION=1};
 #define SDL_BUTTON_MASK(b) (1u<<((b)-1))
 typedef struct {int type;struct {int scancode,mod;}key;struct {int button;float x,y;}button;}SDL_Event;
-enum {KB_MODE};
+enum {KB_MODE,KB_HUD};
 static int window,canvas_w=1600,canvas_h=900;
 static void SDL_GetWindowSize(int win,int* w,int* h){assert(win==window);*w=1280;*h=720;}
 static int hit(float px,float py){return px==100 && py==50 ? 1112 : -1;}
 static bool key_is(int binding,int key,int mod){
+    if(binding==KB_HUD)return key==SDL_SCANCODE_U && !mod;
     assert(binding==KB_MODE);
     return key==SDL_SCANCODE_SPACE && !mod;
 }
@@ -68,8 +69,12 @@ int main(void){
     assert(x==400&&y==200&&modern_combat_input_blocked());
     now+=125;tactical_camera_tick();
     assert(x==800&&y==400&&modern_combat_input_blocked());
-    SDL_Event event={.type=SDL_EVENT_KEY_DOWN,.key={SDL_SCANCODE_ESCAPE}};
+    SDL_Event event={.type=SDL_EVENT_KEY_DOWN,.key={.scancode=SDL_SCANCODE_ESCAPE}};
     assert(!tactical_camera_event(&event));
+    event.key.scancode=SDL_SCANCODE_U;
+    assert(!tactical_camera_event(&event));
+    event.type=SDL_EVENT_KEY_UP;assert(!tactical_camera_event(&event));
+    event.type=SDL_EVENT_KEY_DOWN;
     /* Mode switching stays available during the camera guard. Check both
      * edges, including scaled coordinates for the combat bar button. */
     event.key.scancode=SDL_SCANCODE_SPACE;

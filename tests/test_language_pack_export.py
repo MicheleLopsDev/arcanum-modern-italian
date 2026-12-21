@@ -16,8 +16,13 @@ with tempfile.TemporaryDirectory(prefix='arcanum-export-') as directory:
     keys = {line.split('\t', 1)[0] for line in output.read_text(encoding='utf-8').splitlines()}
 
 for key in ('Follow the plotted route', 'S', 'W',
+            'Show / hide HUD', 'End turn', 'Move up', 'Move down', 'Move left', 'Move right',
+            'Combat log', 'After approach', 'Maintained spells',
+            'Maximum health', 'Critical failure severity', 'unknown attribute',
+            'Could not open the file picker.', 'Could not prepare the portrait.',
             'Save loaded. Level cap reset to uncapped and XP gain to 100%. Change them in Options > Game.'):
     assert key in keys, key
+assert keys.isdisjoint({'maxhps', 'resistmagic', 'Déplacement à gauche', 'Attribut inconnu.'})
 
 # Scan Rust call sites independently of the Spanish fallback table used by the exporter.
 # localized() takes a language first, often by reference. rustfmt may add a trailing comma.
