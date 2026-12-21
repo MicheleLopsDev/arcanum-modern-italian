@@ -15,6 +15,7 @@ typedef struct ModernCombatPreview {
 bool modern_combat_preview(ModernCombatPreview* preview);
 bool modern_combat_preview_at(ModernCombatPreview* preview,int x,int y,int64_t target);
 void modern_intgame_cursor_sync(void);
+bool modern_ui_game_text_is_utf8(void);
 void modern_combat_sync(void);
 bool modern_combat_input_blocked(void);
 void modern_combat_log(int64_t object, const char* text);

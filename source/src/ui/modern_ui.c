@@ -3292,6 +3292,11 @@ static void save_settings(void)
     }
 }
 
+bool modern_ui_game_text_is_utf8(void)
+{
+    return settings_loaded && game_encoding == GAME_TEXT_UTF8;
+}
+
 static void load_settings(void)
 {
     ProgressionRules defaults={50,100};

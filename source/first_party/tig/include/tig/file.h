@@ -1,6 +1,7 @@
 #ifndef TIG_FILE_H_
 #define TIG_FILE_H_
 
+#include <stdio.h>
 #include <stdlib.h>
 
 #include "tig/guid.h"
@@ -32,10 +33,14 @@ typedef enum TigFileSourceKind {
 typedef struct TigFileSource {
     TigFileSourceKind kind;
     uint64_t repository_id;
+    bool utf8_text;
 } TigFileSource;
 
 /* By-value provenance of the current open. Zero id means no known mount. */
 TigFileSource tig_file_source(const TigFile* stream);
+/* Only ordinary marked directories qualify. Callback is terminal input access
+ * to this private read-only stream; the caller closes it exactly once. */
+bool tig_file_check_raw_utf8_pack(TigFile* stream, bool (*check)(FILE*));
 
 /* Optional logical-to-physical path mapping. False rejects the operation;
  * mappings must never silently fall back to a different write destination. */
@@ -65,6 +70,7 @@ bool tig_file_unarchive(const char* src, const char* dst);
 int tig_file_init(TigInitInfo* init_info);
 void tig_file_exit(void);
 bool tig_file_repository_add(const char* path);
+bool tig_file_repository_add_utf8_pack(const char* path);
 bool tig_file_repository_remove(const char* path);
 bool tig_file_repository_remove_all(void);
 bool tig_file_repository_guid(const char* path, TigGuid* guid);

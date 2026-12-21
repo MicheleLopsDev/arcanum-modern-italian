@@ -9,6 +9,8 @@ code=r'''
 #include <assert.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include "game/dialog_pack_encoding.h"
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
@@ -19,8 +21,8 @@ code=r'''
 #define SDL_strlen strlen
 #define SDL_snprintf snprintf
 #define tig_debug_printf(...) ((void)0)
-enum { SDL_PATHTYPE_DIRECTORY = 1 };
-typedef struct { int type; } SDL_PathInfo;
+enum { SDL_PATHTYPE_DIRECTORY = 1, SDL_PATHTYPE_FILE };
+typedef struct { int type; uint64_t size; } SDL_PathInfo;
 typedef FILE TigFile;
 static const char* language;
 static const char* SDL_getenv(const char* name)
@@ -32,15 +34,19 @@ static bool SDL_GetPathInfo(const char* path, SDL_PathInfo* info)
 {
     struct stat status;
     if (stat(path, &status) != 0) return false;
-    info->type = S_ISDIR(status.st_mode) ? SDL_PATHTYPE_DIRECTORY : 0;
+    info->type = S_ISDIR(status.st_mode) ? SDL_PATHTYPE_DIRECTORY : S_ISREG(status.st_mode) ? SDL_PATHTYPE_FILE : 0;
+    info->size = (uint64_t)status.st_size;
     return true;
 }
 static void SDL_strlcpy(char* dst,const char* src,size_t n){snprintf(dst,n,"%s",src);}
 static bool installed;
 static int added,removed,fail_at=-1;
+static bool marked[16];
 static char paths[16][260],removed_paths[16][260];
 static bool tig_file_exists(const char* p,void* unused){(void)unused;assert(!strcmp(p,"Arcanum5.dat"));return installed;}
-static bool tig_file_repository_add(const char* p){assert(added<16);snprintf(paths[added],260,"%s",p);return added++!=fail_at;}
+static bool tracked_add(const char* p, bool utf8){assert(added<16);marked[added]=utf8;snprintf(paths[added],260,"%s",p);return added++!=fail_at;}
+static bool tig_file_repository_add(const char* p){return tracked_add(p,false);}
+static bool tig_file_repository_add_utf8_pack(const char* p){return tracked_add(p,true);}
 static void tig_file_repository_remove(const char* p){assert(removed<16);snprintf(removed_paths[removed++],260,"%s",p);}
 static const char* gamelib_current_module_name_get(void){return "Arcanum";}
 static TigFile* tig_file_fopen_repository(const char* repo,const char* path){(void)repo;(void)path;return NULL;}
@@ -134,23 +140,34 @@ int main(void){
    language="zz";
    added=removed=0;assert(modern_uap_load()&&!modern_uap_spanish());
    assert(added==9&&!strcmp(paths[8],"modern-ui/language-packs/zz/global"));
+   assert(!marked[8]);
+   FILE* manifest=fopen("modern-ui/language-packs/zz/pack.json","wb");assert(manifest);
+   fputs("{\"encoding\":\"utf-8\"}",manifest);fclose(manifest);
+   added=removed=0;assert(modern_uap_load());
+   assert(added==9&&marked[8]&&!strcmp(paths[8],"modern-ui/language-packs/zz/global"));
+   for(int i=0;i<8;i++)assert(!marked[i]);
    added=removed=0;fail_at=3;assert(!modern_uap_module_load("Arcanum"));
    assert(added==4&&removed==3);
    for(int i=0;i<3;i++)assert(!strcmp(removed_paths[i],paths[2-i]));
    modern_uap_module_unload();assert(removed==3);
    added=removed=0;fail_at=-1;assert(modern_uap_module_load("Arcanum"));
    assert(added==4&&!strcmp(paths[3],"modern-ui/language-packs/zz/module"));
+   assert(marked[3]&&!marked[0]&&!marked[1]&&!marked[2]);
+   manifest=fopen("modern-ui/language-packs/zz/pack.json","wb");assert(manifest);
+   fputs("{\"encoding\":\"utf-8\",\"encoding\":\"windows-1252\"}",manifest);fclose(manifest);
    assert(modern_uap_module_load("Vormantown"));
    assert(added==5&&removed==4&&strstr(paths[4],"vormantown.patch9"));
    for(int i=0;i<4;i++)assert(!strcmp(removed_paths[i],paths[3-i]));
    assert(modern_uap_module_load("Arcanum"));
    assert(added==9&&removed==5&&!strcmp(removed_paths[4],paths[4]));
    for(int i=0;i<4;i++)assert(!strcmp(paths[i],paths[i+5]));
+   assert(!marked[8]);
    modern_uap_module_unload();assert(removed==9);
    language="off";added=removed=0;assert(modern_uap_load()&&!modern_uap_spanish()&&added==8);
    language=NULL;
    assert(rmdir("modern-ui/language-packs/zz/global")==0);
    assert(rmdir("modern-ui/language-packs/zz/module")==0);
+   assert(unlink("modern-ui/language-packs/zz/pack.json")==0);
    assert(rmdir("modern-ui/language-packs/zz")==0);
    assert(rmdir("modern-ui/language-packs")==0);
    es=fopen(UAP_ROOT_EN "hotfix/ready","wb");assert(es);fputs("1.1.0-en-1\n",es);fclose(es);
@@ -168,5 +185,5 @@ int main(void){
 '''
 with tempfile.TemporaryDirectory(prefix='arcanum-uap-mount-') as d:
  p=Path(d);(p/'test.c').write_text(code)
- subprocess.run([os.environ.get('CC','cc'),'-std=c17','-Wall','-Wextra','-Werror',str(p/'test.c'),'-o',str(p/'test')],check=True)
+ subprocess.run([os.environ.get('CC','cc'),'-std=c17','-Wall','-Wextra','-Werror','-I',str(root/'source/src'),str(p/'test.c'),'-o',str(p/'test')],check=True)
  subprocess.run([str(p/'test')],cwd=p,check=True)

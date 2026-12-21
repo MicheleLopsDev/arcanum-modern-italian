@@ -57,6 +57,7 @@ typedef struct TigFileRepository {
     TigDatabase* database;
     struct TigFileRepository* next;
     uint64_t identity;
+    bool utf8_text;
 } TigFileRepository;
 
 #define TIG_FILE_IGNORE_DATABASE 0x1
@@ -79,7 +80,7 @@ static bool copy_file_path(const char* dst, const char* src);
 static bool copy_file_stream(TigFile* dst_stream, TigFile* src_stream);
 static bool copy_file_stream_size(TigFile* dst_stream, TigFile* src_stream, size_t size);
 static bool tig_file_archive_worker_native(const char* path, TigFile* stream1, TigFile* stream2);
-static bool tig_file_repository_add_native(const char* path);
+static bool tig_file_repository_add_native(const char* path, bool utf8_text);
 static bool tig_file_repository_remove_native(const char* file_name);
 static int tig_file_mkdir_ex_native(const char* path);
 static int tig_file_rmdir_ex_native(const char* path);
@@ -597,7 +598,7 @@ void tig_file_exit(void)
 }
 
 // 0x52ED40
-bool tig_file_repository_add_native(const char* path)
+bool tig_file_repository_add_native(const char* path, bool utf8_text)
 {
     TigFileRepository* curr;
     TigFileRepository* prev;
@@ -615,6 +616,7 @@ bool tig_file_repository_add_native(const char* path)
     }
 
     if (curr != NULL) {
+        curr->utf8_text = utf8_text && (curr->type & TIG_FILE_REPOSITORY_DIRECTORY) != 0;
         if (prev != NULL) {
             if ((curr->type & TIG_FILE_REPOSITORY_DIRECTORY) != 0
                 && curr->next != NULL
@@ -650,6 +652,7 @@ bool tig_file_repository_add_native(const char* path)
 
             repo->path = STRDUP(path);
             repo->type = TIG_FILE_REPOSITORY_DIRECTORY;
+            repo->utf8_text = utf8_text;
             repo->next = tig_file_repositories_head;
             tig_file_repositories_head = repo;
 
@@ -671,6 +674,7 @@ bool tig_file_repository_add_native(const char* path)
 
                 repo->path = STRDUP(path);
                 repo->type = TIG_FILE_REPOSITORY_DATABASE;
+                repo->utf8_text = false;
                 repo->database = database;
 
                 repo->next = tig_file_repositories_head;
@@ -1834,7 +1838,7 @@ int tig_file_open_internal_native(const char* path, const char* mode, TigFile* s
                             stream->impl.plain_file_stream = compat_fopen(mutable_path, mode);
                             if (stream->impl.plain_file_stream != NULL) {
                                 stream->flags |= TIG_FILE_PLAIN;
-                                stream->source = (TigFileSource){ TIG_FILE_SOURCE_CHANGED_ENTRY, writeable_repo->identity };
+                                stream->source = (TigFileSource){ TIG_FILE_SOURCE_CHANGED_ENTRY, writeable_repo->identity, false };
                                 database_entry->flags &= ~TIG_DATABASE_ENTRY_0x100;
                                 database_entry->flags |= TIG_DATABASE_ENTRY_0x200;
                                 break;
@@ -1849,7 +1853,7 @@ int tig_file_open_internal_native(const char* path, const char* mode, TigFile* s
                     stream->impl.database_file_stream = tig_database_fopen_entry(repo->database, database_entry, mode);
                     stream->flags |= TIG_FILE_DATABASE;
                     if (stream->impl.database_file_stream != NULL) {
-                        stream->source = (TigFileSource){ TIG_FILE_SOURCE_DATABASE, repo->identity };
+                        stream->source = (TigFileSource){ TIG_FILE_SOURCE_DATABASE, repo->identity, false };
                     }
                 }
                 break;
@@ -1868,7 +1872,7 @@ int tig_file_open_internal_native(const char* path, const char* mode, TigFile* s
                     stream->impl.plain_file_stream = compat_fopen(mutable_path, mode);
                     if (stream->impl.plain_file_stream != NULL) {
                         stream->flags |= TIG_FILE_PLAIN;
-                        stream->source = (TigFileSource){ TIG_FILE_SOURCE_DIRECTORY, repo->identity };
+                        stream->source = (TigFileSource){ TIG_FILE_SOURCE_DIRECTORY, repo->identity, repo->identity != 0 && repo->utf8_text };
                         break;
                     }
                 }
@@ -2232,7 +2236,7 @@ bool tig_file_unarchive(const char* src, const char* dst)
     return tig_file_unarchive_native(native_src, native_dst);
 }
 
-bool tig_file_repository_add(const char* path)
+static bool tig_file_repository_add_path(const char* path, bool utf8_text)
 {
     char native_path[TIG_MAX_PATH];
 
@@ -2240,7 +2244,17 @@ bool tig_file_repository_add(const char* path)
     compat_windows_path_to_native(native_path);
     compat_resolve_path(native_path);
 
-    return tig_file_repository_add_native(native_path);
+    return tig_file_repository_add_native(native_path, utf8_text);
+}
+
+bool tig_file_repository_add(const char* path)
+{
+    return tig_file_repository_add_path(path, false);
+}
+
+bool tig_file_repository_add_utf8_pack(const char* path)
+{
+    return tig_file_repository_add_path(path, true);
 }
 
 bool tig_file_repository_remove(const char* path)
@@ -2335,6 +2349,21 @@ int tig_file_rename(const char* old_file_name, const char* new_file_name)
 TigFileSource tig_file_source(const TigFile* stream)
 {
     return stream != NULL ? stream->source : (TigFileSource){ 0 };
+}
+
+bool tig_file_check_raw_utf8_pack(TigFile* stream, bool (*check)(FILE*))
+{
+#ifdef _WIN32
+    /* Windows text-mode streams need the separately reviewed raw binding. */
+    (void)stream;
+    (void)check;
+    return false;
+#else
+    return stream != NULL && check != NULL && stream->source.utf8_text
+        && stream->source.kind == TIG_FILE_SOURCE_DIRECTORY
+        && (stream->flags & (TIG_FILE_DATABASE | TIG_FILE_PLAIN)) == TIG_FILE_PLAIN
+        && check(stream->impl.plain_file_stream);
+#endif
 }
 
 TigFile* tig_file_fopen(const char* path, const char* mode)

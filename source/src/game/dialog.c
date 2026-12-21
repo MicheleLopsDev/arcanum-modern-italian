@@ -1,4 +1,5 @@
 #include "game/dialog.h"
+#include "game/dialog_utf8_gate.h"
 #include "game/obj_private.h"
 
 #include <stdio.h>
@@ -202,6 +203,7 @@ typedef struct DialogFile {
     /* 0110 */ int entries_length;
     /* 0114 */ int entries_capacity;
     /* 0118 */ DialogFileEntry* entries;
+    bool confirmed_utf8;
 } DialogFile;
 
 static void dialog_state_init(int64_t npc_obj, int64_t pc_obj, DialogState* state);
@@ -2659,6 +2661,7 @@ void dialog_load_internal(DialogFile* dialog)
     char actions[1000];
     int line;
 
+    dialog->confirmed_utf8 = false;
     stream = dialog_file_fopen(dialog->path, "rt");
     if (stream == NULL) {
         return;
@@ -2682,6 +2685,13 @@ void dialog_load_internal(DialogFile* dialog)
         tmp_entry.data.female_str = female_str;
     }
 
+    TigFileSource source = tig_file_source(stream);
+    if (source.utf8_text && modern_ui_game_text_is_utf8()) {
+        dialog->confirmed_utf8 = tig_file_check_raw_utf8_pack(stream, dialog_utf8_validate_raw_file);
+        if (!dialog->confirmed_utf8) {
+            tig_debug_printf("DLG UTF-8 confirmation unavailable or failed: %s\n", dialog->path);
+        }
+    }
     dialog_file_fclose(stream);
 
     if (dialog->entries_length != 0) {
