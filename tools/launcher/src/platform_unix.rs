@@ -197,6 +197,45 @@ mod tests {
         Ok(())
     }
 
+    // Limit this to the fixture launcher: a transient busy executable may fail
+    // before spawn. Never repeat a child exit or any other I/O error.
+    fn retry_archive_exec<T>(mut run: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+        for _ in 0..2 {
+            match run() {
+                Err(err) if err.raw_os_error() == Some(libc::ETXTBSY) => {
+                    thread::sleep(Duration::from_millis(10));
+                }
+                result => return result,
+            }
+        }
+        run()
+    }
+
+    #[test]
+    fn archive_exec_retries_only_transient_busy() {
+        let mut calls = 0;
+        let result = retry_archive_exec(|| {
+            calls += 1;
+            if calls == 1 {
+                Err(io::Error::from_raw_os_error(libc::ETXTBSY))
+            } else {
+                Ok(42)
+            }
+        });
+        assert_eq!(result.unwrap(), 42);
+        assert_eq!(calls, 2);
+
+        for (errno, expected_calls) in [(libc::ETXTBSY, 3), (libc::ENOENT, 1)] {
+            let mut calls = 0;
+            let result = retry_archive_exec(|| {
+                calls += 1;
+                Err::<(), _>(io::Error::from_raw_os_error(errno))
+            });
+            assert_eq!(result.unwrap_err().raw_os_error(), Some(errno));
+            assert_eq!(calls, expected_calls);
+        }
+    }
+
     #[test]
     fn native_archive_detection() -> Result<()> {
         let data = if let Some(binary) = env::var_os("RENAISSANCE_LAUNCHER_BINARY") {
@@ -228,12 +267,13 @@ mod tests {
                 &root.join("ArcanumModern/launcher/renaissance-launcher-ui"),
                 "#!/bin/sh\nprintf reached > helper-reached\n",
             )?;
-            let out = Command::new(root.join(LAUNCHER))
+            let mut launcher = Command::new(root.join(LAUNCHER));
+            launcher
                 .env("XDG_CACHE_HOME", root)
                 .env("HOME", root)
                 .env("HTTPS_PROXY", "http://127.0.0.1:1")
-                .env("NO_PROXY", "")
-                .output()?;
+                .env("NO_PROXY", "");
+            let out = retry_archive_exec(|| launcher.output())?;
             let err = String::from_utf8_lossy(&out.stderr);
             assert!(out.status.success(), "{err}");
             assert_eq!(
