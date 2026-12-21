@@ -25,6 +25,30 @@ enum { SDL_PATHTYPE_DIRECTORY = 1, SDL_PATHTYPE_FILE };
 typedef struct { int type; uint64_t size; } SDL_PathInfo;
 typedef FILE TigFile;
 static const char* language;
+/* Simulate a case-sensitive filesystem and the existing case-folding mount
+ * choice, even when running this fixture on a case-insensitive host. */
+static const char* effective_case_variant;
+static const char* lower_manifest;
+static const char* upper_manifest;
+static unsigned manifest_reads;
+static const char* manifest_for(const char* path)
+{
+    if (!effective_case_variant) return NULL;
+    if (!strcmp(path, "modern-ui/language-packs/zz/pack.json")) return lower_manifest;
+    if (!strcmp(path, "modern-ui/language-packs/ZZ/pack.json")) return upper_manifest;
+    return NULL;
+}
+static FILE* fixture_fopen(const char* path, const char* mode)
+{
+    const char* contents=manifest_for(path);
+    if (!contents) return fopen(path,mode);
+    assert(!strcmp(mode,"rb"));
+    ++manifest_reads;
+    FILE* file=tmpfile();
+    assert(file && fputs(contents,file)>=0 && !fseek(file,0,SEEK_SET));
+    return file;
+}
+
 static const char* SDL_getenv(const char* name)
 {
     assert(!strcmp(name, "ARCANUM_UI_LANGUAGE"));
@@ -32,6 +56,12 @@ static const char* SDL_getenv(const char* name)
 }
 static bool SDL_GetPathInfo(const char* path, SDL_PathInfo* info)
 {
+    const char* contents=manifest_for(path);
+    if (contents) {
+        info->type=SDL_PATHTYPE_FILE;
+        info->size=strlen(contents);
+        return true;
+    }
     struct stat status;
     if (stat(path, &status) != 0) return false;
     info->type = S_ISDIR(status.st_mode) ? SDL_PATHTYPE_DIRECTORY : S_ISREG(status.st_mode) ? SDL_PATHTYPE_FILE : 0;
@@ -45,13 +75,25 @@ static bool marked[16];
 static char paths[16][260],removed_paths[16][260];
 static bool tig_file_exists(const char* p,void* unused){(void)unused;assert(!strcmp(p,"Arcanum5.dat"));return installed;}
 static bool tracked_add(const char* p, bool utf8){assert(added<16);marked[added]=utf8;snprintf(paths[added],260,"%s",p);return added++!=fail_at;}
-static bool tig_file_repository_add(const char* p){return tracked_add(p,false);}
-static bool tig_file_repository_add_utf8_pack(const char* p){return tracked_add(p,true);}
+static const char* mount_choice(const char* path)
+{
+    return effective_case_variant && !strcmp(path,"modern-ui/language-packs/zz/global")
+        ? effective_case_variant : path;
+}
+static bool tig_file_repository_add(const char* p){return tracked_add(mount_choice(p),false);}
+static bool tig_file_repository_add_pack(const char* p,bool (*probe)(const char*))
+{
+    const char* effective=mount_choice(p);
+    bool utf8=probe(effective);
+    return tracked_add(effective,utf8);
+}
 static void tig_file_repository_remove(const char* p){assert(removed<16);snprintf(removed_paths[removed++],260,"%s",p);}
 static const char* gamelib_current_module_name_get(void){return "Arcanum";}
 static TigFile* tig_file_fopen_repository(const char* repo,const char* path){(void)repo;(void)path;return NULL;}
 void modern_uap_module_unload(void);
+#define fopen fixture_fopen
 '''+source+r'''
+#undef fopen
 static void marker(const char* lang,const char* text){char path[260];snprintf(path,260,"modern-ui/uap-%s",lang);mkdir(path,0700);snprintf(path,260,"modern-ui/uap-%s/active",lang);mkdir(path,0700);snprintf(path,260,"modern-ui/uap-%s/active/ready",lang);FILE* f=fopen(path,"wb");assert(f);fputs(text,f);fclose(f);}
 static void check_french_language_pack(void)
 {
@@ -146,6 +188,23 @@ int main(void){
    added=removed=0;assert(modern_uap_load());
    assert(added==9&&marked[8]&&!strcmp(paths[8],"modern-ui/language-packs/zz/global"));
    for(int i=0;i<8;i++)assert(!marked[i]);
+   /* Same chosen stock directory, contradictory declaration on requested sibling. */
+   effective_case_variant="modern-ui/language-packs/ZZ/global";
+   lower_manifest="{\"encoding\":\"utf-8\"}";
+   upper_manifest="{\"encoding\":\"windows-1252\"}";
+   added=0;assert(tig_file_repository_add("modern-ui/language-packs/zz/global"));
+   assert(added==1&&!strcmp(paths[0],effective_case_variant)&&!marked[0]);
+   assert(!manifest_reads);
+   added=0;assert(load_language_pack());
+   assert(added==1&&!strcmp(paths[0],effective_case_variant)&&!marked[0]);
+   assert(manifest_reads==1);
+   lower_manifest="{\"encoding\":\"windows-1252\"}";
+   upper_manifest="{\"encoding\":\"utf-8\"}";
+   added=0;assert(load_language_pack());
+   assert(added==1&&!strcmp(paths[0],effective_case_variant)&&marked[0]);
+   assert(manifest_reads==2);
+   effective_case_variant=NULL;
+
    added=removed=0;fail_at=3;assert(!modern_uap_module_load("Arcanum"));
    assert(added==4&&removed==3);
    for(int i=0;i<3;i++)assert(!strcmp(removed_paths[i],paths[2-i]));

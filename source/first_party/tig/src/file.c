@@ -80,7 +80,7 @@ static bool copy_file_path(const char* dst, const char* src);
 static bool copy_file_stream(TigFile* dst_stream, TigFile* src_stream);
 static bool copy_file_stream_size(TigFile* dst_stream, TigFile* src_stream, size_t size);
 static bool tig_file_archive_worker_native(const char* path, TigFile* stream1, TigFile* stream2);
-static bool tig_file_repository_add_native(const char* path, bool utf8_text);
+static bool tig_file_repository_add_native(const char* path, bool (*declares_utf8)(const char*));
 static bool tig_file_repository_remove_native(const char* file_name);
 static int tig_file_mkdir_ex_native(const char* path);
 static int tig_file_rmdir_ex_native(const char* path);
@@ -598,7 +598,7 @@ void tig_file_exit(void)
 }
 
 // 0x52ED40
-bool tig_file_repository_add_native(const char* path, bool utf8_text)
+bool tig_file_repository_add_native(const char* path, bool (*declares_utf8)(const char*))
 {
     TigFileRepository* curr;
     TigFileRepository* prev;
@@ -616,7 +616,9 @@ bool tig_file_repository_add_native(const char* path, bool utf8_text)
     }
 
     if (curr != NULL) {
-        curr->utf8_text = utf8_text && (curr->type & TIG_FILE_REPOSITORY_DIRECTORY) != 0;
+        curr->utf8_text = declares_utf8 != NULL
+            && (curr->type & TIG_FILE_REPOSITORY_DIRECTORY) != 0
+            && declares_utf8(curr->path);
         if (prev != NULL) {
             if ((curr->type & TIG_FILE_REPOSITORY_DIRECTORY) != 0
                 && curr->next != NULL
@@ -652,7 +654,7 @@ bool tig_file_repository_add_native(const char* path, bool utf8_text)
 
             repo->path = STRDUP(path);
             repo->type = TIG_FILE_REPOSITORY_DIRECTORY;
-            repo->utf8_text = utf8_text;
+            repo->utf8_text = declares_utf8 != NULL && declares_utf8(repo->path);
             repo->next = tig_file_repositories_head;
             tig_file_repositories_head = repo;
 
@@ -1872,7 +1874,15 @@ int tig_file_open_internal_native(const char* path, const char* mode, TigFile* s
                     stream->impl.plain_file_stream = compat_fopen(mutable_path, mode);
                     if (stream->impl.plain_file_stream != NULL) {
                         stream->flags |= TIG_FILE_PLAIN;
-                        stream->source = (TigFileSource){ TIG_FILE_SOURCE_DIRECTORY, repo->identity, repo->identity != 0 && repo->utf8_text };
+                        bool same_root = false;
+                        if (repo->utf8_text && repo->identity != 0) {
+                            /* Existing per-file resolution can select a differently
+                             * spelled sibling. Keep the stream, but withhold its mark. */
+                            size_t root_length = strlen(repo->path);
+                            same_root = strncmp(mutable_path, repo->path, root_length) == 0
+                                && mutable_path[root_length] == PATH_SEPARATOR;
+                        }
+                        stream->source = (TigFileSource) { TIG_FILE_SOURCE_DIRECTORY, repo->identity, same_root };
                         break;
                     }
                 }
@@ -2236,7 +2246,7 @@ bool tig_file_unarchive(const char* src, const char* dst)
     return tig_file_unarchive_native(native_src, native_dst);
 }
 
-static bool tig_file_repository_add_path(const char* path, bool utf8_text)
+static bool tig_file_repository_add_path(const char* path, bool (*declares_utf8)(const char*))
 {
     char native_path[TIG_MAX_PATH];
 
@@ -2244,17 +2254,17 @@ static bool tig_file_repository_add_path(const char* path, bool utf8_text)
     compat_windows_path_to_native(native_path);
     compat_resolve_path(native_path);
 
-    return tig_file_repository_add_native(native_path, utf8_text);
+    return tig_file_repository_add_native(native_path, declares_utf8);
 }
 
 bool tig_file_repository_add(const char* path)
 {
-    return tig_file_repository_add_path(path, false);
+    return tig_file_repository_add_path(path, NULL);
 }
 
-bool tig_file_repository_add_utf8_pack(const char* path)
+bool tig_file_repository_add_pack(const char* path, bool (*declares_utf8)(const char*))
 {
-    return tig_file_repository_add_path(path, true);
+    return tig_file_repository_add_path(path, declares_utf8);
 }
 
 bool tig_file_repository_remove(const char* path)

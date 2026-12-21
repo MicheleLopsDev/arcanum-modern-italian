@@ -70,7 +70,9 @@ bool tig_file_unarchive(const char* src, const char* dst);
 int tig_file_init(TigInitInfo* init_info);
 void tig_file_exit(void);
 bool tig_file_repository_add(const char* path);
-bool tig_file_repository_add_utf8_pack(const char* path);
+/* Pack declaration is queried with the effective directory path (not the
+ * requested spelling), once, only on the ordinary directory mount. */
+bool tig_file_repository_add_pack(const char* path, bool (*declares_utf8)(const char*));
 bool tig_file_repository_remove(const char* path);
 bool tig_file_repository_remove_all(void);
 bool tig_file_repository_guid(const char* path, TigGuid* guid);

@@ -93,8 +93,28 @@ static bool hotfix_load(void)
     return tig_file_repository_add(path);
 }
 
-static bool language_pack_manifest_utf8(const char* manifest)
+static bool language_pack_manifest_utf8(const char* mounted_directory)
 {
+    /* TIG provides the path it actually stored after resolving the original
+     * mount. Derive the manifest from that same directory's parent. */
+#ifdef _WIN32
+    const char* slash = strrchr(mounted_directory, '\\');
+#else
+    const char* slash = strrchr(mounted_directory, '/');
+#endif
+    if (slash == NULL || slash == mounted_directory
+        || (SDL_strcasecmp(slash + 1, "global") != 0 && SDL_strcasecmp(slash + 1, "module") != 0)) {
+        return false;
+    }
+
+    char manifest[TIG_MAX_PATH];
+    size_t parent_length = (size_t)(slash - mounted_directory) + 1;
+    const char filename[] = "pack.json";
+    if (parent_length > sizeof(manifest) - sizeof(filename)) {
+        return false;
+    }
+    memcpy(manifest, mounted_directory, parent_length);
+    memcpy(manifest + parent_length, filename, sizeof(filename));
     SDL_PathInfo info;
     if (!SDL_GetPathInfo(manifest, &info) || info.type != SDL_PATHTYPE_FILE || info.size > DIALOG_PACK_MANIFEST_LIMIT) {
         return false;
@@ -115,7 +135,7 @@ static bool language_pack_manifest_utf8(const char* manifest)
     return utf8;
 }
 
-static bool language_pack_directory(char path[TIG_MAX_PATH], const char* directory, bool* utf8)
+static bool language_pack_directory(char path[TIG_MAX_PATH], const char* directory)
 {
     const char* language = SDL_getenv("ARCANUM_UI_LANGUAGE");
     if (!language || !strcmp(language, "off")) return false;
@@ -126,21 +146,14 @@ static bool language_pack_directory(char path[TIG_MAX_PATH], const char* directo
     }
     SDL_snprintf(path, TIG_MAX_PATH, "modern-ui/language-packs/%s/%s", language, directory);
     SDL_PathInfo info;
-    if (!SDL_GetPathInfo(path, &info) || info.type != SDL_PATHTYPE_DIRECTORY) {
-        return false;
-    }
-    char manifest[TIG_MAX_PATH];
-    SDL_snprintf(manifest, sizeof(manifest), "modern-ui/language-packs/%s/pack.json", language);
-    *utf8 = language_pack_manifest_utf8(manifest);
-    return true;
+    return SDL_GetPathInfo(path, &info) && info.type == SDL_PATHTYPE_DIRECTORY;
 }
 
 static bool load_language_pack(void)
 {
     char path[TIG_MAX_PATH];
-    bool utf8;
-    return !language_pack_directory(path, "global", &utf8)
-        || (utf8 ? tig_file_repository_add_utf8_pack(path) : tig_file_repository_add(path));
+    return !language_pack_directory(path, "global")
+        || tig_file_repository_add_pack(path, language_pack_manifest_utf8);
 }
 
 bool modern_uap_load(void)
@@ -183,20 +196,20 @@ bool modern_uap_load(void)
     return load_language_pack();
 }
 
-static bool module_path_mount_encoded(const char* path, size_t* mounted, bool utf8)
+static bool module_path_mount_pack(const char* path, size_t* mounted, bool is_pack)
 {
     if (*mounted >= SDL_arraysize(module_paths)) {
         tig_debug_printf("Cannot track another module overlay: %s\n", path);
         return false;
     }
-    if (!(utf8 ? tig_file_repository_add_utf8_pack(path) : tig_file_repository_add(path))) return false;
+    if (!(is_pack ? tig_file_repository_add_pack(path, language_pack_manifest_utf8) : tig_file_repository_add(path))) return false;
     SDL_strlcpy(module_paths[(*mounted)++], path, TIG_MAX_PATH);
     return true;
 }
 
 static bool module_path_mount(const char* path, size_t* mounted)
 {
-    return module_path_mount_encoded(path, mounted, false);
+    return module_path_mount_pack(path, mounted, false);
 }
 
 bool modern_uap_module_load(const char* module)
@@ -232,9 +245,8 @@ bool modern_uap_module_load(const char* module)
     if (spanish && !SDL_strcasecmp(module, "Arcanum")
         && !module_path_mount(UAP_SPANISH "module.dat", &mounted)) goto failed;
     char path[TIG_MAX_PATH];
-    bool utf8;
-    if (!SDL_strcasecmp(module, "Arcanum") && language_pack_directory(path, "module", &utf8)
-        && !module_path_mount_encoded(path, &mounted, utf8)) goto failed;
+    if (!SDL_strcasecmp(module, "Arcanum") && language_pack_directory(path, "module")
+        && !module_path_mount_pack(path, &mounted, true)) goto failed;
     return true;
 
 failed:
