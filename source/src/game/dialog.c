@@ -219,7 +219,7 @@ static int sub_4167C0(const char* str);
 static bool sub_416840(DialogState* a1, bool a2);
 static bool dialog_search(int dlg, DialogFileEntry* entry);
 static void sub_416B00(char* dst, char* src, DialogState* a3);
-static bool dialog_publish_prose(DialogState* state, int field, const char* text, const char* prefix);
+static bool dialog_publish_prose(DialogState* state, int field, const char* text, const char* legacy, const char* prefix);
 static bool sub_416C10(int a1, int a2, DialogState* a3);
 static void sub_417590(int a1, int* a2, int* a3);
 static bool find_dialog(const char* path, int* index_ptr);
@@ -2391,7 +2391,8 @@ bool sub_416840(DialogState* a1, bool a2)
 
     bool female = obj_type_is_critter(obj_field_int32_get(a1->pc_obj, OBJ_F_TYPE))
         && stat_level_get(dialog_speaker_get(a1->pc_obj), STAT_GENDER) != GENDER_MALE;
-    if (!dialog_publish_prose(a1, 0, female ? entry.full_female : entry.full_text, "")) {
+    if (!dialog_publish_prose(a1, 0, female ? entry.full_female : entry.full_text,
+            female ? entry.data.female_str : entry.str, "")) {
         sub_416B00(REPLY_W(a1), female ? entry.data.female_str : entry.str, a1);
     }
 
@@ -2448,56 +2449,82 @@ void sub_416B00(char* dst, char* src, DialogState* a3)
     strcat(dst, remainder);
 }
 
-/* Each span is already UTF-8. Stop at the first capped span so the result
- * is a prefix of the expansion rather than skipping a wide code point. */
-static bool dialog_prose_append(char* out, size_t* length, const char* src, size_t size)
+/* Each view stops at its first capped span, rather than skipping a scalar. */
+typedef struct DialogProseView {
+    char* out;
+    size_t length;
+    size_t limit;
+    bool complete;
+} DialogProseView;
+
+static void dialog_prose_append(DialogProseView* view, const char* src, size_t size)
 {
-    size_t take = dialog_utf8_prefix_length(src, size, DIALOG_MODERN_TEXT_CAPACITY - 1 - *length);
-    memcpy(out + *length, src, take);
-    *length += take;
-    out[*length] = '\0';
-    return take == size;
+    if (view->complete) return;
+    size_t take = dialog_utf8_prefix_length(src, size, view->limit - view->length);
+    memcpy(view->out + view->length, src, take);
+    view->length += take;
+    view->out[view->length] = '\0';
+    view->complete = take != size;
 }
 
-static void dialog_expand_prose(DialogState* state, char out[static DIALOG_MODERN_TEXT_CAPACITY],
-    const char* source, const char* prefix)
+static void dialog_expand_prose(DialogState* state, DialogProseView* modern, DialogProseView* classic,
+    const char* source, const char* classic_end, const char* prefix)
 {
-    size_t length = 0;
-    dialog_prose_append(out, &length, prefix, strlen(prefix));
-    while (*source != '\0') {
+    size_t prefix_size = strlen(prefix);
+    dialog_prose_append(modern, prefix, prefix_size);
+    dialog_prose_append(classic, prefix, prefix_size);
+    while (*source != '\0' && (!modern->complete || !classic->complete)) {
         const char* start = strchr(source, '@');
         const char* end = start == NULL ? NULL : strchr(start + 1, '@');
-        /* An unmatched delimiter is literal text, not a dereference. */
-        if (end == NULL) {
-            dialog_prose_append(out, &length, source, strlen(source));
-            return;
+        const char* text_end = end == NULL ? source + strlen(source) : start;
+        if (source < classic_end) {
+            /* If the parser cut a token in half, the unmatched part is
+             * literal in Classic; the complete token still expands in Modern. */
+            const char* stop = text_end < classic_end ? text_end : classic_end;
+            bool partial_token = end != NULL && start < classic_end && end >= classic_end;
+            if (partial_token) stop = classic_end;
+            dialog_prose_append(classic, source, (size_t)(stop - source));
         }
-        if (!dialog_prose_append(out, &length, source, (size_t)(start - source))) return;
+        dialog_prose_append(modern, source, (size_t)(text_end - source));
+        if (end == NULL) return;
+        bool in_classic = end < classic_end;
+        if (!in_classic) classic->complete = true;
         size_t token_length = (size_t)(end - start - 1);
         bool pc = token_length == 6 && SDL_strncasecmp(start + 1, "pcname", 6) == 0;
         bool npc = token_length == 7 && SDL_strncasecmp(start + 1, "npcname", 7) == 0;
-        if (pc || npc) {
+        if ((pc || npc) && (!modern->complete || !classic->complete)) {
             char name[DIALOG_MODERN_TEXT_CAPACITY + 4];
-            char converted[DIALOG_MODERN_TEXT_CAPACITY];
-            /* Keep exactly the stock object/viewer pairing. */
+            /* A malformed byte can expand to a three-byte replacement. */
+            char converted[3 * sizeof(name)];
+            /* Evaluate a shared substitution once, with the stock object/viewer pairing. */
             object_examine_bounded(state->pc_obj, pc ? OBJ_HANDLE_NULL : state->npc_obj, name, sizeof(name));
+            size_t name_size = strlen(name);
+            bool name_capped = name_size == sizeof(name) - 1;
+            if (name_capped) {
+                name_size = dialog_utf8_prefix_length(name, name_size, DIALOG_MODERN_TEXT_CAPACITY - 1);
+                name[name_size] = '\0';
+            }
+            if (in_classic) dialog_prose_append(classic, name, name_size);
             modern_ui_normalize_game_text(name, converted, sizeof(converted));
-            if (!dialog_prose_append(out, &length, converted, strlen(converted))) return;
+            dialog_prose_append(modern, converted, strlen(converted));
+            if (name_capped) modern->complete = classic->complete = true;
         }
         /* The stock formatter consumes unknown paired substitutions. */
         source = end + 1;
     }
 }
 
-static bool dialog_publish_prose(DialogState* state, int field, const char* text, const char* prefix)
+static bool dialog_publish_prose(DialogState* state, int field, const char* text, const char* legacy, const char* prefix)
 {
     if (text == NULL || !dialog_files[state->dlg].confirmed_utf8 || !dialog_ui_can_publish_text(state)) return false;
     char modern[DIALOG_MODERN_TEXT_CAPACITY];
-    dialog_expand_prose(state, modern, text, prefix);
     char* classic = field == 0 ? REPLY_W(state) : OPTION_W(state, field - 1);
-    size_t size = dialog_utf8_prefix_length(modern, strlen(modern), DIALOG_CLASSIC_TEXT_CAPACITY - 1);
-    memcpy(classic, modern, size);
-    classic[size] = '\0';
+    DialogProseView full = { modern, 0, sizeof(modern) - 1, false };
+    DialogProseView bounded = { classic, 0, DIALOG_CLASSIC_TEXT_CAPACITY - 1, false };
+    /* Use the original parser's source boundary, not the expanded Modern output. */
+    size_t classic_size = dialog_utf8_prefix_length(text, strlen(text), strlen(legacy));
+    dialog_expand_prose(state, &full, &bounded, text, text + classic_size, prefix);
+    if (full.complete) tig_debug_printf("DLG Modern expansion truncated at UTF-8 limit.\n");
     dialog_ui_publish_text(state, field, modern);
     return true;
 }
@@ -2626,7 +2653,7 @@ bool sub_416C10(int a1, int a2, DialogState* a3)
     } else {
         char prefix[20] = "";
         if (dialog_numbers_enabled) snprintf(prefix, sizeof(prefix), "[%d]", entry.num);
-        extended_text = dialog_publish_prose(a3, a2 + 1, entry.full_text, prefix);
+        extended_text = dialog_publish_prose(a3, a2 + 1, entry.full_text, entry.str, prefix);
         if (!extended_text) sub_416B00(OPTION_W(a3, a2), entry.str, a3);
         sub_417590(entry.response_val, &(a3->field_17F0[a2]), &(a3->field_1804[a2]));
     }

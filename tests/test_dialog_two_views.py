@@ -19,8 +19,8 @@ def function(text, name):
     return lines[0]
 
 
-assert 'dialog_publish_prose(a1, 0, female ? entry.full_female : entry.full_text, "")' in game
-assert 'dialog_publish_prose(a3, a2 + 1, entry.full_text, prefix)' in game
+assert 'dialog_publish_prose(a1, 0, female ? entry.full_female : entry.full_text,' in game
+assert 'dialog_publish_prose(a3, a2 + 1, entry.full_text, entry.str, prefix)' in game
 assert 'dialog_ui_clear_text();' in function(ui, 'dialog_ui_reset')
 assert 'dialog_ui_clear_text();' in function(ui, 'dialog_ui_exit')
 assert 'dialog_ui_clear_text();' not in function(ui, 'dialog_ui_release_file')
@@ -45,6 +45,7 @@ code = r'''
 #define FREE free
 #define SDL_isspace(v) isspace((unsigned char)(v))
 #define SDL_strncasecmp strncasecmp
+#define SDL_strcasecmp strcasecmp
 typedef FILE TigFile;
 typedef int64_t DateTime;
 typedef struct { bool utf8_text; } TigFileSource;
@@ -57,7 +58,9 @@ static char* copy_string(const char* src)
 #define STRDUP copy_string
 static size_t SDL_strlcpy(char* dst,const char* src,size_t cap)
 {size_t n=strlen(src);if(cap){size_t copy=n<cap-1?n:cap-1;memcpy(dst,src,copy);dst[copy]=0;}return n;}
-static void tig_debug_printf(const char* format,...){(void)format;}
+static unsigned expansion_cuts;
+static void tig_debug_printf(const char* format,...)
+{if(!strcmp(format,"DLG Modern expansion truncated at UTF-8 limit.\n"))++expansion_cuts;}
 static bool marked=true, global_utf8=true;
 static unsigned opens, closes, gates;
 static TigFile* opened;
@@ -72,8 +75,11 @@ static bool tig_file_check_raw_utf8_pack(TigFile* file,bool(*check)(TigFile*))
 {assert(file==opened);++gates;return check(file);}
 static const char* name_value="Юрій";
 static int64_t name_viewer;
+static unsigned name_lookups;
 static void object_examine_bounded(int64_t obj,int64_t viewer,char* out,size_t cap)
-{assert(obj==1);name_viewer=viewer;SDL_strlcpy(out,name_value,cap);}
+{assert(obj==1);name_viewer=viewer;++name_lookups;SDL_strlcpy(out,name_value,cap);}
+static void object_examine(int64_t obj,int64_t viewer,char* out)
+{assert(obj==1);(void)viewer;strcpy(out,name_value);}
 static void modern_ui_normalize_game_text(const char* src,char* dst,size_t cap)
 {SDL_strlcpy(dst,src,cap);}
 
@@ -86,9 +92,9 @@ static void dialog_entry_copy(DialogFileEntry*,const DialogFileEntry*);
 static void dialog_entry_free(DialogFileEntry*);
 ''' + ui[ui.index("enum { DIALOG_TEXT_FIELD_COUNT"):ui.index("// 0x67B960")] + game[
     game.index('static char* dialog_reply_write'):game.index('static int64_t dialog_speaker;')
-] + chr(10).join(function(game,n) for n in [
+ ] + game[game.index('typedef struct DialogProseView'):game.index('static void dialog_prose_append')] + chr(10).join(function(game,n) for n in [
     'dialog_load_internal','dialog_parse_entry','dialog_parse_field','dialog_entry_compare',
-    'dialog_entry_copy','dialog_entry_free','dialog_prose_append','dialog_expand_prose','dialog_publish_prose'
+    'dialog_entry_copy','dialog_entry_free','sub_416B00','dialog_prose_append','dialog_expand_prose','dialog_publish_prose'
 ]) + r'''
 
 static void repeat(FILE* out,int n,int value){while(n-- > 0)fputc(value,out);}
@@ -127,19 +133,19 @@ int main(int argc,char** argv)
     DialogState* live=&stru_66DAB8[0].state;
     live->pc_obj=1;live->npc_obj=2;
     DialogState stack=*live;
-    assert(!dialog_publish_prose(&stack,0,file.entries[0].full_text,""));
+    assert(!dialog_publish_prose(&stack,0,file.entries[0].full_text,file.entries[0].str,""));
     assert(dialog_ui_full_text(&stack,0)==NULL);
-    assert(dialog_publish_prose(live,0,file.entries[0].full_text,""));
+    assert(dialog_publish_prose(live,0,file.entries[0].full_text,file.entries[0].str,""));
     const char* first=dialog_ui_full_text(live,0);assert(first);
     assert(strlen(live->reply)==998 && !memcmp(live->reply,first,998));
     assert(!strcmp(first+998,"ЖЮрій + Юрій +  + @broken") && name_viewer==2);
     uint64_t saved=dialog_text_writes[0][0];
     REPLY_W(live); /* same visible bytes, a later stock writer is nevertheless observable */
     assert(dialog_ui_full_text(live,0)==NULL && dialog_text_writes[0][0]==saved+1);
-    assert(dialog_publish_prose(live,0,file.entries[0].full_female,""));
+    assert(dialog_publish_prose(live,0,file.entries[0].full_female,file.entries[0].data.female_str,""));
     const char* second=dialog_ui_full_text(live,0);assert(second && strlen(second)==4094);
     assert(strlen(live->reply)==999 && !memcmp(live->reply,second,999));
-    assert(dialog_publish_prose(live,3,file.entries[1].full_text,"[101]"));
+    assert(dialog_publish_prose(live,3,file.entries[1].full_text,file.entries[1].str,"[101]"));
     assert(dialog_ui_full_text(live,2)==NULL);
     assert(!memcmp(dialog_ui_full_text(live,3),"[101]",5));
     assert(strstr(dialog_ui_full_text(live,3),"😀 tail")!=NULL);
@@ -151,8 +157,44 @@ int main(int argc,char** argv)
     strcpy(long_name,"😀");memset(long_name+4,'x',sizeof(long_name)-5);long_name[sizeof(long_name)-1]=0;
     name_value=long_name;
     for(int i=0;i<10;i++)strcat(source,"@pcname@");
-    assert(dialog_publish_prose(live,0,source,"") && name_viewer==0);
+    assert(dialog_publish_prose(live,0,source,source,"") && name_viewer==0);
     assert(strlen(dialog_ui_full_text(live,0))==8191 && strlen(live->reply)==999);
+    assert(expansion_cuts==1);
+    name_value="A";
+    char authored[1011], legacy[1000];
+    strcpy(authored,"@pcname@"); memset(authored+8,'b',1002); authored[1010]=0;
+    SDL_strlcpy(legacy,authored,sizeof(legacy));
+    char stock[1000];
+    sub_416B00(stock,legacy,live);
+    assert(strlen(stock)==992);
+    unsigned lookups=name_lookups;
+    for(int field=0;field<=1;++field) {
+        const char* prefix=field ? "[7]" : "";
+        assert(dialog_publish_prose(live,field,authored,legacy,prefix));
+        const char* classic=field ? live->options[0] : live->reply;
+        assert(strlen(classic)==strlen(prefix)+992);
+        assert(!strcmp(classic+strlen(prefix),stock));
+        assert(strlen(dialog_ui_full_text(live,field))==strlen(prefix)+1003);
+    }
+    assert(name_lookups==lookups+2);
+    memcpy(authored+998,"😀tail",9);SDL_strlcpy(legacy,authored,sizeof(legacy));
+    for(int field=0;field<=1;++field) {
+        assert(dialog_publish_prose(live,field,authored,legacy,""));
+        assert(strlen(field ? live->options[0] : live->reply)==991);
+        assert(strstr(dialog_ui_full_text(live,field),"😀tail"));
+    }
+    char edge[8193];
+    for(size_t n=8190;n<=8192;++n){
+        memset(edge,'a',n);edge[n]=0;name_value=edge;
+        assert(dialog_publish_prose(live,0,"@pcname@","@pcname@",""));
+        assert(strlen(dialog_ui_full_text(live,0))==(n<8191?n:8191));
+        assert(expansion_cuts==(n==8192?2:1));
+    }
+    memset(edge,'a',8189);memcpy(edge+8189,"Ж",3);name_value=edge;
+    assert(dialog_publish_prose(live,0,"@pcname@€Z","@pcname@€Z",""));
+    assert(strlen(dialog_ui_full_text(live,0))==8191 && expansion_cuts==3);
+    assert(dialog_publish_prose(live,0,"next","next",""));
+    assert(!strcmp(dialog_ui_full_text(live,0),"next") && expansion_cuts==3);
     dialog_ui_clear_text();
     assert(dialog_ui_full_text(live,0)==NULL && dialog_text_writes[0][0]>saved);
 
