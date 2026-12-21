@@ -16,52 +16,25 @@ static void map_progress_bar(SDL_FRect track, float fraction, bool waiting)
     rule(bar.x,bar.y,bar.w,MENU_IVORY);
 }
 
-/* Measure translated lines before placing the plaques. The crest and footer
- * use the same fixed-size artwork as the main menu's confirmation dialogs. */
 static void draw_map_dialog(bool asking, bool manual, bool failed, const char* status,
     float fraction, bool waiting, int selection, int clicked, SDL_FRect* choices)
 {
-    float cx=canvas_w/2,w=fminf(736,canvas_w-16);
-    SDL_FRect body={cx-w/2+92,0,w-184,0};
-    const char* lines[]={
-        asking?tr("Générer les cartes HD ?", "Generate HD maps?"):tr("Préparation des cartes HD", "Preparing HD maps"),
-        failed?tr("La préparation n’a pas pu se terminer.", "Preparation could not be completed.")
-              :tr("Les cartes sont créées à partir de votre installation du jeu.", "Maps are generated from your installed game files."),
-        failed?tr("Journal : modern-ui/.map-work/generation.log", "Log: modern-ui/.map-work/generation.log")
-              :tr("5 à 10 min selon votre PC  ·  Environ 8 Go sur le disque", "5 to 10 min depending on your PC  ·  About 8 GB on disk"),
-        status,
-        tr("Reprise possible dans Options > Graphismes > Cartes HD.", "Resume from Options > Graphics > HD maps."),
+    StartupLine lines[]={
+        {asking?tr("Générer les cartes HD ?", "Generate HD maps?"):tr("Préparation des cartes HD", "Preparing HD maps"),MENU_IVORY,0},
+        {failed?tr("La préparation n’a pas pu se terminer.", "Preparation could not be completed.")
+              :tr("Les cartes sont créées à partir de votre installation du jeu.", "Maps are generated from your installed game files."),MUTED,12},
+        {failed?tr("Journal : modern-ui/.map-work/generation.log", "Log: modern-ui/.map-work/generation.log")
+              :tr("5 à 10 min selon votre PC  ·  Environ 8 Go sur le disque", "5 to 10 min depending on your PC  ·  About 8 GB on disk"),GOLD,4},
+        {asking?NULL:status,MENU_IVORY,failed?12:50},
+        {tr("Reprise possible dans Options > Graphismes > Cartes HD.", "Resume from Options > Graphics > HD maps."),MUTED,16},
     };
-    float steps[]={32*text_scale/100.0f,text_line_height(),text_line_height(),text_line_height(),text_line_height()};
-    SDL_Color colors[]={MENU_IVORY,MUTED,GOLD,MENU_IVORY,MUTED};
-    float offsets[5],heights[5],top=138;
-    for(int i=0;i<5;i++) {
-        if(i==3) {
-            if(asking)continue;
-            top+=failed?8:46;
-        }
-        if(i==4)top+=12;
-        offsets[i]=top;
-        heights[i]=steps[i]*text_paragraph(i?0:2,steps[i],lines[i],body,0,colors[i],true);
-        top+=heights[i]+(i==0?12:4);
-    }
     int count=asking?MAP_CHOICES:1;
-    float first=top+18,bw=fminf(420,body.w);
-    float extra=first+(count-1)*68-212;
-    float y=(canvas_h-360-extra)/2;
-    draw_menu_background();
-    confirmation_frame(w,y,extra);
-    for(int i=0;i<5;i++) {
-        if(i==3 && asking)continue;
-        body.y=y+offsets[i];body.h=heights[i]+1;
-        text_paragraph(i?0:2,steps[i],lines[i],body,0,colors[i],true);
-    }
-    if(!asking && !failed)map_progress_bar((SDL_FRect){cx-bw/2,y+offsets[3]-36,bw,22},fraction,waiting);
+    draw_startup_panel(lines,SDL_arraysize(lines),choices,count);
+    if(!asking && !failed)map_progress_bar((SDL_FRect){choices[0].x,lines[3].top-36,choices[0].w,22},fraction,waiting);
     const char* labels[]={tr("Lancer la génération…", "Start generation…"),
         tr("Jouer maintenant", "Play now"),tr("Passer et ne plus demander", "Skip and don’t ask again")};
     if(!asking)labels[0]=manual?tr("Retour aux options", "Back to options"):labels[MAP_PLAY];
     for(int i=0;i<count;i++) {
-        choices[i]=(SDL_FRect){cx-bw/2,y+first+i*68,bw,64};
         confirmation_button_face(choices[i],labels[i],i==selection,i==clicked && i==selection);
     }
 }
