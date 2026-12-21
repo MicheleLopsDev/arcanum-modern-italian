@@ -2935,28 +2935,28 @@ void combat_calc_dmg(CombatContext* combat)
         } else {
             damage = random_between(min_damage, max_damage);
 
-            switch (damage_type) {
-            case DAMAGE_TYPE_NORMAL:
-                if ((combat->flags & 0x8000) != 0) {
-                    damage += basic_skill_level(combat->attacker_obj, BASIC_SKILL_BACKSTAB) * 5;
-                } else if ((combat->flags & 0x4000) != 0) {
-                    damage += basic_skill_level(combat->attacker_obj, BASIC_SKILL_BACKSTAB);
-                }
-                break;
-            case DAMAGE_TYPE_FATIGUE:
+            if (damage_type == DAMAGE_TYPE_FATIGUE) {
                 if ((critter_flags2 & OCF2_FATIGUE_DRAINING) != 0 && damage > 0) {
                     damage *= 4;
                 }
                 if ((critter_flags & OCF_FATIGUE_LIMITING) != 0 && damage > 0) {
                     damage /= 4;
                 }
-                break;
-            default:
-                break;
             }
         }
 
         combat->dam[damage_type] = damage;
+    }
+
+    if ((combat->flags & 0xC000) != 0) {
+        int level = basic_skill_level(combat->attacker_obj, BASIC_SKILL_BACKSTAB);
+        int bonus = (combat->flags & 0x8000) != 0 ? level * 5 : level;
+        combat->dam[DAMAGE_TYPE_NORMAL] += bonus;
+
+        char detail[96];
+        snprintf(detail, sizeof(detail), "level=%d training=%d bonus=%d", level,
+            basic_skill_training_get(combat->attacker_obj, BASIC_SKILL_BACKSTAB), bonus);
+        combat_diagnostic_event("backstab", combat, detail, NULL, NULL);
     }
 
     spell_flags = obj_field_int32_get(combat->attacker_obj, OBJ_F_SPELL_FLAGS);

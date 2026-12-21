@@ -2298,23 +2298,16 @@ int critter_description_get(int64_t a, int64_t b)
  */
 bool critter_can_backstab(int64_t source_obj, int64_t target_obj)
 {
-    int64_t weapon_obj;
+    return !critter_is_facing_to(target_obj, source_obj)
+        && critter_can_backstab_with(source_obj, combat_critter_weapon(source_obj));
+}
+
+bool critter_can_backstab_with(int64_t source_obj, int64_t weapon_obj)
+{
     int weapon_type;
 
-    // At least one level of training in Backstab is required.
-    if (basic_skill_training_get(source_obj, BASIC_SKILL_BACKSTAB) == 0) {
-        return false;
-    }
-
-    // Target must not be facing the attacker.
-    if (critter_is_facing_to(target_obj, source_obj)) {
-        return false;
-    }
-
-    // Get the equipped weapon.
-    weapon_obj = combat_critter_weapon(source_obj);
-    if (weapon_obj == OBJ_HANDLE_NULL) {
-        // Cannot backstab with bare hands.
+    // Dagger damage depends on effective skill, independently of formal training.
+    if (weapon_obj == OBJ_HANDLE_NULL || basic_skill_level(source_obj, BASIC_SKILL_BACKSTAB) <= 0) {
         return false;
     }
 

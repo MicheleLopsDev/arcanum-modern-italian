@@ -109,6 +109,7 @@ const char* critter_encumbrance_level_name(int level);
 int critter_encumbrance_level_ratio(int level);
 int critter_description_get(int64_t a, int64_t b);
 bool critter_can_backstab(int64_t obj, int64_t tgt);
+bool critter_can_backstab_with(int64_t source_obj, int64_t weapon_obj);
 tig_art_id_t critter_light_get(int64_t critter_obj, unsigned int* color_ptr);
 bool critter_has_dark_sight(int64_t obj);
 bool critter_is_dumb(int64_t obj);

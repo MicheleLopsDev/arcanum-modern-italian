@@ -518,16 +518,11 @@ static bool safe_area(const AiWorldSnapshot* s, int64_t loc, int radius, int64_t
 
 static bool backstab_at(int64_t actor, int64_t target, int64_t from, int64_t item)
 {
-    int training = basic_skill_training_get(actor,BASIC_SKILL_BACKSTAB);
-    if (!item || !training) return false;
+    if (!item) return false;
     int rot = location_rot(position(target),from);
     int facing = tig_art_id_rotation_get(obj_field_int32_get(target,OBJ_F_CURRENT_AID));
     int delta = (rot-facing+8)%8;
-    if (delta <= 2 || delta >= 6) return false;
-    int type = tig_art_item_id_subtype_get(obj_field_int32_get(item,OBJ_F_ITEM_USE_AID_FRAGMENT));
-    return type == TIG_ART_WEAPON_TYPE_DAGGER || (training >= TRAINING_EXPERT
-        && (type == TIG_ART_WEAPON_TYPE_SWORD || type == TIG_ART_WEAPON_TYPE_AXE
-            || type == TIG_ART_WEAPON_TYPE_TWO_HANDED_SWORD));
+    return delta >= 3 && delta <= 5 && critter_can_backstab_with(actor,item);
 }
 
 static int blast_radius(int64_t item)
