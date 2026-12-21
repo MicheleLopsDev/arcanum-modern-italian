@@ -279,7 +279,7 @@ static void draw_notes(void)
     SDL_SetRenderClipRect(renderer,NULL);int maximum=line-4;if(maximum<0)maximum=0;if(scroll_line>maximum)scroll_line=maximum;if(scroll_line<0)scroll_line=0;
     if(maximum){fill((SDL_FRect){809,349,3,124},(SDL_Color){63,51,33,255});float thumb=124*5.0f/(line+1);if(thumb<12)thumb=12;fill((SDL_FRect){809,349+(124-thumb)*scroll_line/maximum,3,thumb},(SDL_Color){170,139,91,255});}
 }
-enum { PICKER_VISIBLE = 11 };
+enum { PICKER_VISIBLE = 11, PICKER_STATE_WIDTH = 144, PICKER_PADDING = 8 };
 static SDL_FRect picker_row(int row)
 {
     return (SDL_FRect){412, 63 + 27 * row, 405, 27};
@@ -328,6 +328,35 @@ static void picker_choose(int index)
         || SDL_strncmp(cmd, "pick:info:", 10) == 0) action(cmd);
 }
 
+static void picker_field(char* out, size_t capacity, const char* start, const char* end)
+{
+    size_t length = SDL_min((size_t)(end - start), capacity - 1);
+    while (length && ((unsigned char)start[length] & 0xc0) == 0x80) --length;
+    memcpy(out, start, length);
+    out[length] = 0;
+}
+
+static void fit_picker_name(char* name, size_t capacity, float available)
+{
+    static const char ellipsis[] = "...";
+    if (width(name) <= available) return;
+    float remaining = available - width(ellipsis);
+    const char* end = name;
+    while (*end) {
+        const char* next = end;
+        remaining -= advance(codepoint(&next));
+        if (remaining < 0 || (size_t)(next - name) + sizeof(ellipsis) > capacity) break;
+        end = next;
+    }
+    memcpy(name + (end - name), ellipsis, sizeof(ellipsis));
+}
+
+static SDL_Rect picker_state_clip(SDL_FRect row)
+{
+    return (SDL_Rect){(int)(row.x + row.w - PICKER_STATE_WIDTH - PICKER_PADDING),
+        (int)row.y + 2, PICKER_STATE_WIDTH, (int)row.h - 4};
+}
+
 static void draw_picker(void)
 {
     if (!picker_tab) return;
@@ -344,15 +373,33 @@ static void draw_picker(void)
         if (!tab || (end && tab > end)) continue;
         ++tab;
         if (!end) end = line + strlen(line);
-        char label[256];
-        size_t length = SDL_min((size_t)(end - tab), sizeof(label) - 1);
-        while (length && ((unsigned char)tab[length] & 0xc0) == 0x80) --length;
-        memcpy(label, tab, length);
-        label[length] = 0;
+        const char* separator = memchr(tab, '\t', (size_t)(end - tab));
+        char label[256], state[128];
+        picker_field(label, sizeof(label), tab, separator ? separator : end);
+        picker_field(state, sizeof(state), separator ? separator + 1 : end, end);
         SDL_FRect row = picker_row(i);
         SDL_Rect clip = {(int)row.x, (int)row.y, (int)row.w, (int)row.h};
+        int focused = i + picker_scroll == picker_index;
         SDL_SetRenderClipRect(renderer, &clip);
-        button(row, label, i + picker_scroll == picker_index, 1);
+        if (!*state) {
+            // Accept the old single-field row, and center the Manage entry.
+            fit_picker_name(label, sizeof(label), row.w - 2 * PICKER_PADDING);
+            button(row, label, focused, 1);
+        } else {
+            const SDL_Color gold = {241,206,159,255};
+            SDL_Rect state_clip = picker_state_clip(row);
+            SDL_Rect name_clip = {clip.x + PICKER_PADDING, state_clip.y,
+                state_clip.x - clip.x - 2 * PICKER_PADDING, state_clip.h};
+            const float top = row.y + (row.h - 22) / 2;
+            button(row, "", focused, 1);
+            SDL_SetRenderClipRect(renderer, &name_clip);
+            fit_picker_name(label, sizeof(label), (float)name_clip.w - 2);
+            text(label, (float)name_clip.x, top, gold);
+            SDL_SetRenderClipRect(renderer, &state_clip);
+            float natural = width(state);
+            float scale = natural > state_clip.w - 2 ? (state_clip.w - 2) / natural : 1;
+            text_scaled(state, state_clip.x + state_clip.w - 1 - natural * scale, top, gold, scale);
+        }
         SDL_SetRenderClipRect(renderer, NULL);
     }
 }
@@ -409,28 +456,33 @@ static void draw(void)
 }
 
 /* Check mode compares visible pixels, not only successful SDL calls. */
-static bool report_render(bool check_fit)
+static bool report_render(bool check_fit, bool check_picker_layout)
 {
     SDL_Surface* pixels = SDL_RenderReadPixels(renderer, NULL);
     if (!pixels) return false;
     SDL_Surface* rgba = SDL_ConvertSurface(pixels, SDL_PIXELFORMAT_RGBA32);
     SDL_DestroySurface(pixels);
     if (!rgba) return false;
-    Uint32 hash=2166136261u, guard=2166136261u;
+    Uint32 hash=2166136261u, guard=2166136261u, picker_hash=2166136261u;
     SDL_FRect viewport;
-    if(check_fit && !SDL_GetRenderLogicalPresentationRect(renderer,&viewport)) {
+    if((check_fit || check_picker_layout) && !SDL_GetRenderLogicalPresentationRect(renderer,&viewport)) {
         SDL_DestroySurface(rgba);
         return false;
     }
+    SDL_Rect state_column = picker_state_clip(picker_row(0));
+    const SDL_FRect state_area = {(float)state_column.x,(float)state_column.y,
+        (float)state_column.w,(float)state_column.h};
     for (int y = 0; y < rgba->h; y++) {
         const unsigned char* row = (const unsigned char*)rgba->pixels + y*rgba->pitch;
         for (int x = 0; x < rgba->w*4; x++) {
             hash=(hash^row[x])*16777619u;
-            if(check_fit) {
+            if(check_fit || check_picker_layout) {
                 const float logical_x=(x/4+.5f-viewport.x)*900/viewport.w;
                 const float logical_y=(y+.5f-viewport.y)*620/viewport.h;
                 const SDL_FRect interior={privacy_button.x+1,privacy_button.y+1,privacy_button.w-2,privacy_button.h-2};
-                if(!inside(interior,logical_x,logical_y)) guard=(guard^row[x])*16777619u;
+                if(check_fit && !inside(interior,logical_x,logical_y)) guard=(guard^row[x])*16777619u;
+                if(check_picker_layout && inside(state_area,logical_x,logical_y))
+                    picker_hash=(picker_hash^row[x])*16777619u;
             }
         }
     }
@@ -441,6 +493,7 @@ static bool report_render(bool check_fit)
         printf(", privacy %.2f fitted %.2f guard %08x",natural,
             natural*chrome_label_scale(privacy_button,LABEL_PRIVACY,natural),(unsigned)guard);
     }
+    if(check_picker_layout) printf(", picker state %08x",(unsigned)picker_hash);
     puts("");
     return true;
 }
@@ -660,12 +713,13 @@ static SDL_Texture* font_atlas(const void* data, int first, int count, stbtt_bak
 int main(int argc,char** argv)
 {
     bool check_picker = argc==5 && strcmp(argv[4],"--check-picker")==0;
+    bool check_picker_layout = argc==5 && strcmp(argv[4],"--check-picker-layout")==0;
     bool check_feedback = argc==5 && strcmp(argv[4],"--check-feedback")==0;
     bool fit = argc>=6 && strcmp(argv[4],"--check-label-fit")==0;
     bool sequence = fit || (argc>=6 && strcmp(argv[4],"--check-label-states")==0);
     int next_state=5;
     const char* state_path=argv[1];
-    bool check = check_picker || check_feedback || sequence || (argc==5 && strcmp(argv[4],"--check-render")==0);
+    bool check = check_picker || check_picker_layout || check_feedback || sequence || (argc==5 && strcmp(argv[4],"--check-render")==0);
     if(argc!=4 && !check)return 2;
     if(!SDL_Init(SDL_INIT_VIDEO)){fprintf(stderr,"%s\n",SDL_GetError());return 1;}
     SDL_Rect usable={0,0,1000,760};SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(),&usable);
@@ -761,7 +815,7 @@ int main(int argc,char** argv)
         }
         draw();
         if(check) {
-            if(!status_text || !notes || (fit && focus_item!=PRIVACY) || !report_render(fit)
+            if(!status_text || !notes || (fit && focus_item!=PRIVACY) || !report_render(fit, check_picker_layout)
                 || (check_picker && !probe_picker_input())) return 1;
             if(sequence && next_state<argc) state_path=argv[next_state++];
             else running=false;

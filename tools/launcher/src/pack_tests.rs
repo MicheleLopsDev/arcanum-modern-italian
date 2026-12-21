@@ -1088,9 +1088,10 @@ fn game_language_menu_names_and_leave_advanced_management() -> Result<()> {
     assert_eq!(page.picker_title, "Game language: English");
     assert_eq!(page.picker_selected, "off");
     assert_eq!(rows[0].command(), "pick:local:off");
-    assert_eq!(rows[0].title, "English · Selected");
-    assert!(rows.iter().any(|r| r.command() == "pick:download:es" && r.title == "Español · Download"));
-    assert!(rows.iter().any(|r| r.title == format!("{} · Installed", m.name) && r.command() == "pick:local:zz"));
+    assert_eq!(rows[0].title, "English");
+    assert_eq!(rows[0].state, "Selected");
+    assert!(rows.iter().any(|r| r.command() == "pick:download:es" && r.title == "Español" && r.state == "Download"));
+    assert!(rows.iter().any(|r| r.title == m.name && r.state == "Installed" && r.command() == "pick:local:zz"));
     assert_eq!(rows.last().unwrap().command(), "language");
     assert!(!rows.iter().any(|r| r.id == "auto" || r.title == "Disabled"));
     assert!(s.options().iter().any(|entry| entry.command == "import"));
@@ -1203,7 +1204,7 @@ fn game_language_lists_all_catalogue_packs_and_explains_blocked_rows() -> Result
     for id in ["es", "fr", "ru", "uk"] {
         let row = page.picker_choices.iter().find(|r| r.id == id).unwrap();
         assert_eq!(row.command(), format!("pick:info:{id}"));
-        assert!(row.title.ends_with(" · Unavailable"));
+        assert_eq!(row.state, "Unavailable");
     }
     let app = App::new(root.path().to_owned(), Vec::new(), false);
     app.set(|v| {
@@ -1226,7 +1227,7 @@ fn game_language_lists_all_catalogue_packs_and_explains_blocked_rows() -> Result
     for id in ["es", "fr", "ru", "uk"] {
         let row = page.picker_choices.iter().find(|r| r.id == id).unwrap();
         assert_eq!(row.command(), format!("pick:download:{id}"));
-        assert!(row.title.ends_with(" · Download"));
+        assert_eq!(row.state, "Download");
     }
     Ok(())
 }
@@ -1267,7 +1268,8 @@ fn active_legacy_spanish_does_not_mark_a_managed_download_as_selected() -> Resul
     let mut rows = page.picker_choices.iter().filter(|row| row.id == "es");
     let row = rows.next().unwrap();
     assert!(rows.next().is_none());
-    assert_eq!(row.title, "Español · Download");
+    assert_eq!(row.title, "Español");
+    assert_eq!(row.state, "Download");
     assert_eq!(row.command(), "pick:download:es");
 
     let app = App::new(root.path().to_owned(), Vec::new(), false);
@@ -1281,5 +1283,47 @@ fn active_legacy_spanish_does_not_mark_a_managed_download_as_selected() -> Resul
     assert_eq!(store.choice(), "auto");
     assert_eq!(store.active(), "legacy");
     assert!(!store.dir.join("es").exists());
+    Ok(())
+}
+
+#[test]
+fn game_language_native_menu_keeps_action_before_a_long_name() -> Result<()> {
+    let (_root, mut store) = fixture("en", false);
+    store.engine = "2.6.3".into();
+    let name = "W".repeat(98);
+    store.catalogue.packs.iter_mut().find(|pack| pack.meta.locale == "es").unwrap().meta.name = name.clone();
+    let mut page = PackPage { language: "en".into(), ..Default::default() };
+    page.update_picker(&store, true);
+    let row = page.picker_choices.iter().find(|row| row.id == "es").unwrap();
+    assert_eq!(row.title, name);
+    assert_eq!(row.native_menu_caption(), format!("Download · {name}"));
+    store.language_override = Some("es".into());
+    page.language = "es".into();
+    page.update_picker(&store, true);
+    assert!(page.picker_title.contains("Configurado por el entorno"));
+    Ok(())
+}
+
+#[test]
+fn matching_local_and_catalogue_rejections_show_the_hotfix_reason_once() -> Result<()> {
+    let (root, mut store) = fixture("en", false);
+    let bytes = spanish(&mut store, true);
+    store.install(&bytes, None)?;
+    put(root.path(), "modern-ui/uap-en/active/hotfix/ready", "1.1.0-en-1\n");
+    let store = Store::open(root.path(), "2.6.3")?;
+    let mut page = PackPage {
+        language: "en".into(),
+        picker_open: true,
+        ..Default::default()
+    };
+    page.update_picker(&store, true);
+    let app = App::new(root.path().to_owned(), Vec::new(), false);
+    app.set(|v| {
+        v.ready = true;
+        v.pack = page;
+    });
+    app.game_language_command("pick:info:es");
+    let reason = app.snapshot().pack.picker_status;
+    assert_eq!(reason.matches("Hotfixes 1.2.0 (installed: 1.1.0)").count(), 1, "{reason}");
     Ok(())
 }

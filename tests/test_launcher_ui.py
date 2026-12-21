@@ -102,8 +102,9 @@ with tempfile.TemporaryDirectory(prefix='renaissance-ui-test-') as directory:
     print('PASS: Russian and Ukrainian glyphs measure and paint, and unsupported text falls back')
     state.write_text(
         '100 false true true 0 3 0 0 0\nReady\nVersion 2.5.2\nChoose game language\nPlay\nLaunch automatically\n'
-        'pick:local:off\tEnglish · Original edition\npick:info:es\tEspañol · Unavailable\npick:download:ru\tРусский · Download\n'
-        'pick:local:uk\t* Українська · Selected\npick:info:fr\tFrançais · Unavailable\nlanguage\tManage languages…',
+        'pick:local:off\tEnglish\tOriginal edition\npick:info:es\tEspañol\tUnavailable\n'
+        'pick:download:ru\tРусский\tDownload\npick:local:uk\t* Українська\tSelected\n'
+        'pick:info:fr\tFrançais\tUnavailable\nlanguage\tManage languages…\t',
         encoding='utf-8',
     )
     state.with_suffix('.txt.language').write_text(
@@ -117,6 +118,30 @@ with tempfile.TemporaryDirectory(prefix='renaissance-ui-test-') as directory:
     )
     assert output.splitlines()[1:] == ['game-language', 'pick:local:uk', 'pick:download:ru', 'pick:info:fr', 'close-picker', 'cancel-picker'], output
     print('PASS: game language dropdown keyboard choice, pointer choice, dismissal and held activation')
+
+    def picker_row_pixels(name, status):
+        assert len(name.encode('utf-8')) <= 100
+        state.write_text(
+            '100 false true true 0 3 0 0 0\nReady\nVersion 2.6.3\nChoose game language\nPlay\n'
+            f'Launch automatically\npick:download:ru\t{name}\t{status}',
+            encoding='utf-8',
+        )
+        output = subprocess.check_output(
+            [str(args.renderer.resolve()), str(state), str(args.background.resolve()),
+             str(args.font.resolve()), '--check-picker-layout'],
+            env=dict(os.environ, SDL_VIDEO_DRIVER='dummy', SDL_RENDER_DRIVER='software'),
+            text=True,
+        )
+        frame, protected_state = re.search(r'rendered \(([0-9a-f]+)\).*picker state ([0-9a-f]+)', output).groups()
+        return frame, protected_state
+
+    short, short_state = picker_row_pixels('Русский', 'Download')
+    long, long_state = picker_row_pixels('Щ' * 49, 'Download')
+    _, changed_state = picker_row_pixels('Щ' * 49, 'Unavailable')
+    assert short != long, 'Long name must still draw (truncated to its own space)'
+    assert short_state == long_state, 'Long name must not change any status pixel'
+    assert long_state != changed_state, 'Different statuses must stay visible with a long name'
+    print('PASS: long UTF-8 catalogue name cannot clip, overlap, or hide the picker action')
 
     # Captions and the dynamic action/status lines are sent in one generation.
     # Keep the latter byte-identical across RU/UK to test label-only switches.

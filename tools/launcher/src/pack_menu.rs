@@ -9,11 +9,23 @@ const SELECTING: u8 = 2;
 pub struct LanguageChoice {
     pub id: String,
     pub title: String,
+    pub state: String,
     pub download: bool,
     unavailable: Option<String>,
 }
 
 impl LanguageChoice {
+    #[cfg(any(windows, test))]
+    pub fn native_menu_caption(&self) -> String {
+        if self.state.is_empty() {
+            self.title.clone()
+        } else {
+            // Reserve the first visible part of a narrow native menu for the
+            // action, not the user-controlled name. Escape accelerators in Win32.
+            format!("{} · {}", self.state, self.title)
+        }
+    }
+
     pub fn command(&self) -> String {
         if self.id.is_empty() {
             "language".into()
@@ -76,11 +88,14 @@ impl Store {
                 ..Entry::default()
             };
             let installed = self.local(id);
+            let mut installed_problem = None;
             if let Ok(pack) = &installed {
                 item.title = pack.meta.name.clone();
                 item.detail = format!("{} {}", tr("Installé", "Installed"), pack.meta.version);
                 if let Err(e) = self.compatible(&pack.meta) {
-                    item.detail += &format!(" · {e}");
+                    let reason = e.to_string();
+                    item.detail += &format!(" · {reason}");
+                    installed_problem = Some(reason);
                 } else {
                     item.action = select.clone();
                     item.command = "select";
@@ -99,7 +114,10 @@ impl Store {
                 }
                 item.detail += &format!("{} {}", tr("Disponible", "Available"), p.meta.version);
                 if let Err(e) = self.compatible(&p.meta) {
-                    item.detail += &format!(" · {e}");
+                    let reason = e.to_string();
+                    if installed_problem.as_deref() != Some(&reason) {
+                        item.detail += &format!(" · {reason}");
+                    }
                 } else if let Ok(pack) = installed {
                     if newer(&pack.meta.version, &p.meta.version) {
                         // Keep the installed version selectable offline.
@@ -336,7 +354,7 @@ impl PackPage {
             self.picker_status = format!("{requested}: {unavailable}");
         }
         let name = if override_active {
-            format!("{effective} ({})", tr("variable d’environnement", "environment override"))
+            format!("{effective} ({})", tr("Variable d’environnement", "Environment override"))
         } else {
             effective
         };
@@ -353,11 +371,12 @@ impl PackPage {
         } else {
             self.picker_choices.push(LanguageChoice {
                 id: "off".into(),
-                title: format!("{base} · {}", if self.picker_selected == "off" {
+                title: base.into(),
+                state: if self.picker_selected == "off" {
                     tr("Sélectionné", "Selected")
                 } else {
                     tr("Version d’origine", "Original edition")
-                }),
+                },
                 ..Default::default()
             });
             for option in store.options() {
@@ -387,8 +406,13 @@ impl PackPage {
                 } else {
                     tr("Installé", "Installed")
                 };
-                let title = format!("{} · {state}", option.title);
-                self.picker_choices.push(LanguageChoice { id: option.id, title, download, unavailable });
+                self.picker_choices.push(LanguageChoice {
+                    id: option.id,
+                    title: option.title,
+                    state,
+                    download,
+                    unavailable,
+                });
             }
         }
         self.picker_choices.push(LanguageChoice {
