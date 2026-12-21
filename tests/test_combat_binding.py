@@ -28,6 +28,9 @@ static int gamepad;
 static bool gamepad_consumed;
 static bool modern_pad_event(int* pad,SDL_Event* event){(void)pad;(void)event;return gamepad_consumed;}
 static bool active,panel,typing;
+static bool hud_hidden,click_captured,party_capture;
+static int button_count,pressed_action,party_menu_obj,maintained_pressed_id,redraws;
+static void tig_window_invalidate_rect(void* rect){assert(!rect);redraws++;}
 static int mode,pending_action=-1,tactical_pressed_actor;
 static void* window;
 static bool SDL_TextInputActive(void* w){(void)w;return typing;}
@@ -49,6 +52,7 @@ code += "static int SDL_GetScancodeFromKey(int key,void* mods){(void)mods;return
 code += keys[keys.index('enum {KB_'):keys.index('static const char* tr(')]
 code += keys[keys.index('static int key_chord'):keys.index('static const char* key_name')]
 code += function(keys, 'static int key_default(int i)')
+code += function(ui, 'static void toggle_hud(void)')
 code += function(ui, 'static bool handle_binding_event(SDL_Event* event)')
 code += '\nstatic bool handle_ui_event(SDL_Event* e){return handle_binding_event(e);}\n'
 code += function(ui, 'static bool handle_event(SDL_Event* event)')
@@ -67,6 +71,23 @@ int main(void){
     gamepad_consumed=false;
     assert(press(SDL_SCANCODE_W,0) && follow_walk_taps==0);
     follow_camera=true;
+    SDL_Event toggle={.type=SDL_EVENT_KEY_DOWN,.key={SDL_SCANCODE_U,0,false}};
+    button_count=4;pressed_action=300;party_menu_obj=42;party_capture=true;
+    assert(handle_event(&toggle) && hud_hidden && redraws==1 && follow_camera);
+    assert(!button_count && pressed_action==-1 && !party_menu_obj && !party_capture && click_captured);
+    toggle.key.repeat=true;
+    assert(handle_event(&toggle) && hud_hidden && redraws==1);
+    toggle.type=SDL_EVENT_KEY_UP;
+    assert(handle_event(&toggle) && hud_hidden);
+    assert(press(SDL_SCANCODE_1,0) && pending_action==300 && hud_hidden);
+    panel=true;assert(press(SDL_SCANCODE_U,0) && hud_hidden);panel=false;
+    mode=INTGAME_MODE_DIALOG;assert(press(SDL_SCANCODE_U,0) && hud_hidden);mode=0;
+    typing=true;assert(!press(SDL_SCANCODE_U,0) && hud_hidden);typing=false;
+    assert(!press(SDL_SCANCODE_U,SDL_KMOD_CTRL) && hud_hidden);
+    key_binding[KB_HUD]=SDL_SCANCODE_B|KEY_SHIFT;
+    assert(!press(SDL_SCANCODE_U,0) && hud_hidden);
+    assert(press(SDL_SCANCODE_B,SDL_KMOD_SHIFT) && !hud_hidden && redraws==2 && follow_camera);
+    key_binding[KB_HUD]=SDL_SCANCODE_U;
     assert(press(SDL_SCANCODE_W,0) && follow_walk_taps==1);
     follow_walk_taps=0;
     assert(press(SDL_SCANCODE_R,0) && pending_action==7);
@@ -83,6 +104,8 @@ int main(void){
     assert(!press(SDL_SCANCODE_PERIOD,0));
     assert(!press(SDL_SCANCODE_SLASH,0));
     active=true;
+    assert(press(SDL_SCANCODE_U,0) && hud_hidden && pending_action==-1);
+    assert(press(SDL_SCANCODE_U,0) && !hud_hidden && pending_action==-1);
     assert(press(SDL_SCANCODE_W,0) && follow_walk_taps==0);
     assert(press(SDL_SCANCODE_R,0) && pending_action==7);
     assert(press(SDL_SCANCODE_SPACE,0) && pending_action==1112);

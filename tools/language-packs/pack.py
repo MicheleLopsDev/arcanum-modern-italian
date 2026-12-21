@@ -138,12 +138,24 @@ def export_catalogue(ui, output):
     literal = r'"(?:[^"\\]|\\.)*"'
     # The French argument may also be a call, e.g. tr(game_text(modern_map_text(512)), "...").
     call = r'[A-Za-z_]\w*\((?:[^()"]|\([^()"]*\))*\)'
-    pair = re.compile(r'\b(?:tr|modern_ui_translate)\(\s*('+literal+'|'+call+r')\s*,\s*('+literal+r')\s*\)', re.S)
+    pair = re.compile(
+        rf'\b(?:tr|modern_ui_translate|portrait_editor_error)\(\s*(?:{literal}|{call})\s*,\s*({literal})\s*\)',
+        re.S)
     keys = set()
     for path in ui.glob('modern*'):
-        if path.suffix in ('.inc', '.c'):
-            for _, en in pair.findall(path.read_text(encoding='utf-8')):
-                keys.add(json.loads(en))
+        if path.suffix not in ('.inc', '.c'):
+            continue
+        source = path.read_text(encoding='utf-8')
+        keys.update(map(json.loads, pair.findall(source)))
+        # Key bindings and tactical labels pass parallel arrays to tr().
+        for table in re.findall(r'\bconst char\s*\*\s*en\[\]\s*=\s*\{(.*?)\};', source, re.S):
+            keys.update(map(json.loads, re.findall(literal, table)))
+        if path.name == 'modern_background_rules.inc':
+            # Controls end in {…, fr, en}. Errors store {English reason, fr}.
+            for table in re.findall(r'\bbackground_rule_controls\[\]\s*=\s*\{(.*?)\};', source, re.S):
+                keys.update(map(json.loads, re.findall(literal + r'\s*,\s*(' + literal + r')\s*\}', table)))
+            for table in re.findall(r'\bmessages\[\]\s*=\s*\{(.*?)\};', source, re.S):
+                keys.update(map(json.loads, re.findall(r'\{\s*(' + literal + r')\s*,\s*' + literal, table)))
     launcher = ui.parents[2] / 'tools/launcher'
     labels = (launcher / 'src/text.rs').read_text(encoding='utf-8')
     spanish = labels.split('fn spanish(', 1)[1].split('fn status_text(', 1)[0]

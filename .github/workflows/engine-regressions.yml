@@ -42,9 +42,11 @@ jobs:
             /tests/
       - name: Check Expert turn-based and real-time planning
         run: python3 tests/test_expert_ai.py
-      - name: Check controller steering and keyboard handoff
+      - name: Check controller steering, keyboard handoff and HUD visibility
         if: ${{ !cancelled() }}
-        run: python3 tests/test_follow_input.py
+        run: |
+          python3 tests/test_follow_input.py
+          python3 tests/test_hud_transitions.py
       - name: Check mouse scrolling at fullscreen display edges
         if: ${{ !cancelled() }}
         run: python3 tests/test_mouse_scroll.py

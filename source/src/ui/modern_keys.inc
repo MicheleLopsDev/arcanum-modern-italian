@@ -1,13 +1,14 @@
 /* Physical bindings: labels follow the active SDL keyboard layout. */
 enum {KB_INVENTORY,KB_JOURNAL,KB_CHARACTER,KB_MAP,KB_SPELLS,KB_SKILLS,
     KB_SCHEMATICS,KB_REST,KB_STEALTH,KB_STEAL,KB_END,
-    KB_UP,KB_LEFT,KB_DOWN,KB_RIGHT,KB_COMBAT,KB_SORT,KB_LAST,KB_MODE,KB_COUNT};
+    KB_UP,KB_LEFT,KB_DOWN,KB_RIGHT,KB_COMBAT,KB_SORT,KB_LAST,KB_MODE,KB_HUD,KB_COUNT};
 enum {KEY_SHIFT=1<<16,KEY_MOUSE=1<<17};
 static int key_binding[KB_COUNT];
 /* Original shortcuts, with A/S/W moved to leave physical WASD available. */
 static const int key_defaults[]={SDL_SCANCODE_I,SDL_SCANCODE_L,SDL_SCANCODE_C,SDL_SCANCODE_G,
     SDL_SCANCODE_M,SDL_SCANCODE_K,SDL_SCANCODE_T,SDL_SCANCODE_H,SDL_SCANCODE_H|KEY_SHIFT,SDL_SCANCODE_P,
-    SDL_SCANCODE_E,SDL_SCANCODE_W,SDL_SCANCODE_A,SDL_SCANCODE_S,SDL_SCANCODE_D,SDL_SCANCODE_R,KEY_MOUSE|SDL_BUTTON_MIDDLE,SDL_SCANCODE_A|KEY_SHIFT,SDL_SCANCODE_SPACE};
+    SDL_SCANCODE_E,SDL_SCANCODE_W,SDL_SCANCODE_A,SDL_SCANCODE_S,SDL_SCANCODE_D,SDL_SCANCODE_R,KEY_MOUSE|SDL_BUTTON_MIDDLE,SDL_SCANCODE_A|KEY_SHIFT,SDL_SCANCODE_SPACE,
+    SDL_SCANCODE_U};
 static const int key_legacy_defaults[]={SDL_SCANCODE_I,SDL_SCANCODE_J,SDL_SCANCODE_C,SDL_SCANCODE_G,
     SDL_SCANCODE_M,SDL_SCANCODE_K,SDL_SCANCODE_T,SDL_SCANCODE_R,SDL_SCANCODE_H,SDL_SCANCODE_P,
     SDL_SCANCODE_E,SDL_SCANCODE_W,SDL_SCANCODE_A,SDL_SCANCODE_S,SDL_SCANCODE_D,SDL_SCANCODE_SPACE|KEY_SHIFT,KEY_MOUSE|SDL_BUTTON_MIDDLE};
@@ -15,9 +16,8 @@ static const int key_legacy_defaults[]={SDL_SCANCODE_I,SDL_SCANCODE_J,SDL_SCANCO
 enum {KEY_ROWS_PER_PAGE=10};
 static const int key_display_order[KB_COUNT]={KB_INVENTORY,KB_SORT,KB_JOURNAL,KB_CHARACTER,
     KB_MAP,KB_SPELLS,KB_SKILLS,KB_SCHEMATICS,KB_REST,KB_STEALTH,KB_STEAL,KB_END,
-    KB_COMBAT,KB_MODE,KB_LAST,KB_UP,KB_LEFT,KB_DOWN,KB_RIGHT};
+    KB_COMBAT,KB_MODE,KB_LAST,KB_HUD,KB_UP,KB_LEFT,KB_DOWN,KB_RIGHT};
 static int key_edit=-1,key_page,key_mouse_capture;
-static bool key_gamepad;
 static char key_status[256];
 static const char* tr(const char* fr,const char* en)
 {return modern_ui_translate(fr,en);}
@@ -36,6 +36,7 @@ static const char* key_label(int i)
         return modes;
     }
     if(i==KB_LAST)return tr("Dernier raccourci actif","Last active shortcut");
+    if(i==KB_HUD)return tr("Afficher / masquer l’interface","Show / hide HUD");
     if(i==KB_SORT)return tr("Trier l’inventaire","Sort inventory");
     if(i==KB_COMBAT)return game_text(modern_intgame_text(1002));
     if(i<8)return game_text(modern_intgame_text(labels[i]));
@@ -119,7 +120,7 @@ static void key_load(void)
     if(next[KB_SORT])for(i=0;i<KB_COUNT;i++)
         if(i!=KB_SORT && next[KB_SORT]==key_default(i))legacy=false;
     if(legacy){int sort=next[KB_SORT];key_reset_defaults(next);next[KB_SORT]=sort;}
-    for(int id=KB_LAST;id<=KB_MODE;id++)if(!loaded[id])
+    for(int id=KB_LAST;id<KB_COUNT;id++)if(!loaded[id])
         for(i=0;i<id;i++)if(next[i]==next[id])next[id]=0;
     for(i=0;i<KB_COUNT;i++)for(int j=0;j<i;j++)if(next[i] && next[i]==next[j])return;
     memcpy(key_binding,next,sizeof(next));

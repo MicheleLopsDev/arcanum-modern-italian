@@ -1146,6 +1146,7 @@ static void pad_draw(void)
         selection=(SDL_FRect){target.x*sx,target.y*sy,target.width*sx,target.height*sy};
         pad_draw_silhouette(pad_target,target,sx,sy,combat?(SDL_Color){228,32,24,255}:GOLD);
     } else if(!modal)pad_draw_interaction();
+    if(hud_hidden && !modal)return;
     bool inv_panel=native_panel()==2;
     ModernInventory inv_state={0};
     bool inv_single=inv_panel && modern_inventory_state(&inv_state) && inv_state.mode==INVEN_UI_MODE_INVENTORY;

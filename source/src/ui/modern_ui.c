@@ -154,10 +154,13 @@ static int button_count;
 static BookLine* lines;
 static size_t line_count, line_capacity;
 static bool enabled, in_game, hud, journal, searching, dirty;
+/* Keep the modern input layer active and classic bars suppressed while hidden. */
+static bool hud_hidden;
 static bool click_captured;
 static bool menu_suspended;
 static const int options_actions[]={407,406,408,409,418};
 static int options_tab=-1;
+static bool key_gamepad;
 static mes_file_handle_t option_boolean_file=MES_FILE_HANDLE_INVALID;
 static mes_file_handle_t combat_mode_file=MES_FILE_HANDLE_INVALID;
 static int menu_previous_type = -1;
@@ -1983,6 +1986,7 @@ static void option_button(SDL_FRect r,int action,const char* label,bool selected
 
 static float option_label_width(float w)
 {
+    if(options_tab==3 && !key_gamepad)return fminf(w*.55f,fmaxf(300,15*text_size()));
     return fminf(300,w*.45f);
 }
 
@@ -2841,6 +2845,7 @@ void modern_ui_menu_tick(void)
     }
     int type=mainmenu_ui_is_active() ? (int)mainmenu_ui_window_type_get() : -1;
     if (type != menu_previous_type) {
+        if(type==MM_WINDOW_MAINMENU || !key_binding[KB_HUD])hud_hidden=false;
         modern_graphics_cancel();
         if(background_editor) {background_editor=false;background_text_field=0;SDL_StopTextInput(window);}
         if(name_focused)menu_name_focus(false);
@@ -3096,6 +3101,7 @@ static void draw_quest_tracker(void)
 
 static bool hud_region(float x,float y)
 {
+    if(hud_hidden)return false;
     if(tactical_log_region(x,y))return true;
     if(maintained_region(x,y) || party_region(x,y))return true;
     if(!tactical_active() && tracked_quest>=0 && *tracked_text && inside(quest_tracker_rect(),x,y))return true;
@@ -3163,6 +3169,22 @@ static void draw_quickslot_hint(void)
     content.y=yy+9;content.h=height-18;menu_paragraph(hint,content,0,GOLD);
 }
 
+static void draw_gameplay_hud(void)
+{
+    int panel=native_panel();
+    bool show_bars=hud && !journal && (!panel || panel==4);
+    if(show_bars && tactical_active())draw_tactical_preview();
+    if(hud_hidden)return;
+
+    if(show_bars) {
+        if(tactical_active())draw_tactical_hud();else draw_hud();
+    }
+    draw_maintained_spells();
+    if(hud && !journal && !panel)draw_tactical_log();
+    draw_party();
+    draw_quest_tracker();
+}
+
 static void render_overlay(SDL_Renderer* target)
 {
     if(slide_ui_is_active() || tig_movie_is_playing())return;
@@ -3192,20 +3214,12 @@ static void render_overlay(SDL_Renderer* target)
         }
     }
     else {
-        draw_floating_health();
+        if(!hud_hidden)draw_floating_health();
         draw_world_bubbles();
         world_hover_rect=(SDL_FRect){0};
         if(!hud_region(mouse_x,mouse_y) && !hud)draw_world_hover();
         drawing_hud=true;
-        bool panel_open=native_panel()!=0 && native_panel()!=4;
-        if(hud && !panel_open && !journal) {
-            if(tactical_active())draw_tactical_preview();
-            if(tactical_active())draw_tactical_hud();else draw_hud();
-        }
-        draw_maintained_spells();
-        if(hud && !journal && !native_panel())draw_tactical_log();
-        draw_party();
-        draw_quest_tracker();
+        draw_gameplay_hud();
         drawing_hud=false;
         drawing_play_panel=true;
         if(journal || native_panel())button_count=0;
@@ -3353,6 +3367,18 @@ static void activate(int action)
     }
 }
 
+static void toggle_hud(void)
+{
+    hud_hidden=!hud_hidden;
+    /* Swallow any outstanding release without activating a vanished button. */
+    if(party_capture)click_captured=true;
+    party_capture=false;
+    party_menu_obj=0;
+    pressed_action=maintained_pressed_id=-1;
+    button_count=0;
+    tig_window_invalidate_rect(NULL);
+}
+
 static bool handle_event(SDL_Event* event)
 {
     if(modern_pad_event(&gamepad,event))return true;
@@ -3427,6 +3453,7 @@ static bool handle_binding_event(SDL_Event* event)
     if(binding==KB_SORT)return true; /* Active only inside the inventory. */
     if(binding>=0) {
         if(event->type==SDL_EVENT_KEY_DOWN && !event->key.repeat && !native_panel() && intgame_mode_get()!=INTGAME_MODE_DIALOG) {
+            if(binding==KB_HUD){toggle_hud();return true;}
             tactical_pressed_actor=combat_input_actor();pending_action=actions[binding];
             if(tactical_active() && binding==KB_INVENTORY)pending_action=1104;
             if(tactical_active() && binding==KB_CHARACTER)pending_action=1105;
@@ -3473,7 +3500,7 @@ static bool handle_ui_event(SDL_Event* event)
     }
     if(!menu && panels_event(event))return true;
     if(!menu && party_event(event))return true;
-    if(!menu && hud && !journal && !native_panel() && tactical_log_event(event))return true;
+    if(!menu && !hud_hidden && hud && !journal && !native_panel() && tactical_log_event(event))return true;
     if(world_zoom_event(event))return true;
     if(!menu && (!visible() || (!hud && !journal))) return false;
     int ww,wh;SDL_GetWindowSize(window,&ww,&wh);

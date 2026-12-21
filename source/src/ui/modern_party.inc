@@ -8,9 +8,13 @@ static bool party_has_points(int64_t obj)
 {
     return modern_charedit_manual_follower(obj) && stat_level_get(obj,STAT_UNSPENT_POINTS)>0;
 }
-static bool party_visible(void)
+static bool party_active(void)
 {
     return enabled && hud && visible() && !native_menu() && !native_panel() && !journal;
+}
+static bool party_visible(void)
+{
+    return !hud_hidden && party_active();
 }
 static float party_row_height(void){return 78+2*text_line_height();}
 static int party_rows(void){return (int)fmaxf(1,fminf(6,(bottom_bar_rect(0,0,0,0).y-152)/party_row_height()));}
@@ -42,7 +46,7 @@ static bool party_region(float x,float y)
 static void party_tick(void)
 {
     modern_followers_sync(enabled);
-    if(!party_visible()){party_menu_obj=0;return;}
+    if(!party_active()){party_menu_obj=0;return;}
     if(combat_realtime_active())party_menu_obj=0;
     party_count=modern_followers_get(party_members,128);
     modern_party_follow_tick(party_members,party_count);

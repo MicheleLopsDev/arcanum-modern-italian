@@ -255,7 +255,8 @@ static bool tactical_camera_event(SDL_Event* event)
     }
     if(!modern_combat_input_blocked())return false;
     if((event->type==SDL_EVENT_KEY_DOWN || event->type==SDL_EVENT_KEY_UP)
-        && key_is(KB_MODE,event->key.scancode,event->key.mod))return false;
+        && (key_is(KB_MODE,event->key.scancode,event->key.mod)
+            || key_is(KB_HUD,event->key.scancode,event->key.mod)))return false;
     if(event->type==SDL_EVENT_MOUSE_BUTTON_DOWN || event->type==SDL_EVENT_MOUSE_BUTTON_UP){
         int w,h;SDL_GetWindowSize(window,&w,&h);
         if(w>0 && h>0 && hit(event->button.x*canvas_w/w,event->button.y*canvas_h/h)==1112)return false;
@@ -275,6 +276,7 @@ static bool tactical_camera_event(SDL_Event* event)
 
 static bool tactical_region(float x,float y)
 {
+    if(hud_hidden)return false;
     return maintained_region(x,y) || party_region(x,y) || inside((SDL_FRect){(canvas_w-930)/2,10,930,66},x,y)
         || inside(bottom_bar_rect(0,0,BOTTOM_BAR_SOURCE_WIDTH,BOTTOM_BAR_SOURCE_HEIGHT),x,y)
         || tactical_log_region(x,y);

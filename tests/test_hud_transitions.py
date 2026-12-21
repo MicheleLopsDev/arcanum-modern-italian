@@ -2,6 +2,7 @@
 """Exercise the real HUD tick through new-game, dialogue and modal transitions."""
 from pathlib import Path
 import os
+import shlex
 import subprocess
 import tempfile
 
@@ -9,6 +10,8 @@ source = (Path(__file__).resolve().parents[1] / "source/src/ui/modern_ui.c").rea
 start = source.index("void modern_ui_tick(void)\n{")
 end = source.index("\nvoid modern_ui_journal_open(void)", start)
 tick = source[start:end]
+start = source.index("static void draw_gameplay_hud(void)\n{")
+draw = source[start:source.index("\n}", start)+2]
 engine = (Path(__file__).resolve().parents[1] / "source/src/ui/intgame.c").read_text()
 start = engine.index("    /* Hidden command bars", engine.index("void intgame_process_event(TigMessage* msg)\n{"))
 end = engine.index("    if (msg->type == TIG_MESSAGE_KEYBOARD", start)
@@ -20,7 +23,7 @@ harness = r"""
 #include <stdio.h>
 enum { INTGAME_MODE_MAIN, INTGAME_MODE_DIALOG, INTGAME_MODE_INVEN, INTGAME_MODE_LOGBOOK, INTGAME_MODE_SPELL, INTGAME_MODE_SKILL, INTGAME_MODE_ITEM };
 enum { ROTWIN_TYPE_MSG, ROTWIN_TYPE_SPELLS };
-static bool enabled=true, in_game, hud, journal;
+static bool enabled=true, in_game, hud, hud_hidden, journal, tactical;
 static bool menu, compact, classic_hidden;
 static bool native_cursor=true;
 static int redraws;
@@ -29,8 +32,12 @@ static void tig_video_set_cursor_overlay(void (*callback)(void)) { native_cursor
 static void tig_window_invalidate_rect(const void* rect) { assert(rect==NULL); redraws++; }
 static int mode=INTGAME_MODE_MAIN, rotating=ROTWIN_TYPE_MSG, pending_action=-1;
 static void modern_ui_menu_tick(void) {}
+static void modern_map_route_tick(void) {}
+static void follow_walk_tick(void) {}
+static bool mainmenu_ui_is_active(void) { return menu; }
+static void modern_intgame_cursor_sync(void) {}
 static void world_zoom_sync(void) {}
-static bool tactical_active(void) { return false; }
+static bool tactical_active(void) { return tactical; }
 static void tactical_tick(void) {}
 static void modern_map_action(int action) { assert(action == 8); }
 static void modern_sleep_sync(bool native) { (void)native; }
@@ -48,7 +55,15 @@ static bool visible(void) { return enabled && in_game && !menu; }
 static bool intgame_is_compact_interface(void) { return compact; }
 static int intgame_mode_get(void) { return mode; }
 static int iso_interface_window_get(void) { return rotating; }
-""" + tick + r"""
+static int bars, overlays, previews;
+static void draw_hud(void) { assert(!tactical); bars++; }
+static void draw_tactical_hud(void) { assert(tactical); bars++; }
+static void draw_tactical_preview(void) { previews++; }
+static void draw_maintained_spells(void) { overlays++; }
+static void draw_tactical_log(void) { overlays++; }
+static void draw_party(void) { overlays++; }
+static void draw_quest_tracker(void) { overlays++; }
+""" + tick + draw + r"""
 typedef struct { bool consumed; } TigMessage;
 static bool (*intgame_dialog_process_event_func)(TigMessage*);
 static int response_events, world_events;
@@ -67,6 +82,21 @@ static void check(bool expected) {
     assert(native_cursor==enabled);
 }
 int main(void) {
+    /* Hiding the overlays must keep the original engine bars suppressed. */
+    for (int turn=0;turn<2;turn++) {
+        tactical=turn;
+        bars=overlays=previews=0;
+        hud_hidden=true;
+        check(true);draw_gameplay_hud();
+        assert(!bars && !overlays && previews==turn);
+        menu=true;check(false);
+        menu=false;check(true);draw_gameplay_hud();
+        assert(!bars && !overlays && previews==2*turn);
+        hud_hidden=false;
+        check(true);draw_gameplay_hud();
+        assert(bars==1 && overlays==4 && previews==3*turn);
+    }
+    tactical=false;
     /* New game, then the scripted conversation several frames later. */
     check(true);
     mode=INTGAME_MODE_DIALOG;
@@ -115,6 +145,6 @@ with tempfile.TemporaryDirectory(prefix="arcanum-hud-test-") as directory:
     c_file = Path(directory) / "hud.c"
     binary = Path(directory) / "hud-test"
     c_file.write_text(harness)
-    subprocess.run([os.environ.get("CC", "cc"), "-std=c11", "-Wall", "-Wextra",
+    subprocess.run([*shlex.split(os.environ.get("CC", "cc")), "-std=c11", "-Wall", "-Wextra",
                     "-Werror", str(c_file), "-o", str(binary)], check=True)
     subprocess.run([str(binary)], check=True)
