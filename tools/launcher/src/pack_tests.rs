@@ -1125,3 +1125,27 @@ fn closing_picker_during_checks_does_not_restore_stale_modal() -> Result<()> {
     assert!(!page.picker_title.is_empty());
     Ok(())
 }
+
+#[test]
+fn incompatible_hotfix_reports_verified_marker_without_admitting_the_pack() -> Result<()> {
+    let (root, _) = fixture("en", false);
+    let managed = root.path().join("modern-ui/uap-en/active");
+    let ready = managed.join("hotfix/ready");
+    for (marker, reported) in [
+        ("1.1.0-en-1\n", "1.1.0"),
+        ("not-a-version-en-1\n", "unknown"),
+        ("1.1.0-fr-1\n", "unknown"),
+    ] {
+        fs::write(&ready, marker)?;
+        let store = Store::open(root.path(), "2.6.3")?;
+        assert!(store.hotfix.is_empty());
+        for pack in &store.catalogue.packs {
+            let error = store.compatible(&pack.meta).unwrap_err().to_string();
+            assert!(error.contains(&format!("Hotfixes 1.2.0 (installed: {reported})")), "{error}");
+        }
+    }
+    fs::write(&ready, "1.2.0-en-1\n")?;
+    let store = Store::open(root.path(), "2.6.3")?;
+    assert!(store.catalogue.packs.iter().all(|pack| store.compatible(&pack.meta).is_ok()));
+    Ok(())
+}

@@ -250,7 +250,7 @@ impl PackPage {
         self.language = s.language();
         self.update_picker(s, false);
         self.action = if item.action.is_empty() {
-            "—".into()
+            localized(&lang, "Indisponible", "Unavailable")
         } else {
             item.action.clone()
         };
