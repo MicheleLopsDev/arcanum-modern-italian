@@ -3,9 +3,13 @@
 
 Requires a separate, existing staging directory on a local filesystem that
 supports hard links (for example NTFS or APFS). There is no unsafe fallback.
-Never overwrites the destination or edits the source. A successful result is
-UTF-8/NFC without BOM and round-trips exactly. Explicitly choose this tool only
-for known Windows-1252 input; it does not guess encoding or validate syntax.
+The staging directory must be outside any resolved source ancestor containing
+a pack.json marker. For a loose source with no marker, choose a separate
+staging tree yourself. Use these paths only in trusted local directories.
+Never overwrites the destination or edits the source. Input and output must
+both be nonempty and at most 8 MiB, matching the pack builder. A successful
+result is UTF-8/NFC without BOM and round-trips exactly. Explicitly choose this
+tool for known Windows-1252 input; it does not guess encoding or validate syntax.
 If output is committed but temporary cleanup fails, the JSON success receipt
 still includes the output digest and reports a cleanup warning.
 """
@@ -21,6 +25,9 @@ import tempfile
 import unicodedata
 
 
+MAX_RESOURCE_BYTES = 8 * 1024 * 1024  # Per-resource limit in pack.py.
+
+
 class ConversionError(Exception):
     def __init__(self, code, message, **details):
         super().__init__(message)
@@ -34,7 +41,16 @@ def utf8_nfc(text):
     return text.encode("utf-8")
 
 
+def require_input_size(size):
+    if not size:
+        raise ConversionError("empty_input", "The pack builder does not accept an empty text resource")
+    if size > MAX_RESOURCE_BYTES:
+        raise ConversionError("input_too_large", "Windows-1252 input cannot fit the pack resource limit",
+                              limit_bytes=MAX_RESOURCE_BYTES)
+
+
 def convert_bytes(raw):
+    require_input_size(len(raw))
     for bom in (b"\xef\xbb\xbf", b"\xff\xfe", b"\xfe\xff", b"\x00\x00\xfe\xff"):
         if raw.startswith(bom):
             raise ConversionError("unexpected_bom", "Expected BOM-free Windows-1252 input")
@@ -46,26 +62,61 @@ def convert_bytes(raw):
     except UnicodeDecodeError as error:
         raise ConversionError("invalid_cp1252", "Undefined Windows-1252 byte",
                               offset=error.start, byte=raw[error.start]) from error
+    # CP1252 maps each byte to one BMP code point. Account for expansion
+    # before allocating the output, and skip the counting pass if it must fit.
+    if len(raw) * 3 > MAX_RESOURCE_BYTES and not text.isascii():
+        size = len(raw) + sum((ch >= "\x80") + (ch >= "\u0800") for ch in text)
+        if size > MAX_RESOURCE_BYTES:
+            raise ConversionError("output_too_large", "UTF-8 output would exceed the pack resource limit",
+                                  limit_bytes=MAX_RESOURCE_BYTES)
     encoded = utf8_nfc(text)
     if encoded.decode("utf-8").encode("cp1252") != raw:
         raise ConversionError("round_trip_mismatch", "UTF-8 would not round-trip to the input bytes")
     return encoded
 
 
+def unchanged_regular(first, second):
+    return (stat.S_ISREG(second.st_mode) and os.path.samestat(first, second)
+            and (first.st_size, first.st_mtime_ns, first.st_ctime_ns)
+            == (second.st_size, second.st_mtime_ns, second.st_ctime_ns))
+
+
 def read_regular(path):
     before = path.lstat()
     if not stat.S_ISREG(before.st_mode):
         raise ConversionError("input_not_regular", "Input must be a regular file, not a symlink")
+    require_input_size(before.st_size)
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     with os.fdopen(os.open(path, flags), "rb") as stream:
-        after = os.fstat(stream.fileno())
-        if not stat.S_ISREG(after.st_mode) or not os.path.samestat(before, after):
+        opened = os.fstat(stream.fileno())
+        if not unchanged_regular(before, opened):
             raise ConversionError("input_changed", "Input changed before it could be read")
-        raw = stream.read()
-        final = os.fstat(stream.fileno())
-        if after.st_size != final.st_size or after.st_mtime_ns != final.st_mtime_ns:
+        # A concurrent grow must not turn a bounded stat into an unbounded read.
+        raw = stream.read(opened.st_size + 1)
+        if len(raw) != opened.st_size or not unchanged_regular(opened, os.fstat(stream.fileno())):
             raise ConversionError("input_changed", "Input changed while it was read")
+        try:
+            named = path.lstat()
+        except FileNotFoundError as error:
+            raise ConversionError("input_changed", "Input no longer names the file that was read") from error
+        if not unchanged_regular(opened, named):
+            raise ConversionError("input_changed", "Input no longer names the file that was read")
         return raw
+
+
+def check_staging(source_parent, target_parent):
+    if os.path.samefile(source_parent, target_parent):
+        raise ConversionError("output_directory", "Choose an output directory separate from the input")
+    destination_ancestors = (target_parent, *target_parent.parents)
+    for root in (source_parent, *source_parent.parents):
+        try:
+            (root / "pack.json").lstat()
+        except FileNotFoundError:
+            continue
+        # Compare actual directories, including aliased paths and case-folded filesystems.
+        if any(os.path.samefile(root, parent) for parent in destination_ancestors):
+            raise ConversionError("output_inside_source_pack",
+                                  "Choose a staging directory outside the source pack containing pack.json")
 
 
 def write_new_file(path, data):
@@ -120,8 +171,7 @@ def main(argv=None):
         target_parent = target.parent.resolve(strict=True)
         if not target_parent.is_dir():
             raise ConversionError("output_directory", "Output parent must be an existing directory")
-        if os.path.samefile(source_parent, target_parent):
-            raise ConversionError("output_directory", "Choose an output directory separate from the input")
+        check_staging(source_parent, target_parent)
         source, target = source_parent / source.name, target_parent / target.name
         if os.path.lexists(target):
             raise ConversionError("output_exists", "Choose a new output file")

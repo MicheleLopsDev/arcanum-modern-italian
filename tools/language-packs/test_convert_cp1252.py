@@ -129,6 +129,131 @@ class ConversionTests(unittest.TestCase):
                 self.assertEqual(source.read_bytes(), raw)
                 self.assertEqual(list(self.output.iterdir()), [])
 
+    def test_pack_resource_limit_is_inclusive_for_both_encodings(self):
+        limit = 8 * 1024 * 1024
+        self.assertEqual(converter.MAX_RESOURCE_BYTES, limit)
+        source = self.source / "large.mes"
+        target = self.output / "result.mes"
+        for tail in (b"", b"\x80"):  # Exact raw limit; exact UTF-8 limit after three-byte expansion.
+            with self.subTest(tail=tail):
+                tail_size = len(tail.decode("cp1252").encode("utf-8"))
+                raw = b"{1}{" + b"x" * (limit - 5 - tail_size) + tail + b"}"
+                source.write_bytes(raw)
+                result = self.cli(source, target)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                receipt = json.loads(result.stdout)
+                self.assertEqual(receipt["source"]["bytes"], len(raw))
+                self.assertEqual(receipt["output"]["bytes"], limit)
+                self.assertEqual(target.read_bytes().decode("utf-8").encode("cp1252"), raw)
+                self.assertEqual(source.read_bytes(), raw)
+                target.unlink()
+
+    def test_empty_and_oversized_input_are_refused_before_open(self):
+        source, target = self.source / "large.mes", self.output / "result.mes"
+        keep = self.output / "keep.mes"
+        keep.write_bytes(b"untouched")
+        for size, code in ((0, "empty_input"), (converter.MAX_RESOURCE_BYTES + 1, "input_too_large")):
+            with self.subTest(size=size):
+                with source.open("wb") as stream:
+                    stream.truncate(size)
+                before = source.stat()
+                with patch.object(converter.os, "open", side_effect=AssertionError("resource was opened")):
+                    with self.assertRaises(converter.ConversionError) as raised:
+                        converter.read_regular(source)
+                self.assertEqual(raised.exception.code, code)
+                self.rejected(self.cli(source, target), code)
+                after = source.stat()
+                self.assertEqual((after.st_size, after.st_mtime_ns),
+                                 (before.st_size, before.st_mtime_ns))
+                self.assertEqual(list(self.output.iterdir()), [keep])
+                self.assertEqual(keep.read_bytes(), b"untouched")
+
+    def test_cp1252_expansion_over_limit_never_publishes(self):
+        source, target = self.source / "large.mes", self.output / "result.mes"
+        raw = b"{1}{" + b"x" * (converter.MAX_RESOURCE_BYTES - 6) + b"\xe9}"
+        self.assertEqual(len(raw), converter.MAX_RESOURCE_BYTES)
+        source.write_bytes(raw)
+        with patch.object(converter, "utf8_nfc", side_effect=AssertionError("output was allocated")):
+            with self.assertRaises(converter.ConversionError) as raised:
+                converter.convert_bytes(raw)
+        self.assertEqual(raised.exception.code, "output_too_large")
+        status = self.rejected(self.cli(source, target), "output_too_large")
+        self.assertEqual(status["limit_bytes"], converter.MAX_RESOURCE_BYTES)
+        self.assertEqual(source.read_bytes(), raw)
+        self.assertEqual(list(self.output.iterdir()), [])
+
+    def test_source_growth_attempt_is_read_with_original_size_bound(self):
+        source = self.source / "growth.mes"
+        raw = b"{1}{test}"
+        source.write_bytes(raw)
+        requests = []
+        open_fd = converter.os.fdopen
+
+        class GrowingInput:
+            def __init__(self, fd, mode):
+                self.stream = open_fd(fd, mode)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                self.stream.close()
+
+            def fileno(self):
+                return self.stream.fileno()
+
+            def read(self, size):
+                requests.append(size)
+                with source.open("ab") as stream:
+                    stream.write(b"x" * 4096)
+                return self.stream.read(size)
+
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with patch.object(converter.os, "fdopen", GrowingInput):
+            with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                status = converter.main(["--input", str(source), "--output", str(self.output/"result.mes")])
+        self.assertEqual(status, 1)
+        self.assertEqual(stdout.getvalue(), "")
+        self.assertEqual(json.loads(stderr.getvalue())["code"], "input_changed")
+        self.assertEqual(requests, [len(raw) + 1])
+        self.assertEqual(source.read_bytes(), raw + b"x" * 4096)
+        self.assertEqual(list(self.output.iterdir()), [])
+
+    def test_pack_marker_protects_sibling_paths_but_allows_independent_staging(self):
+        pack, staging = self.source / "original", self.source / "staging"
+        source = pack / "global/mes/original.mes"
+        forbidden = pack / "module/mes/result.mes"
+        permitted = staging / "module/mes/result.mes"
+        for path in (source, forbidden, permitted):
+            path.parent.mkdir(parents=True, exist_ok=True)
+        marker = pack / "pack.json"
+        marker_bytes = b'{"encoding":"windows-1252"}'
+        marker.write_bytes(marker_bytes)
+        (staging / "pack.json").write_bytes(b'{"encoding":"utf-8"}')
+        raw = b"{1}{caf\xe9}"
+        source.write_bytes(raw)
+        self.rejected(self.cli(source, forbidden), "output_inside_source_pack")
+        self.assertEqual(list(forbidden.parent.iterdir()), [])
+        self.assertEqual(source.read_bytes(), raw)
+        self.assertEqual(marker.read_bytes(), marker_bytes)
+        result = self.cli(source, permitted)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(permitted.read_bytes().decode("utf-8").encode("cp1252"), raw)
+
+        with self.subTest("aliased staging directory"):
+            alias = self.output / "pack-view"
+            try:
+                alias.symlink_to(forbidden.parent, target_is_directory=True)
+            except (NotImplementedError, OSError) as error:
+                if sys.platform == "win32" and (
+                    isinstance(error, NotImplementedError)
+                    or getattr(error, "winerror", None) in {1, 50, 1314}
+                ):
+                    self.skipTest("Windows test host cannot create a directory symlink")
+                raise
+            self.rejected(self.cli(source, alias / forbidden.name), "output_inside_source_pack")
+            self.assertEqual(list(forbidden.parent.iterdir()), [])
+
     def test_existing_output_fails_without_overwrite(self):
         source = self.source / "original.mes"
         source.write_bytes(b"{1}{test}")
