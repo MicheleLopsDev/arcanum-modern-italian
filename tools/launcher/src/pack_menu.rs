@@ -44,9 +44,9 @@ pub struct PackPage {
 
 #[derive(Clone, Default)]
 pub(super) struct Entry {
-    id: String,
+    pub(super) id: String,
     title: String,
-    detail: String,
+    pub(super) detail: String,
     action: String,
     pub command: &'static str,
 }
@@ -79,10 +79,12 @@ impl Store {
             },
         ];
         let files = names(&self.dir);
-        let published = self.catalogue.packs.iter().map(|p| &p.meta.locale);
+        let mut seen = std::collections::HashSet::new();
+        let published = self.catalogue.packs.iter().map(|p| &p.meta.locale)
+            .filter(move |id| seen.insert(*id));
         let local = files
             .iter()
-            .filter(|id| valid_locale(id) && self.release(id).is_none());
+            .filter(|id| valid_locale(id) && self.releases(id).next().is_none());
         for id in published.chain(local) {
             if id == "fr" && self.edition == "fr" && !self.dir.join(id).exists() {
                 continue;
@@ -109,13 +111,13 @@ impl Store {
             {
                 item.detail = tr("Pack invalide", "Invalid pack");
             }
-            if let Some(p) = self.release(id) {
+            if let Some((p, requirements)) = self.release_choice(id) {
                 item.title = p.meta.name.clone();
                 if !item.detail.is_empty() {
                     item.detail += " · ";
                 }
                 item.detail += &format!("{} {}", tr("Disponible", "Available"), p.meta.version);
-                if let Err(e) = self.compatible(&p.meta) {
+                if let Err(e) = requirements {
                     item.detail += &format!(" · {e}");
                 } else if let Ok(pack) = installed {
                     if newer(&pack.meta.version, &p.meta.version) {

@@ -250,7 +250,7 @@ fn catalogue_updates_and_recovery() -> Result<()> {
         );
         p.sha256 = digest(&archive);
         let remote = Catalogue {
-            format: 1,
+            format: 2,
             revision: s.catalogue.revision + 1,
             packs: vec![p],
         };
@@ -505,7 +505,7 @@ fn startup_update() -> Result<()> {
         let original = archive(&old.meta, &[("interface.tsv", "Play\tAnterior")]);
         old.sha256 = digest(&original);
         s.catalogue = Catalogue {
-            format: 1,
+            format: 2,
             revision: 1,
             packs: vec![old.clone()],
         };
@@ -542,7 +542,7 @@ fn startup_update() -> Result<()> {
         let data = archive(&next.meta, &[("interface.tsv", "Play\tNuevo")]);
         next.sha256 = digest(&data);
         let catalogue = Catalogue {
-            format: 1,
+            format: 2,
             revision: 2,
             packs: vec![next.clone()],
         };
@@ -1123,5 +1123,211 @@ fn closing_picker_during_checks_does_not_restore_stale_modal() -> Result<()> {
     assert!(page.picker_choices.is_empty());
     assert!(page.picker_status.is_empty());
     assert!(!page.picker_title.is_empty());
+    Ok(())
+}
+
+#[test]
+fn catalogue_formats_keep_legacy_validation() -> Result<()> {
+    let v1 = include_bytes!("../language-packs.json");
+    let old = legacy_catalogue(v1)?;
+    let v2 = catalogue(BUNDLED)?;
+    assert!(old.packs.iter().all(|p| v2.packs.contains(p)));
+    assert!(catalogue(v1).is_err());
+    assert!(legacy_catalogue(BUNDLED).is_err());
+    let mut duplicates = old;
+    let mut new = duplicates.packs[0].clone();
+    new.meta.version = "1.1.0".into();
+    new.asset = format!("arcanum-{}-1.1.0.zip", new.meta.locale);
+    duplicates.packs.push(new.clone());
+    assert!(legacy_catalogue(&serde_json::to_vec(&duplicates)?).is_err());
+    duplicates.format = 2;
+    assert!(catalogue(&serde_json::to_vec(&duplicates)?).is_ok());
+    duplicates.packs.push(new);
+    assert!(catalogue(&serde_json::to_vec(&duplicates)?).is_err());
+    Ok(())
+}
+
+#[test]
+fn compatible_catalogue_version_and_startup_upgrade() -> Result<()> {
+    let _labels = TEST_LABELS.lock().unwrap();
+    // X is test-only; the production catalogue has no new ES release.
+    let x = "2.8.0";
+    let (root, mut s) = fixture("en", false);
+    let mut old = s.release("es").unwrap().clone();
+    old.meta.version = "1.0.4".into();
+    old.meta.minimum = "2.5.0".into();
+    old.meta.maximum = "2.9.9".into();
+    old.meta.editions = vec!["en".into()];
+    old.meta.uap = "2.0.2".into();
+    old.meta.hotfix = "1.2.0".into();
+    old.asset = "arcanum-es-1.0.4.zip".into();
+    let old_zip = archive(&old.meta, &[("interface.tsv", "Play\tOlder text")]);
+    old.sha256 = digest(&old_zip);
+    let mut latest = old.clone();
+    latest.meta.version = "1.1.0".into();
+    latest.meta.minimum = x.into();
+    latest.meta.encoding = "utf-8".into();
+    latest.asset = "arcanum-es-1.1.0.zip".into();
+    let zip = archive(&latest.meta, &[("interface.tsv", "Play\tNewer text")]);
+    latest.sha256 = digest(&zip);
+
+    let revision = s.catalogue.revision + 1;
+    let cat = Catalogue { format: 2, revision, packs: vec![latest.clone(), old.clone()] };
+    s.catalogue = catalogue(&serde_json::to_vec(&cat)?)?;
+    assert_eq!(s.release("es").unwrap().meta.version, "1.0.4");
+    s.fetch = Box::new(|_, _, _, _| panic!("a display-only entry must not fetch"));
+    s.engine = "2.4.0".into();
+    assert_eq!(s.release("es").unwrap().meta.version, "1.1.0");
+    let shown = s.options().into_iter().filter(|o| o.id == "es").collect::<Vec<_>>();
+    assert_eq!(shown.len(), 1);
+    assert!(shown[0].command.is_empty());
+    assert!(shown[0].detail.contains("requires Renaissance 2.5.0–2.9.9"));
+    assert!(s.download("es", &|| false).is_err());
+
+    s.engine = x.into();
+    assert_eq!(s.release("es").unwrap().meta.version, "1.1.0");
+    s.install(&old_zip, None)?; // the lower compatible release has its own pin.
+    s.select("es")?;
+    let choice = fs::read(s.dir.join("selected"))?;
+    let save = "modules/Arcanum/Save/Slot0000.tfai";
+    put(root.path(), save, "synthetic save");
+    let opts = s.options();
+    assert_eq!(opts.iter().filter(|o| o.id == "es" && o.command == "download").count(), 1);
+    assert_eq!(opts.iter().filter(|o| o.id == "es" && o.command == "select").count(), 1);
+
+    // Check edition, UAP and hotfix in the same resolver, independently.
+    for field in ["edition", "uap", "hotfix"] {
+        let saved = s.catalogue.clone();
+        let high = s.catalogue.packs.iter_mut().find(|p| p.meta.version == "1.1.0").unwrap();
+        match field {
+            "edition" => high.meta.editions = vec!["fr".into()],
+            "uap" => high.meta.uap = "2.1.0".into(),
+            "hotfix" => high.meta.hotfix = "1.3.0".into(),
+            _ => unreachable!(),
+        }
+        assert_eq!(s.release("es").unwrap().meta.version, "1.0.4", "{field}");
+        s.catalogue = saved;
+    }
+    s.edition = "fr".into();
+    let shown = s.options().into_iter().find(|o| o.id == "es").unwrap();
+    assert!(shown.command.is_empty() && shown.detail.contains("requires en · UAP"));
+    s.edition = "en".into();
+
+    let app = App::new(root.path().to_owned(), vec![], false);
+    app.set_phase(Phase::Current);
+    let checks = Rc::new(Cell::new((0, 0)));
+    let seen = checks.clone();
+    let url = format!("https://github.com/{}/releases/download/v1.1.0/{}", latest.repo, latest.asset);
+    s.write(CATALOGUE_CACHE, &serde_json::to_vec(&cat)?)?;
+    s.fetch = Box::new(move |requested, _, _, _| {
+        let (refresh, download) = seen.get();
+        if requested == catalogue_url() {
+            seen.set((refresh + 1, download));
+            return Ok(b"invalid catalogue".to_vec());
+        }
+        assert_eq!(requested, url);
+        seen.set((refresh, download + 1));
+        Ok(zip.clone())
+    });
+    app.update_selected_pack(&mut s, &|| false);
+    assert_eq!(checks.get(), (1, 1));
+    let fresh = Store::open(root.path(), x)?;
+    assert_eq!(fresh.choice(), "es");
+    assert_eq!(fresh.load_labels(), "es");
+    assert_eq!(localized("es", "Jouer", "Play"), "Newer text");
+    assert_eq!(fresh.local("es")?.meta.version, "1.1.0");
+    assert_eq!(fs::read(fresh.dir.join("selected"))?, choice);
+    assert_eq!(fs::read(root.path().join(save))?, b"synthetic save");
+    let log = fs::read_to_string(root.path().join("ArcanumModern/launcher.log"))?;
+    assert_eq!(log.matches("language catalogue check locale=es").count(), 1);
+    assert_eq!(log.matches("language updated locale=es").count(), 1);
+
+    let downgraded = Store::open(root.path(), "2.5.0")?;
+    assert_eq!(downgraded.release("es").unwrap().meta.version, "1.0.4");
+    assert_eq!(downgraded.choice(), "es");
+    assert!(downgraded.active().is_empty());
+    assert_eq!(downgraded.local("es")?.meta.version, "1.1.0");
+    assert!(downgraded.install(&old_zip, None).is_err());
+    assert_eq!(downgraded.local("es")?.meta.version, "1.1.0");
+    set_labels("", "", HashMap::new());
+    Ok(())
+}
+
+#[test]
+fn unavailable_catalogue_reason_respects_the_installation() {
+    let (_root, mut s) = fixture("en", false);
+    let mut lowest = s.release("es").unwrap().clone();
+    lowest.meta.version = "1.0.4".into();
+    lowest.meta.minimum = "2.5.0".into();
+    lowest.meta.maximum = "2.9.9".into();
+    lowest.meta.editions = vec!["fr".into()]; // This minimum cannot help an English install.
+    let mut middle = lowest.clone();
+    middle.meta.version = "1.0.5".into();
+    middle.meta.minimum = "2.6.1".into();
+    middle.meta.editions = vec!["en".into()];
+    middle.meta.uap = "2.0.2".into();
+    middle.meta.hotfix = "1.2.0".into();
+    let mut high = middle.clone();
+    high.meta.version = "1.1.0".into();
+    high.meta.minimum = "2.8.0".into();
+    high.meta.uap = "2.1.0".into();
+    s.catalogue.packs = vec![middle, high, lowest];
+    s.fetch = Box::new(|_, _, _, _| panic!("unavailable releases must not fetch"));
+
+    s.engine = "2.4.0".into();
+    let (release, reason) = s.release_choice("es").unwrap();
+    assert_eq!(release.meta.version, "1.1.0");
+    assert_eq!(reason.unwrap_err().to_string(), "requires Renaissance 2.6.1–2.9.9");
+    assert!(s.download("es", &|| false).is_err());
+
+    // Too new is not a request for the lowest minimum.
+    s.engine = "3.0.0".into();
+    let (release, reason) = s.release_choice("es").unwrap();
+    assert_eq!(release.meta.version, "1.1.0");
+    assert_eq!(reason.unwrap_err().to_string(), "requires Renaissance 2.8.0–2.9.9");
+
+    // With no matching patches, use the normal reason for the highest release.
+    s.engine = "2.8.0".into();
+    s.uap = "3.0.0".into();
+    let (release, reason) = s.release_choice("es").unwrap();
+    assert_eq!(release.meta.version, "1.1.0");
+    assert_eq!(reason.unwrap_err().to_string(), "requires en · UAP 2.1.0 · Hotfixes 1.2.0");
+    assert!(s.download("es", &|| false).is_err());
+}
+
+#[test]
+fn catalogue_v2_cache_isolated_and_falls_back() -> Result<()> {
+    let (root, s) = fixture("en", false);
+    let mut legacy = legacy_catalogue(include_bytes!("../language-packs.json"))?;
+    legacy.revision = 100_000;
+    let old_cache = serde_json::to_vec(&legacy)?;
+    put(&s.dir, "catalogue.json", &old_cache);
+    put(&s.dir, CATALOGUE_CACHE, &old_cache);
+    let mut s = Store::open(root.path(), &s.engine)?;
+    let bundled = catalogue(BUNDLED)?;
+    assert_eq!(s.catalogue, bundled);
+    s.fetch = Box::new(|_, _, _, _| anyhow::bail!("fixture offline"));
+    assert!(s.refresh(5, &|| false).is_err());
+    assert_eq!(s.catalogue, bundled);
+
+    let mut remote = bundled;
+    remote.revision += 1;
+    let data = serde_json::to_vec(&remote)?;
+    let response = data.clone();
+    s.fetch = Box::new(move |url, _, _, _| {
+        assert!(url.ends_with("/tools/launcher/language-packs-2.json"));
+        Ok(response.clone())
+    });
+    s.refresh(5, &|| false)?;
+    assert_eq!(s.catalogue, remote);
+    assert_eq!(fs::read(s.dir.join(CATALOGUE_CACHE))?, data);
+    for failure in [Some(old_cache.clone()), None] {
+        s.fetch = Box::new(move |_, _, _, _| failure.clone().context("fixture offline"));
+        assert!(s.refresh(5, &|| false).is_err());
+        assert_eq!(s.catalogue, remote);
+        assert_eq!(fs::read(s.dir.join(CATALOGUE_CACHE))?, data);
+        assert_eq!(fs::read(s.dir.join("catalogue.json"))?, old_cache);
+        assert_eq!(Store::open(root.path(), &s.engine)?.catalogue, remote);
+    }
     Ok(())
 }

@@ -163,19 +163,29 @@ fn valid_digest(value: &str) -> bool {
 }
 
 pub(super) fn catalogue(data: &[u8]) -> Result<Catalogue> {
+    catalogue_format(data, 2)
+}
+
+#[cfg(test)]
+pub(super) fn legacy_catalogue(data: &[u8]) -> Result<Catalogue> {
+    catalogue_format(data, 1)
+}
+
+fn catalogue_format(data: &[u8], format: u32) -> Result<Catalogue> {
     static REPO: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"^[A-Za-z0-9-]+/[A-Za-z0-9_][A-Za-z0-9._-]+$").unwrap());
     let c: Catalogue = parse(data)?;
     ensure!(
-        c.format == 1 && c.revision >= 1 && !c.packs.is_empty(),
+        c.format == format && c.revision >= 1 && !c.packs.is_empty(),
         "invalid catalogue"
     );
-    let mut locales = HashSet::new();
+    let mut entries = HashSet::new();
     for p in &c.packs {
         let locale = &p.meta.locale;
+        let release_version = if format == 1 { "" } else { &p.meta.version };
         ensure!(
             p.meta.validate().is_ok()
-                && locales.insert(locale)
+                && entries.insert((locale, release_version))
                 && REPO.is_match(&p.repo)
                 && !p.repo.contains("..")
                 && p.asset == format!("arcanum-{locale}-{}.zip", p.meta.version)
