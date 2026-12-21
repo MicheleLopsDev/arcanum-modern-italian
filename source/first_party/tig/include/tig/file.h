@@ -21,6 +21,22 @@ extern "C" {
 
 typedef struct TigFile TigFile;
 
+typedef enum TigFileSourceKind {
+    TIG_FILE_SOURCE_UNKNOWN,
+    TIG_FILE_SOURCE_DIRECT,
+    TIG_FILE_SOURCE_DATABASE,
+    TIG_FILE_SOURCE_DIRECTORY,
+    TIG_FILE_SOURCE_CHANGED_ENTRY,
+} TigFileSourceKind;
+
+typedef struct TigFileSource {
+    TigFileSourceKind kind;
+    uint64_t repository_id;
+} TigFileSource;
+
+/* By-value provenance of the current open. Zero id means no known mount. */
+TigFileSource tig_file_source(const TigFile* stream);
+
 /* Optional logical-to-physical path mapping. False rejects the operation;
  * mappings must never silently fall back to a different write destination. */
 typedef bool (*TigFilePathRedirector)(const char* path, char* out, size_t capacity);

@@ -45,6 +45,7 @@ typedef struct TigFile {
         TigDatabaseFileHandle* database_file_stream;
         FILE* plain_file_stream;
     } impl;
+    TigFileSource source;
 } TigFile;
 
 #define TIG_FILE_REPOSITORY_DATABASE 0x1
@@ -55,6 +56,7 @@ typedef struct TigFileRepository {
     char* path;
     TigDatabase* database;
     struct TigFileRepository* next;
+    uint64_t identity;
 } TigFileRepository;
 
 #define TIG_FILE_IGNORE_DATABASE 0x1
@@ -106,6 +108,15 @@ static TigFileIgnore* off_62B2A8;
 
 // 0x62B2AC
 static TigFileRepository* tig_file_repositories_head;
+static uint64_t tig_file_last_repository_id;
+
+static uint64_t tig_file_repository_id_new(void)
+{
+    if (tig_file_last_repository_id == UINT64_MAX) {
+        return 0;
+    }
+    return ++tig_file_last_repository_id;
+}
 
 // 0x62B2B0
 static TigFileIgnore* tig_file_ignore_head;
@@ -631,6 +642,7 @@ bool tig_file_repository_add_native(const char* path)
     if (SDL_GetPathInfo(path, &path_info)) {
         if (path_info.type == SDL_PATHTYPE_DIRECTORY) {
             repo = (TigFileRepository*)MALLOC(sizeof(TigFileRepository));
+            repo->identity = tig_file_repository_id_new();
             repo->type = 0;
             repo->path = NULL;
             repo->database = NULL;
@@ -651,6 +663,7 @@ bool tig_file_repository_add_native(const char* path)
             database = tig_database_open(path);
             if (database != NULL) {
                 repo = (TigFileRepository*)MALLOC(sizeof(TigFileRepository));
+                repo->identity = tig_file_repository_id_new();
                 repo->type = 0;
                 repo->path = NULL;
                 repo->database = NULL;
@@ -1746,6 +1759,7 @@ TigFile* tig_file_create(void)
     stream->path = 0;
     stream->flags = 0;
     stream->impl.plain_file_stream = 0;
+    stream->source = (TigFileSource){ 0 };
 
     return stream;
 }
@@ -1791,6 +1805,7 @@ int tig_file_open_internal_native(const char* path, const char* mode, TigFile* s
     char mutable_path[TIG_MAX_PATH];
 
     stream->flags &= ~(TIG_FILE_DATABASE | TIG_FILE_PLAIN);
+    stream->source = (TigFileSource){ 0 };
 
     if (path[0] == '.' || path[0] == '\\' || path[1] == ':' || path[0] == '/') {
         stream->impl.plain_file_stream = compat_fopen(path, mode);
@@ -1799,6 +1814,7 @@ int tig_file_open_internal_native(const char* path, const char* mode, TigFile* s
         }
 
         stream->flags |= TIG_FILE_PLAIN;
+        stream->source.kind = TIG_FILE_SOURCE_DIRECT;
     } else {
         ignored = tig_file_ignored(path);
 
@@ -1818,6 +1834,7 @@ int tig_file_open_internal_native(const char* path, const char* mode, TigFile* s
                             stream->impl.plain_file_stream = compat_fopen(mutable_path, mode);
                             if (stream->impl.plain_file_stream != NULL) {
                                 stream->flags |= TIG_FILE_PLAIN;
+                                stream->source = (TigFileSource){ TIG_FILE_SOURCE_CHANGED_ENTRY, writeable_repo->identity };
                                 database_entry->flags &= ~TIG_DATABASE_ENTRY_0x100;
                                 database_entry->flags |= TIG_DATABASE_ENTRY_0x200;
                                 break;
@@ -1831,6 +1848,9 @@ int tig_file_open_internal_native(const char* path, const char* mode, TigFile* s
                     database_entry->flags &= ~(TIG_DATABASE_ENTRY_0x100 | TIG_DATABASE_ENTRY_0x200);
                     stream->impl.database_file_stream = tig_database_fopen_entry(repo->database, database_entry, mode);
                     stream->flags |= TIG_FILE_DATABASE;
+                    if (stream->impl.database_file_stream != NULL) {
+                        stream->source = (TigFileSource){ TIG_FILE_SOURCE_DATABASE, repo->identity };
+                    }
                 }
                 break;
             }
@@ -1848,6 +1868,7 @@ int tig_file_open_internal_native(const char* path, const char* mode, TigFile* s
                     stream->impl.plain_file_stream = compat_fopen(mutable_path, mode);
                     if (stream->impl.plain_file_stream != NULL) {
                         stream->flags |= TIG_FILE_PLAIN;
+                        stream->source = (TigFileSource){ TIG_FILE_SOURCE_DIRECTORY, repo->identity };
                         break;
                     }
                 }
@@ -2309,6 +2330,11 @@ int tig_file_rename(const char* old_file_name, const char* new_file_name)
     if (!tig_file_native_path(native_new_file_name, new_file_name)) { return -1; }
 
     return tig_file_rename_native(native_old_file_name, native_new_file_name);
+}
+
+TigFileSource tig_file_source(const TigFile* stream)
+{
+    return stream != NULL ? stream->source : (TigFileSource){ 0 };
 }
 
 TigFile* tig_file_fopen(const char* path, const char* mode)

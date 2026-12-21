@@ -54,18 +54,12 @@ static void dialog_ui_speech_stop(void);
 // 0x66DAB8
 static DialogUiEntry stru_66DAB8[8];
 
-/* Parallel to the private UI slots; no change to legacy state layout.
+/* Process-lifetime counters parallel to the private UI slots. Never reset
+ * on init, release, shutdown or load. No change to legacy state layout.
  * Field zero is reply, fields one through five are the visible options.
  * Saturation is reserved as unavailable to future publication/consumers. */
 enum { DIALOG_TEXT_FIELD_COUNT = 6 };
 static uint64_t dialog_text_writes[MAX_ENTRIES][DIALOG_TEXT_FIELD_COUNT];
-
-static void dialog_ui_clear_text_writes(int slot)
-{
-    for (int field = 0; field < DIALOG_TEXT_FIELD_COUNT; field++) {
-        dialog_text_writes[slot][field] = 0;
-    }
-}
 
 void dialog_ui_text_written(const DialogState* state, int field)
 {
@@ -102,7 +96,6 @@ bool dialog_ui_init(GameInitInfo* init_info)
         stru_66DAB8[index].field_1850 = false;
         stru_66DAB8[index].owns_dialog = false;
         stru_66DAB8[index].slot = index;
-        dialog_ui_clear_text_writes(index);
     }
 
     script_set_callbacks(dialog_ui_start_dialog, dialog_ui_float_line);
@@ -135,7 +128,6 @@ void dialog_ui_exit(void)
 
 static bool dialog_ui_release_file(DialogUiEntry* entry)
 {
-    dialog_ui_clear_text_writes(entry->slot);
     if (!entry->owns_dialog) {
         return false;
     }
@@ -157,7 +149,6 @@ void dialog_ui_reset(void)
     }
 
     for (index = 0; index < MAX_ENTRIES; index++) {
-        dialog_ui_clear_text_writes(index);
         if (stru_66DAB8[index].field_1850) {
             sub_5679C0(&(stru_66DAB8[index]));
         }
@@ -296,7 +287,6 @@ void dialog_ui_end_dialog(int64_t obj, int a2)
     }
 
     entry = sub_567420(obj);
-    dialog_ui_clear_text_writes(entry->slot);
     if (!entry->field_1850) {
         return;
     }
@@ -317,7 +307,6 @@ void dialog_ui_end_dialog(int64_t obj, int a2)
 // 0x5679C0
 void sub_5679C0(DialogUiEntry* entry)
 {
-    dialog_ui_clear_text_writes(entry->slot);
     if (!entry->field_1850) {
         return;
     }

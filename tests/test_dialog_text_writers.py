@@ -112,6 +112,7 @@ typedef struct { uint64_t counter; int dlg; const char* classic; const char* ful
 
 static const char* choose(int slot, int field, const char* text, const Record* record)
 {
+    if (record == NULL) return text;
     uint64_t generation = dialog_text_writes[slot][field];
     return generation != UINT64_MAX && generation == record->counter
         && record->dlg == stru_66DAB8[slot].state.dlg
@@ -134,7 +135,11 @@ int main(void)
 
     strcpy(REPLY_W(&stack), "Script stack");
     assert(dialog_text_writes[0][0] == 1);
-    /* A failed action and suspend/resume make no text writes. */
+    /* Release/reload for barter and suspend/resume make no text writes.
+     * The record owns copies (modeled here with data independent of the file). */
+    stru_66DAB8[0].owns_dialog = false;
+    assert(choose(0, 0, live->reply, &record) == record.full);
+    stru_66DAB8[0].owns_dialog = true;
     assert(choose(0, 0, live->reply, &record) == record.full);
     strcpy(REPLY_W(live), "Same visible line");
     assert(choose(0, 0, live->reply, &record) == live->reply);
@@ -157,11 +162,12 @@ int main(void)
     const Record saturated = { UINT64_MAX, 12, record.classic, record.full };
     assert(choose(0, 0, live->reply, &saturated) == live->reply);
 
-    dialog_ui_clear_text_writes(0);
-    assert(dialog_text_writes[0][0] == 0 && dialog_text_writes[0][3] == 0);
+    /* Real reset will clear records, not the process counters. */
+    assert(choose(0, 0, live->reply, NULL) == live->reply);
+    assert(dialog_text_writes[0][0] == UINT64_MAX && dialog_text_writes[0][3] == 1);
     stru_66DAB8[0].owns_dialog = false;
     strcpy(REPLY_W(live), "Not registered");
-    assert(dialog_text_writes[0][0] == 0);
+    assert(dialog_text_writes[0][0] == UINT64_MAX);
     return 0;
 }
 """
