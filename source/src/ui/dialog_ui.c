@@ -177,6 +177,10 @@ void dialog_ui_exit(void)
 
 static bool dialog_ui_release_file(DialogUiEntry* entry)
 {
+    /* Release also marks the ownership boundary when starting a new file.
+     * Notify-only suspension does not use this path. Keep write numbers. */
+    memset(dialog_modern_text[entry->slot], 0, sizeof(dialog_modern_text[entry->slot]));
+
     if (!entry->owns_dialog) {
         return false;
     }

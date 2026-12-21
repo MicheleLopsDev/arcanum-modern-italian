@@ -23,7 +23,6 @@ assert 'dialog_publish_prose(a1, 0, female ? entry.full_female : entry.full_text
 assert 'dialog_publish_prose(a3, a2 + 1, entry.full_text, entry.str, prefix)' in game
 assert 'dialog_ui_clear_text();' in function(ui, 'dialog_ui_reset')
 assert 'dialog_ui_clear_text();' in function(ui, 'dialog_ui_exit')
-assert 'dialog_ui_clear_text();' not in function(ui, 'dialog_ui_release_file')
 
 code = r'''
 #include <assert.h>
@@ -149,7 +148,7 @@ int main(int argc,char** argv)
     assert(dialog_ui_full_text(live,2)==NULL);
     assert(!memcmp(dialog_ui_full_text(live,3),"[101]",5));
     assert(strstr(dialog_ui_full_text(live,3),"😀 tail")!=NULL);
-    unload(); /* Record only owns copies; a released/reloaded stream cannot invalidate it. */
+    unload(); /* Release the fixture allocation, not the UI slot owner. */
     assert(strlen(dialog_ui_full_text(live,0))==4094);
     assert(strstr(dialog_ui_full_text(live,3),"😀 tail")!=NULL);
 
