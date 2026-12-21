@@ -324,7 +324,8 @@ static void picker_choose(int index)
     memcpy(cmd, line, (size_t)(tab - line));
     cmd[tab - line] = 0;
     if (strcmp(cmd, "language") == 0 || SDL_strncmp(cmd, "pick:local:", 11) == 0
-        || SDL_strncmp(cmd, "pick:download:", 14) == 0) action(cmd);
+        || SDL_strncmp(cmd, "pick:download:", 14) == 0
+        || SDL_strncmp(cmd, "pick:info:", 10) == 0) action(cmd);
 }
 
 static void draw_picker(void)
@@ -503,7 +504,7 @@ static bool language_event(const SDL_Event* event)
 /* Headless input probe uses the same event handler as the displayed launcher. */
 static bool probe_picker_input(void)
 {
-    if (!picker_tab || picker_count() != 5 || !picker_enabled) return false;
+    if (!picker_tab || picker_count() != 6 || !picker_enabled) return false;
     focus_item = 2;
     picker_tab = 0;
     SDL_Event e = {.type = SDL_EVENT_KEY_DOWN};
@@ -511,7 +512,7 @@ static bool probe_picker_input(void)
     if (!language_event(&e)) return false; /* Open with a fresh press. */
     picker_tab = 1;
     e.key.repeat = true;
-    if (!language_event(&e)) return false; /* Still holding Return: do not choose Automatic. */
+    if (!language_event(&e)) return false; /* Still holding Return: do not choose the original edition. */
     e.key.key = SDLK_SPACE;
     if (!language_event(&e)) return false;
     e.key.key = SDLK_DOWN;
@@ -524,6 +525,13 @@ static bool probe_picker_input(void)
     SDL_FRect ru = picker_row(2);
     e.button.x = ru.x + ru.w / 2;
     e.button.y = ru.y + ru.h / 2;
+    if (!language_event(&e)) return false;
+    e = (SDL_Event){.type = SDL_EVENT_KEY_DOWN};
+    e = (SDL_Event){.type = SDL_EVENT_MOUSE_BUTTON_UP};
+    e.button.button = SDL_BUTTON_LEFT;
+    SDL_FRect fr = picker_row(4);
+    e.button.x = fr.x + fr.w / 2;
+    e.button.y = fr.y + fr.h / 2;
     if (!language_event(&e)) return false;
     e = (SDL_Event){.type = SDL_EVENT_KEY_DOWN};
     e.key.key = SDLK_ESCAPE;

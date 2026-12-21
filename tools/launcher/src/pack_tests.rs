@@ -268,9 +268,9 @@ fn catalogue_updates_and_recovery() -> Result<()> {
         if v == "1.0.2" {
             s.select("off")?;
             let options = s.options();
-            assert_eq!(options.len(), 4);
-            assert_eq!(options[2].command, "select");
-            assert_eq!(options[3].command, "download");
+            assert_eq!(options.len(), 2);
+            assert_eq!(options[0].command, "select");
+            assert_eq!(options[1].command, "download");
             s.select("es")?;
         }
         s.download("es", &|| false)?;
@@ -457,12 +457,37 @@ fn menu() -> Result<()> {
         assert_eq!(run("apply").id, "renamed.ZIP");
         assert!(!s.dir.join("zz").exists());
         run("apply");
-        let page = run("previous");
+        let mut page = run("previous");
+        for _ in 0..s.catalogue.packs.len() + 2 {
+            if page.id == "zz" {
+                break;
+            }
+            page = run("previous");
+        }
         assert_eq!(page.id, "zz");
         assert_eq!(page.command, "select");
-        assert_eq!(run("apply").language, "zz");
+        assert_eq!(run("apply").language, lang);
+        assert_eq!(s.active(), "");
+        let pick = |cmd: &str| {
+            app.game_language_command(cmd);
+            let start = Instant::now();
+            while app.snapshot().pack.working {
+                assert!(start.elapsed() < Duration::from_secs(10), "timeout: {cmd}");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        };
+        pick("game-language");
+        pick("pick:local:zz");
         assert_eq!(s.active(), "zz");
         assert_eq!(app.snapshot().play_label("zz"), "Start");
+        let mut page = run("open");
+        for _ in 0..s.catalogue.packs.len() + 2 {
+            if page.id == "zz" {
+                break;
+            }
+            page = run("next");
+        }
+        assert_eq!(page.id, "zz");
         assert!(run("remove").confirm);
         assert_eq!(s.active(), "zz");
         assert_eq!(run("remove").language, lang);
@@ -908,6 +933,7 @@ fn game_language_choice_uses_offline_local_or_verified_catalogue() -> Result<()>
         s.install(&archive(&local, &[("interface.tsv", "Level\tLayer")]), None)?;
         s.select("zz")?;
         let expected = spanish(&mut s, true);
+        let retry = expected.clone();
         let cancelled = Rc::new(Cell::new(false));
         let requested_cancel = Rc::clone(&cancelled);
         s.fetch = Box::new(move |_, _, _, _| match case {
@@ -931,6 +957,18 @@ fn game_language_choice_uses_offline_local_or_verified_catalogue() -> Result<()>
             assert!(result.is_err(), "{case}");
             assert_eq!(fresh.choice(), "zz", "{case}");
             assert_eq!(fresh.active(), "zz", "{case}");
+        }
+
+        if case == "offline" {
+            let mut page = PackPage { language: "en".into(), ..Default::default() };
+            page.update_picker(&s, true);
+            assert_eq!(page.picker_selected, "zz");
+            let retry_row = page.picker_choices.iter().find(|row| row.id == "es").unwrap();
+            assert_eq!(retry_row.command(), "pick:download:es");
+            s.fetch = Box::new(move |_, _, _, _| Ok(retry.clone()));
+            s.choose_game_language("es", retry_row.download, &|| false, || true)?;
+            page.update_picker(&s, true);
+            assert_eq!(page.picker_selected, "es");
         }
 
         // Even a locale in the catalogue takes its valid installed copy when
@@ -1047,13 +1085,14 @@ fn game_language_menu_names_and_leave_advanced_management() -> Result<()> {
     };
     page.update_picker(&s, true);
     let rows = page.picker_choices;
-    assert_eq!(page.picker_title, "Game language: Automatic");
-    assert_eq!(rows.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["auto", "off", "es", "zz", ""]);
-    assert_eq!(rows[2].command(), "pick:download:es");
-    assert!(rows[2].title.starts_with("Español"));
-    assert_eq!(rows[3].title, m.name);
-    assert_eq!(rows[3].command(), "pick:local:zz");
-    assert_eq!(rows[4].command(), "language");
+    assert_eq!(page.picker_title, "Game language: English");
+    assert_eq!(page.picker_selected, "off");
+    assert_eq!(rows[0].command(), "pick:local:off");
+    assert_eq!(rows[0].title, "English · Selected");
+    assert!(rows.iter().any(|r| r.command() == "pick:download:es" && r.title == "Español · Download"));
+    assert!(rows.iter().any(|r| r.title == format!("{} · Installed", m.name) && r.command() == "pick:local:zz"));
+    assert_eq!(rows.last().unwrap().command(), "language");
+    assert!(!rows.iter().any(|r| r.id == "auto" || r.title == "Disabled"));
     assert!(s.options().iter().any(|entry| entry.command == "import"));
     s.legacy = false;
     s.language_override = Some("es".into());
@@ -1092,7 +1131,7 @@ fn game_language_label_reports_effective_fallback_not_saved_unavailable_pack() -
         page.update_picker(&store, true);
         assert!(page.picker_title.contains(effective), "{failure}: {}", page.picker_title);
         assert!(!page.picker_title.contains(&meta.name));
-        assert!(page.picker_selected.is_empty());
+        assert_eq!(page.picker_selected, if legacy { "es" } else { "off" });
         assert_eq!(page.picker_status, format!("{requested}: Saved language unavailable"));
         assert_eq!(store.choice(), requested);
     }
@@ -1147,5 +1186,65 @@ fn incompatible_hotfix_reports_verified_marker_without_admitting_the_pack() -> R
     fs::write(&ready, "1.2.0-en-1\n")?;
     let store = Store::open(root.path(), "2.6.3")?;
     assert!(store.catalogue.packs.iter().all(|pack| store.compatible(&pack.meta).is_ok()));
+    Ok(())
+}
+
+#[test]
+fn game_language_lists_all_catalogue_packs_and_explains_blocked_rows() -> Result<()> {
+    let (root, _) = fixture("en", false);
+    put(root.path(), "modern-ui/uap-en/active/hotfix/ready", "1.1.0-en-1\n");
+    let store = Store::open(root.path(), "2.6.3")?;
+    let mut page = PackPage {
+        language: "en".into(),
+        picker_open: true,
+        ..Default::default()
+    };
+    page.update_picker(&store, true);
+    for id in ["es", "fr", "ru", "uk"] {
+        let row = page.picker_choices.iter().find(|r| r.id == id).unwrap();
+        assert_eq!(row.command(), format!("pick:info:{id}"));
+        assert!(row.title.ends_with(" · Unavailable"));
+    }
+    let app = App::new(root.path().to_owned(), Vec::new(), false);
+    app.set(|v| {
+        v.ready = true;
+        v.pack = page;
+    });
+    app.game_language_command("pick:download:ru"); // reject a forged download from an info row
+    assert!(app.snapshot().pack.picker_open);
+    app.game_language_command("pick:info:ru");
+    let page = app.snapshot().pack;
+    assert!(!page.picker_open && !page.picker_pending && !page.working);
+    assert!(page.picker_status.contains("Hotfixes 1.2.0 (installed: 1.1.0)"));
+    assert_eq!(store.choice(), "auto");
+    assert!(!store.dir.join("ru").exists());
+
+    put(root.path(), "modern-ui/uap-en/active/hotfix/ready", "1.2.0-en-1\n");
+    let store = Store::open(root.path(), "2.6.3")?;
+    let mut page = PackPage { language: "en".into(), ..Default::default() };
+    page.update_picker(&store, true);
+    for id in ["es", "fr", "ru", "uk"] {
+        let row = page.picker_choices.iter().find(|r| r.id == id).unwrap();
+        assert_eq!(row.command(), format!("pick:download:{id}"));
+        assert!(row.title.ends_with(" · Download"));
+    }
+    Ok(())
+}
+
+#[test]
+fn game_language_names_native_french_once_and_keeps_legacy_tokens() -> Result<()> {
+    let (root, _) = fixture("fr", false);
+    for stored in [None, Some("off")] {
+        let store = Store::open(root.path(), "2.6.3")?;
+        if let Some(value) = stored {
+            store.write_selected(value)?;
+        }
+        let mut page = PackPage { language: "en".into(), ..Default::default() };
+        page.update_picker(&store, true);
+        assert!(page.picker_title.ends_with(": Français"));
+        assert_eq!(page.picker_choices.iter().filter(|row| row.title.starts_with("Français")).count(), 1);
+        assert_eq!(page.picker_choices[0].command(), "pick:local:off");
+        assert_eq!(store.choice(), stored.unwrap_or("auto"));
+    }
     Ok(())
 }

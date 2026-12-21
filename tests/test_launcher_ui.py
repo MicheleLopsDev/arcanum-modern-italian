@@ -102,8 +102,8 @@ with tempfile.TemporaryDirectory(prefix='renaissance-ui-test-') as directory:
     print('PASS: Russian and Ukrainian glyphs measure and paint, and unsupported text falls back')
     state.write_text(
         '100 false true true 0 3 0 0 0\nReady\nVersion 2.5.2\nChoose game language\nPlay\nLaunch automatically\n'
-        'pick:local:auto\tAutomatic\npick:local:off\tDisabled\npick:download:ru\tРусский · Download & select\n'
-        'pick:local:uk\t* Українська\nlanguage\tManage languages…',
+        'pick:local:off\tEnglish · Original edition\npick:info:es\tEspañol · Unavailable\npick:download:ru\tРусский · Download\n'
+        'pick:local:uk\t* Українська · Selected\npick:info:fr\tFrançais · Unavailable\nlanguage\tManage languages…',
         encoding='utf-8',
     )
     state.with_suffix('.txt.language').write_text(
@@ -115,7 +115,7 @@ with tempfile.TemporaryDirectory(prefix='renaissance-ui-test-') as directory:
         env=dict(os.environ, SDL_VIDEO_DRIVER='dummy', SDL_RENDER_DRIVER='software'),
         text=True,
     )
-    assert output.splitlines()[1:] == ['game-language', 'pick:local:uk', 'pick:download:ru', 'close-picker', 'cancel-picker'], output
+    assert output.splitlines()[1:] == ['game-language', 'pick:local:uk', 'pick:download:ru', 'pick:info:fr', 'close-picker', 'cancel-picker'], output
     print('PASS: game language dropdown keyboard choice, pointer choice, dismissal and held activation')
 
     # Captions and the dynamic action/status lines are sent in one generation.

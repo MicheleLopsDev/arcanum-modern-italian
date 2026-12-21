@@ -34,9 +34,17 @@ pub fn localized(language: &str, fr: &str, en: &str) -> String {
         if let Some(translated) = labels.entries.get(en) {
             return translated.clone();
         }
+        // A previously released pack need not contain the new picker keys.
+        // Its own translations still win once those keys are present.
+        if let Some(label) = picker_fallback(lang, en) {
+            return label.into();
+        }
         if !matches!(lang, "es" | "fr") && !labels.base.is_empty() {
             lang = &labels.base;
         }
+    }
+    if let Some(label) = picker_fallback(lang, en) {
+        return label.into();
     }
     match lang {
         "fr" => fr,
@@ -44,6 +52,23 @@ pub fn localized(language: &str, fr: &str, en: &str) -> String {
         _ => en,
     }
     .to_owned()
+}
+
+fn picker_fallback(language: &str, en: &str) -> Option<&'static str> {
+    let labels = match en {
+        "Selected" => ["Seleccionado", "Выбран", "Вибрано"],
+        "Original edition" => ["Edición original", "Язык оригинала", "Мова оригіналу"],
+        "Download" => ["Descargar", "Скачать", "Завантажити"],
+        "Installed" => ["Instalado", "Установлен", "Встановлено"],
+        "Unavailable" => ["No disponible", "Недоступен", "Недоступно"],
+        _ => return None,
+    };
+    match language {
+        "es" => Some(labels[0]),
+        "ru" => Some(labels[1]),
+        "uk" => Some(labels[2]),
+        _ => None,
+    }
 }
 
 #[cfg(any(not(windows), test))]
