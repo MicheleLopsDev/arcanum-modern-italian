@@ -178,8 +178,22 @@ void mp_item_activate(int64_t owner_obj, int64_t item_obj)
         return;
     }
 
-    if (tig_net_is_active()
-        && tig_net_is_host()) {
+    if (!tig_net_is_active()) {
+        // A selected companion owns its hotbar items even though the hero remains the local PC.
+        int64_t actor = combat_input_actor();
+        int64_t parent;
+        if (owner_obj == OBJ_HANDLE_NULL || owner_obj != actor) {
+            combat_log_control(owner_obj, actor, "item_target_inactive");
+        } else if (!item_parent(item_obj, &parent) || parent != owner_obj) {
+            combat_log_control(owner_obj, actor, "item_target_wrong_owner");
+        } else {
+            combat_log_control(owner_obj, actor, "item_target_dispatched");
+            ui_item_activate(owner_obj, item_obj);
+        }
+        return;
+    }
+
+    if (tig_net_is_host()) {
         pkt.type = 100;
         pkt.subtype = 5;
         sub_4F0640(owner_obj, &(pkt.d.s.field_8));
