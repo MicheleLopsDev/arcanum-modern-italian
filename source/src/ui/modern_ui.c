@@ -1022,10 +1022,35 @@ static void wrap_text(const char* input,int style,bool is_entry)
 
 static void fold(const char* src,char* dst,size_t size)
 {
+    /* Letters of the journal font by combining mark, for canonically equivalent
+     * decomposed text. Accents that search ignores give the bare Latin letter. */
+    static const struct {int mark;const char* letters;} latin_marks[] = {
+        {0x300,"aeiou"}, {0x301,"aceilnorsuyz"}, {0x302,"aceghijosuwy"},
+        {0x303,"aiou"}, {0x304,"aeiou"}, {0x306,"aegiou"}, {0x307,"cegz"},
+        {0x308,"aeiouy"}, {0x30A,"au"}, {0x30B,"ou"}, {0x30C,"cdelnrstz"},
+        {0x327,"cgklnrst"}, {0x328,"aeiu"}};
+    static const struct {int letter,mark,composed;} composed_letters[] = {
+        {'I',0x307,'i'}, {'n',0x303,0xF1},
+        {0x0435,0x300,0x0450}, {0x0435,0x308,0x0451}, {0x0433,0x301,0x0453},
+        {0x0456,0x308,0x0457}, {0x043A,0x301,0x045C}, {0x0438,0x300,0x045D},
+        {0x0443,0x306,0x045E}, {0x0438,0x306,0x0439}};
     if (!size) return;
     size_t n=0;
     while(*src && n+1<size) {
         int c=codepoint(&src);
+        if((unsigned char)src[0]==0xCC && ((unsigned char)src[1]&0xC0)==0x80) {
+            int mark=0x300|((unsigned char)src[1]&63),lower=c,composed=0;
+            if((c>='A' && c<='Z') || (c>=0x0410 && c<=0x042F)) lower+=32;
+            else if(c==0x0406) lower=0x0456;
+            for(size_t i=0;i<sizeof(composed_letters)/sizeof(*composed_letters);i++)
+                if(composed_letters[i].mark==mark
+                    && (composed_letters[i].letter==c || composed_letters[i].letter==lower))
+                    composed=composed_letters[i].composed;
+            for(size_t i=0;i<sizeof(latin_marks)/sizeof(*latin_marks);i++)
+                if(latin_marks[i].mark==mark && lower>='a' && lower<='z'
+                    && strchr(latin_marks[i].letters,lower)) composed=lower;
+            if(composed) {c=composed;src+=2;}
+        }
         if(c>='A' && c<='Z') c+=32;
         if(c>=0xC0 && c<=0xDF) c+=32;
         if(c>=0xE0 && c<=0xE5) c='a';
@@ -1047,12 +1072,18 @@ static void fold(const char* src,char* dst,size_t size)
         if (c >= 0x0410 && c <= 0x042F) c += 32;
         else if (c >= 0x0400 && c <= 0x040F) c += 80;
         else if (c == 0x0490) c++;
-        if (c >= CYRILLIC_FIRST && c < CYRILLIC_FIRST + CYRILLIC_COUNT) {
+        /* Keep other letters and signs distinct from a literal question mark. */
+        if (c < 0x80) {
+            dst[n++] = (char)c;
+        } else if (c < 0x800) {
             if (n + 2 >= size) break;
             dst[n++] = (char)(192 | (c >> 6));
             dst[n++] = (char)(128 | (c & 63));
         } else {
-            dst[n++] = c < 128 ? (char)c : '?';
+            if (n + 3 >= size) break;
+            dst[n++] = (char)(224 | (c >> 12));
+            dst[n++] = (char)(128 | ((c >> 6) & 63));
+            dst[n++] = (char)(128 | (c & 63));
         }
     }
     dst[n]=0;
