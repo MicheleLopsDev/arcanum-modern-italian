@@ -1,7 +1,7 @@
 #include <assert.h>
 #include <string.h>
 
-#include "game/dialog_utf8_gate.h"
+#include "game/dialog_utf8_plain_file.h"
 
 static bool after_parser(const uint8_t* bytes, size_t count)
 {
@@ -11,7 +11,7 @@ static bool after_parser(const uint8_t* bytes, size_t count)
     assert(fseek(file, 0, SEEK_SET) == 0);
     char parsed[5];
     assert(fgets(parsed, sizeof(parsed), file) != NULL && !strcmp(parsed, "{ok}"));
-    bool valid = dialog_utf8_validate_raw_file(file);
+    bool valid = dialog_utf8_validate_plain_file(file);
     assert(fclose(file) == 0);
     return valid;
 }

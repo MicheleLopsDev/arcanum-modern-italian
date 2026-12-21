@@ -2353,17 +2353,10 @@ TigFileSource tig_file_source(const TigFile* stream)
 
 bool tig_file_check_raw_utf8_pack(TigFile* stream, bool (*check)(FILE*))
 {
-#ifdef _WIN32
-    /* Windows text-mode streams need the separately reviewed raw binding. */
-    (void)stream;
-    (void)check;
-    return false;
-#else
     return stream != NULL && check != NULL && stream->source.utf8_text
         && stream->source.kind == TIG_FILE_SOURCE_DIRECTORY
         && (stream->flags & (TIG_FILE_DATABASE | TIG_FILE_PLAIN)) == TIG_FILE_PLAIN
         && check(stream->impl.plain_file_stream);
-#endif
 }
 
 TigFile* tig_file_fopen(const char* path, const char* mode)

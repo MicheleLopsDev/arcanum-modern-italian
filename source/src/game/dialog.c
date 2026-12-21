@@ -1,5 +1,5 @@
 #include "game/dialog.h"
-#include "game/dialog_utf8_gate.h"
+#include "game/dialog_utf8_plain_file.h"
 #include "game/obj_private.h"
 
 #include <stdio.h>
@@ -2687,7 +2687,7 @@ void dialog_load_internal(DialogFile* dialog)
 
     TigFileSource source = tig_file_source(stream);
     if (source.utf8_text && modern_ui_game_text_is_utf8()) {
-        dialog->confirmed_utf8 = tig_file_check_raw_utf8_pack(stream, dialog_utf8_validate_raw_file);
+        dialog->confirmed_utf8 = tig_file_check_raw_utf8_pack(stream, dialog_utf8_validate_plain_file);
         if (!dialog->confirmed_utf8) {
             tig_debug_printf("DLG UTF-8 confirmation unavailable or failed: %s\n", dialog->path);
         }
