@@ -56,17 +56,16 @@ pub fn localized(language: &str, fr: &str, en: &str) -> String {
 
 fn picker_fallback(language: &str, en: &str) -> Option<&'static str> {
     let labels = match en {
-        "Selected" => ["Seleccionado", "Выбран", "Вибрано"],
-        "Original edition" => ["Edición original", "Язык оригинала", "Мова оригіналу"],
-        "Download" => ["Descargar", "Скачать", "Завантажити"],
-        "Installed" => ["Instalado", "Установлен", "Встановлено"],
-        "Unavailable" => ["No disponible", "Недоступен", "Недоступно"],
+        "Selected" => ["Выбран", "Вибрано"],
+        "Original edition" => ["Язык оригинала", "Мова оригіналу"],
+        "Download" => ["Скачать", "Завантажити"],
+        "Installed" => ["Установлен", "Встановлено"],
+        "Unavailable" => ["Недоступен", "Недоступно"],
         _ => return None,
     };
     match language {
-        "es" => Some(labels[0]),
-        "ru" => Some(labels[1]),
-        "uk" => Some(labels[2]),
+        "ru" => Some(labels[0]),
+        "uk" => Some(labels[1]),
         _ => None,
     }
 }
@@ -92,6 +91,13 @@ fn spanish(en: &str) -> &str {
         "Environment override" => "Configurado por el entorno",
         "ARCANUM_UI_LANGUAGE controls the language." => "ARCANUM_UI_LANGUAGE controla el idioma.",
         "Download & select" => "Descargar y elegir",
+        "Download" => "Descargar",
+        "Selected" => "Seleccionado",
+        "Original edition" => "Edición original",
+        "Already installed" => "Ya está instalado",
+        "The installed pack is invalid or incompatible. See Manage languages." => {
+            "El paquete instalado no es válido o es incompatible. Consulta Gestionar idiomas."
+        }
         "Manage languages…" => "Gestionar idiomas…",
         "Downloading language…" => "Descargando el idioma…",
         "Cancelling language change…" => "Cancelando el cambio de idioma…",
