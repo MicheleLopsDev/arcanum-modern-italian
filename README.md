@@ -17,7 +17,8 @@ Download the [installer](https://github.com/adraenor/arcanum-modern/releases/lat
 
 - Switch between real-time and turn-based combat mid-fight. Control companions
   directly, preview actions, see HP changes above characters and review the combat log.
-- With **Expert AI**, allies and enemies plan sequences of moves, attacks and spells.
+- Native gamepad support for movement, combat and menu navigation, with radial shortcuts and vibration feedback.
+- New **Expert AI** for allies and enemies: plan sequences of moves, attacks and spells.
 - Redesigned HUD, character sheet, inventory, trading, dialogue, journal, maps,
   spell and skill panels, save/load menus, and display options.
 - Custom portraits imported during character creation or from your
@@ -26,7 +27,6 @@ Download the [installer](https://github.com/adraenor/arcanum-modern/releases/lat
 - Interactive voiced tutorial on a dedicated island
 - Zoom the world, pan with the keyboard, or use Follow Camera to move your character with WASD.
   Remap your keys and play in windowed, desktop fullscreen, or exclusive fullscreen mode.
-- Native gamepad support for movement, combat and menu navigation, with radial shortcuts and vibration feedback.
 - Inventory search, categories, equipment comparison, item details, stack
   transfers, and two banks of ten personal quick slots per controlled character.
 - Integrated **AID descriptions in English, French and Spanish** for the Arcanum
