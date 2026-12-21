@@ -67,6 +67,9 @@ static bool in_tig_exit;
 // 0x60F244
 static bool tig_active;
 
+// The window has input focus and is not minimized or hidden.
+static bool tig_foreground = true;
+
 // 0x739F34
 tig_timestamp_t tig_ping_timestamp;
 
@@ -152,13 +155,30 @@ void tig_ping(void)
 // 0x51F300
 void tig_set_active(bool is_active)
 {
+    // Mouse focus only: sound follows the application focus instead, so
+    // moving the pointer out of a focused window does not mute the game.
     tig_active = is_active;
     tig_mouse_set_active(is_active);
-    tig_sound_set_active(is_active);
 }
 
 // 0x51F320
 bool tig_get_active(void)
 {
     return tig_active;
+}
+
+void tig_set_foreground(bool is_foreground)
+{
+    if (tig_foreground == is_foreground) {
+        return;
+    }
+
+    tig_foreground = is_foreground;
+    tig_sound_set_active(is_foreground);
+    tig_debug_printf("TIG: window %s.\n", is_foreground ? "in foreground, sound resumed" : "in background, sound muted");
+}
+
+bool tig_get_foreground(void)
+{
+    return tig_foreground;
 }
