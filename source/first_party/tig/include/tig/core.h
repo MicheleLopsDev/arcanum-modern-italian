@@ -15,6 +15,8 @@ void tig_exit(void);
 void tig_ping(void);
 void tig_set_active(bool is_active);
 bool tig_get_active(void);
+void tig_set_foreground(bool is_foreground);
+bool tig_get_foreground(void);
 
 #ifdef __cplusplus
 }

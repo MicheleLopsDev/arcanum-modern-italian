@@ -174,7 +174,11 @@ void tig_message_ping(void)
     // Startup dialogs can consume window events outside this message loop.
     SDL_Window* window;
     if (tig_video_window_get(&window) == TIG_OK) {
-        bool active = SDL_GetMouseFocus() == window;
+        SDL_WindowFlags flags = SDL_GetWindowFlags(window);
+        bool foreground = (flags & SDL_WINDOW_INPUT_FOCUS) != 0
+            && (flags & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN)) == 0;
+        bool active = foreground && SDL_GetMouseFocus() == window;
+        if (foreground != tig_get_foreground()) tig_set_foreground(foreground);
         if (active != tig_get_active()) tig_set_active(active);
     }
 }

@@ -18,6 +18,10 @@ struct STREAM {
 
 static MIX_Mixer* mixer;
 
+// Master gain saved while the game is in the background.
+static float released_gain;
+static bool released;
+
 void AILCALL AIL_close_stream(HSTREAM stream)
 {
     MIX_DestroyTrack(stream->track);
@@ -27,11 +31,28 @@ void AILCALL AIL_close_stream(HSTREAM stream)
 
 int AILCALL AIL_digital_handle_reacquire(HDIGDRIVER drvr)
 {
+    (void)drvr;
+
+    if (mixer != NULL && released) {
+        MIX_SetMixerGain(mixer, released_gain);
+        released = false;
+    }
+
     return 1;
 }
 
+// Mute instead of pausing so tracks paused by the game, such as movie
+// audio, keep their own state.
 int AILCALL AIL_digital_handle_release(HDIGDRIVER drvr)
 {
+    (void)drvr;
+
+    if (mixer != NULL && !released) {
+        released_gain = MIX_GetMixerGain(mixer);
+        MIX_SetMixerGain(mixer, 0.0f);
+        released = true;
+    }
+
     return 1;
 }
 
