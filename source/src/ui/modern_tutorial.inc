@@ -141,19 +141,16 @@ bool modern_tutorial_active(void)
 
 static void tutorial_draw_invite(void)
 {
-    draw_menu_background();
-    float w=fminf(canvas_w-32,760), x=(canvas_w-w)/2;
-    const char* description=tr("Découvrez les spécificités d’Arcanum Renaissance par rapport au jeu de base. Rencontrez le garde et apprenez à voyager et à combattre ensemble.",
-        "Discover what makes Arcanum Renaissance different from the base game. Meet the guard and learn to travel and fight together.");
-    int rows=menu_paragraph(description,(SDL_FRect){0,0,w-48,0},0,GOLD);
-    float text_height=rows*text_line_height(), height=260+text_height, y=(canvas_h-height)/2;
-    menu_plaque((SDL_FRect){x,y,w,height},true,false);
-    centered(2,tr("Bienvenue sur l’île","Welcome to the island"),canvas_w/2,y+32,GOLD);
-    menu_paragraph(description,(SDL_FRect){x+24,y+85,w-48,text_height},0,GOLD);
-    menu_button((SDL_FRect){x+24,y+105+text_height,w-48,54},680,tr("Commencer le tutoriel","Start tutorial"),true);
-    float half=(w-60)/2;
-    menu_button((SDL_FRect){x+24,y+177+text_height,half,48},681,tr("Plus tard","Later"),true);
-    menu_button((SDL_FRect){x+36+half,y+177+text_height,half,48},682,tr("Ne plus proposer","Don’t ask again"),true);
+    StartupLine lines[]={
+        {tr("Bienvenue sur l’île","Welcome to the island"),MENU_IVORY,0},
+        {tr("Découvrez les spécificités d’Arcanum Renaissance par rapport au jeu de base. Rencontrez le garde et apprenez à voyager et à combattre ensemble.",
+            "Discover what makes Arcanum Renaissance different from the base game. Meet the guard and learn to travel and fight together."),MUTED,12},
+    };
+    SDL_FRect choices[3];
+    draw_startup_panel(lines,SDL_arraysize(lines),choices,SDL_arraysize(choices));
+    confirmation_button(choices[0],680,tr("Commencer le tutoriel","Start tutorial"),startup_key_choice);
+    confirmation_button(choices[1],681,tr("Plus tard","Later"),startup_key_choice);
+    confirmation_button(choices[2],682,tr("Ne plus proposer","Don’t ask again"),startup_key_choice);
 }
 
 // Preserve the module's normal start and override it only for a tutorial launch.
@@ -223,6 +220,7 @@ static bool tutorial_menu_tick(int type)
     if (type==MM_WINDOW_MAINMENU && tutorial_invite) {
         int choice=pending_action;
         pending_action=-1;
+        if (choice>=680 && choice<=682) startup_key_choice=-1;
         if (choice==680) tutorial_choose_controls();
         if (choice==681 || choice==682) {
             if (choice==682 && !tutorial_save_marker("dismissed-v1")) return true;

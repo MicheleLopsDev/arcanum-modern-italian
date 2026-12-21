@@ -29,14 +29,14 @@ static void confirmation_button_face(SDL_FRect rect,const char* label,bool hot,b
     button_label(MENU_BUTTON_FONT,label,ink,true,hot?UI_RED:MENU_IVORY);
 }
 
-static void confirmation_button(SDL_FRect rect,int action,const char* label)
+static void confirmation_button(SDL_FRect rect,int action,const char* label,int key_choice)
 {
     if(!confirmation_texture){menu_button(rect,action,label,true);return;}
     bool focus=gamepad.active && gamepad.enabled && gamepad.device && !pad_cursor_mode;
     int selected=pad_draw_context==pad_screen() && pad_focus_index>=0
         ?pad_focus_nodes[pad_focus_index].action:450;
     bool hot=focus?selected==action:inside(rect,mouse_x,mouse_y);
-    if(!focus && tutorial_choosing && tutorial_key_choice>=0)hot=tutorial_key_choice==action;
+    if(!focus && key_choice>=0)hot=key_choice==action;
     bool pressed=hot && pressed_action==action;
     confirmation_button_face(rect,label,hot,pressed);
     if(button_count<MAX_BUTTONS)buttons[button_count++]=(Button){rect,action,true};
@@ -79,6 +79,7 @@ static void draw_choice(const char* question,const char* left,const char* right)
     body.y=y+164+(extra-body.h)/2;
     text_paragraph(2,step,question,body,0,MENU_IVORY,true);
     float bw=fminf(256,(w-188)/2);
-    confirmation_button((SDL_FRect){cx-bw-12,y+212+extra,bw,64},450,left);
-    confirmation_button((SDL_FRect){cx+12,y+212+extra,bw,64},451,right);
+    int key_choice=tutorial_choosing?tutorial_key_choice:-1;
+    confirmation_button((SDL_FRect){cx-bw-12,y+212+extra,bw,64},450,left,key_choice);
+    confirmation_button((SDL_FRect){cx+12,y+212+extra,bw,64},451,right,key_choice);
 }

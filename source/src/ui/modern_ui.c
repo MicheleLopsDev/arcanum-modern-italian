@@ -2227,6 +2227,7 @@ bool modern_ui_confirm(const char* message)
     return confirmation_choice==1;
 }
 
+#include "modern_startup.inc"
 #include "modern_tutorial.inc"
 #include "modern_expert_prompt.inc"
 
@@ -3477,6 +3478,10 @@ static bool handle_ui_event(SDL_Event* event)
     if(!menu && (!visible() || (!hud && !journal))) return false;
     int ww,wh;SDL_GetWindowSize(window,&ww,&wh);
     if(ww<=0 || wh<=0) return false;
+    if(menu && (event->type==SDL_EVENT_MOUSE_MOTION || event->type==SDL_EVENT_MOUSE_BUTTON_DOWN)) {
+        startup_key_choice=-1;
+        if(tutorial_choosing)tutorial_key_choice=-1;
+    }
     if(event->type==SDL_EVENT_MOUSE_MOTION) {
         mouse_x=event->motion.x*canvas_w/ww;mouse_y=event->motion.y*canvas_h/wh;
         if(menu)menu_hover_sound(hit(mouse_x,mouse_y));
@@ -3510,9 +3515,9 @@ static bool handle_ui_event(SDL_Event* event)
     }
     if(menu) {
         MainMenuWindowType type=mainmenu_ui_window_type_get();
-        if(type==MM_WINDOW_MAINMENU && expert_invite && !confirming_menu && expert_prompt_event(event))return true;
+        if(type==MM_WINDOW_MAINMENU && !confirming_menu && !tutorial_choosing
+            && (expert_invite || tutorial_invite) && startup_key_event(event,expert_invite))return true;
         if(tutorial_choosing && !confirming_menu){
-            if(event->type==SDL_EVENT_MOUSE_MOTION)tutorial_key_choice=-1;
             if(event->type==SDL_EVENT_KEY_DOWN || event->type==SDL_EVENT_KEY_UP){
                 if(event->type==SDL_EVENT_KEY_DOWN && !event->key.repeat){
                     switch(event->key.scancode){
@@ -3526,13 +3531,6 @@ static bool handle_ui_event(SDL_Event* event)
                 }
                 return true;
             }
-        }
-        if(type==MM_WINDOW_MAINMENU && tutorial_invite && (event->type==SDL_EVENT_KEY_DOWN || event->type==SDL_EVENT_KEY_UP)) {
-            if(event->type==SDL_EVENT_KEY_DOWN && !event->key.repeat) {
-                if(event->key.scancode==SDL_SCANCODE_ESCAPE)pending_action=681;
-                if(event->key.scancode==SDL_SCANCODE_RETURN)pending_action=680;
-            }
-            return true;
         }
         if(background_editor && event->type==SDL_EVENT_TEXT_INPUT) {background_editor_text(event->text.text,false);return true;}
         if(background_editor && (event->type==SDL_EVENT_KEY_DOWN || event->type==SDL_EVENT_KEY_UP)) {

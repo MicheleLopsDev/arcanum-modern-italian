@@ -34,6 +34,7 @@ static int pad_screen(void)
 {
     int screen=mainmenu_ui_is_active()?100+mainmenu_ui_window_type_get():native_panel();
     if(journal)screen=20;
+    if(tutorial_invite && screen==100+MM_WINDOW_MAINMENU)screen=312;
     if(expert_invite)screen=311;
     if(tutorial_choosing)screen=310;
     if(confirming_menu)screen=300;
@@ -1129,7 +1130,9 @@ static void pad_draw(void)
     if(!gamepad.active || !gamepad.enabled || !gamepad.device)return;
     if(pad_radial || pad_binding.type){pad_draw_wheel();return;}
     bool modal=pad_modal();
-    if(modal && !((confirming_menu || tutorial_choosing) && confirmation_texture) && !pad_cursor_mode && pad_focus_index>=0) {
+    bool plaque_focus=confirmation_texture && (confirming_menu || tutorial_choosing || expert_invite
+        || (tutorial_invite && pad_draw_context==312));
+    if(modal && !plaque_focus && !pad_cursor_mode && pad_focus_index>=0) {
         SDL_FRect r=pad_focus_nodes[pad_focus_index].rect;
         r.x-=3;r.y-=3;r.w+=6;r.h+=6;outline(r,(SDL_Color){255,227,151,255});
         r.x-=1;r.y-=1;r.w+=2;r.h+=2;outline(r,GOLD);
