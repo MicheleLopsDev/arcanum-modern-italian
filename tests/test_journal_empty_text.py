@@ -7,6 +7,8 @@ import shlex
 import subprocess
 import tempfile
 
+from ui_utf8_fixture import SDL_UTF8_STUBS, append_utf8_source
+
 root = Path(__file__).resolve().parents[1]
 ui = root / 'source/src/ui'
 source = (ui / 'modern_ui.c').read_text(encoding='utf-8')
@@ -27,9 +29,9 @@ code = r'''
 #include <string.h>
 #include "modern_glyphs.h"
 #include "stb_truetype.h"
+''' + SDL_UTF8_STUBS + r'''
 
 typedef uint8_t Uint8;
-typedef uint32_t Uint32;
 typedef uint64_t Uint64;
 typedef struct {float x,y,w,h;} SDL_FRect;
 typedef struct {Uint8 r,g,b,a;} SDL_Color;
@@ -137,8 +139,9 @@ static SDL_Color menu_control_color(SDL_FRect r,bool a,bool b)
 enum {QUEST_STATE_COMPLETED, QUEST_STATE_BOTCHED, QUEST_STATE_MENTIONED};
 static const char* modern_logbook_state_label(int s){(void)s;return "";}
 '''
+code += append_utf8_source(ui)
 for name in ('make_font', 'text_measure', 'text_draw', 'add_line', 'wrap_text',
-             'fold', 'rebuild_book', 'update_geometry', 'draw_journal'):
+             'fold_search', 'fold_journal', 'rebuild_book', 'update_geometry', 'draw_journal'):
     code += '\n' + function(name)
 
 code += r'''
