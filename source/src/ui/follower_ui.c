@@ -13,6 +13,7 @@
 #include "game/gamelib.h"
 #include "game/hrp.h"
 #include "game/mes.h"
+#include "game/modern_diagnostic_log.h"
 #include "game/obj.h"
 #include "game/obj_pool.h"
 #include "game/object.h"
@@ -549,6 +550,17 @@ void follower_ui_exit(void)
     tig_font_destroy(follower_ui_drop_down_menu_item_highlighted_color);
 }
 
+static void follower_ui_log_party(const char* event)
+{
+    if (!party_selected && !party_detached_count) return;
+
+    char line[128];
+    snprintf(line, sizeof(line), "time_ms=%llu event=%s selected=%d detached=%d",
+        (unsigned long long)SDL_GetTicks(), event, party_selected != OBJ_HANDLE_NULL, party_detached_count);
+    modern_diagnostic_log_append("ArcanumModern/follower-events.log",
+        "ArcanumModern/follower-events.previous.log", line);
+}
+
 /**
  * Called when the game is being reset.
  *
@@ -556,20 +568,12 @@ void follower_ui_exit(void)
  */
 void follower_ui_reset(void)
 {
-    party_detached_count=0;party_selected=party_last_guide=OBJ_HANDLE_NULL;
-    int index;
-
+    follower_ui_log_party("party_reset");
+    party_detached_count = 0;
+    party_selected = party_last_guide = OBJ_HANDLE_NULL;
     follower_ui_visible = true;
-    follower_ui_followers_count = 0;
     follower_ui_top_index = 0;
-
-    for (index = 0; index < FOLLOWER_UI_BUTTON_COUNT; index++) {
-        tig_window_hide(follower_ui_windows[index]);
-    }
-
-    if (follower_ui_drop_down_menu_window != TIG_WINDOW_HANDLE_INVALID) {
-        follower_ui_drop_down_menu_destroy();
-    }
+    follower_ui_hide();
 }
 
 /**
@@ -1327,15 +1331,22 @@ void follower_ui_drop_down_menu_refresh(int highlighted_cmd)
 
 void follower_ui_hide(void)
 {
-    if (follower_ui_initialized) {
-        follower_ui_reset();
+    if (!follower_ui_initialized) return;
+
+    // The pause menu can save the game while the portraits are hidden.
+    follower_ui_followers_count = 0;
+    for (int index = 0; index < FOLLOWER_UI_BUTTON_COUNT; index++) {
+        tig_window_hide(follower_ui_windows[index]);
     }
+    follower_ui_drop_down_menu_destroy();
+    follower_ui_log_party("panel_hide");
 }
 
 void follower_ui_show(void)
 {
     if (follower_ui_initialized) {
         follower_ui_refresh();
+        follower_ui_log_party("panel_show");
     }
 }
 

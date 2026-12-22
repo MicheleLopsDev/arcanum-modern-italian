@@ -163,22 +163,20 @@ impl Controls {
             }
             return;
         }
-        if matches!(action, "github" | "releases") {
-            let url = if action == "github" {
-                REPOSITORY_URL
-            } else {
-                RELEASES_URL
-            };
-            let opener = if cfg!(target_os = "macos") {
-                "open"
-            } else {
-                "xdg-open"
-            };
-            thread::spawn(move || {
-                let _ = Command::new(opener).arg(url).status();
-            });
-        }
-        self.action(action);
+        let url = match action {
+            "github" => REPOSITORY_URL,
+            "releases" => RELEASES_URL,
+            "discord" => DISCORD_URL,
+            _ => return self.action(action),
+        };
+        let opener = if cfg!(target_os = "macos") {
+            "open"
+        } else {
+            "xdg-open"
+        };
+        thread::spawn(move || {
+            let _ = Command::new(opener).arg(url).status();
+        });
     }
 }
 

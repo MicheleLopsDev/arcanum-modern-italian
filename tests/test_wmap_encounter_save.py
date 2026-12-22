@@ -22,6 +22,7 @@ def extract(pattern):
 
 code = r'''
 #include <assert.h>
+#include <limits.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -107,8 +108,33 @@ static void round_trip(int count)
     printf("%d-entry round trip passed\n", count);
 }
 
+static void legacy_duplicate_keys(void)
+{
+    WmapRndEncounterTableEntry entries[] = {
+        { .message_num = 50000, .trigger_cnt = 2 },
+        { .message_num = 50000, .trigger_cnt = 3 },
+        { .message_num = 50000, .trigger_cnt = 0 },
+    };
+    WmapRndEncounterTable table = { .num_entries = 3, .entries = entries };
+    wmap_rnd_num_encounter_tables = 1;
+    wmap_rnd_encounter_tables = &table;
+    TigFile stream = { 0 };
+    assert(wmap_rnd_save(&stream));
+
+    // Reload into the corrected table, with a stale count from a previous game.
+    entries[1].message_num = 50001;
+    entries[2].message_num = 50002;
+    entries[2].trigger_cnt = 9;
+    GameLoadInfo load = { .stream = &stream };
+    assert(wmap_rnd_load(&load));
+    assert(stream.read == stream.written);
+    assert(entries[0].trigger_cnt == 5);
+    assert(entries[1].trigger_cnt == 0 && entries[2].trigger_cnt == 0);
+}
+
 int main(void)
 {
+    legacy_duplicate_keys();
     round_trip(0);
     round_trip(1);
     round_trip(2);

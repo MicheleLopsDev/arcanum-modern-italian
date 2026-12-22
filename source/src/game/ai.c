@@ -433,8 +433,8 @@ bool sub_4A8570(Ai* ai)
         if (!anim_is_current_goal_type(ai->obj, AG_ANIMATE_STUNNED, NULL)) {
             critter_flags &= ~OCF_STUNNED;
             obj_field_int32_set(ai->obj, OBJ_F_CRITTER_FLAGS, critter_flags);
-            return false;
         }
+        return false;
     }
 
     if (critter_is_unconscious(ai->obj)) {
@@ -784,7 +784,7 @@ bool ai_look_for_item_func(int64_t obj, unsigned int flags)
             && item_check_insert(node->obj, obj, NULL) == ITEM_CANNOT_OK) {
             dist = object_dist(obj, node->obj);
             if (nearest_obj == OBJ_HANDLE_NULL
-                || nearest_dist < dist) {
+                || dist < nearest_dist) {
                 nearest_obj = node->obj;
                 nearest_dist = dist;
             }
@@ -2357,15 +2357,13 @@ bool ai_is_stronger(int64_t attacker_obj, int64_t target_obj)
     target_level = stat_level_get(target_obj, STAT_LEVEL);
     attacker_level = stat_level_get(attacker_obj, STAT_LEVEL);
 
-    if (target_level < 20 && target_level >= attacker_level + 10) {
-        return true;
-    } else if (target_level < 40 && target_level >= attacker_level + 5) {
-        return true;
-    } else if (target_level >= attacker_level) {
-        return true;
+    if (target_level < 20) {
+        return target_level >= attacker_level + 10;
     }
-
-    return false;
+    if (target_level < 40) {
+        return target_level >= attacker_level + 5;
+    }
+    return target_level >= attacker_level;
 }
 
 // 0x4ABF10
@@ -2547,7 +2545,7 @@ void ai_action_perform_non_combat(Ai* ai)
                 obj_field_int32_set(ai->obj, OBJ_F_NPC_FLAGS, npc_flags);
 
                 if (ai_float_line_func != NULL && critter_is_active(ai->obj)) {
-                    dialog_copy_npc_warning_follow_msg(ai->obj, ai->leader_obj, rc, str, &speech_id);
+                    dialog_copy_npc_wont_follow_msg(ai->obj, ai->leader_obj, rc, str, &speech_id);
                     ai_float_line_func(ai->obj, ai->leader_obj, str, speech_id);
                 }
             } else if ((npc_flags & ONF_CHECK_LEADER) != 0) {
@@ -2611,6 +2609,7 @@ void ai_action_perform_combat(Ai* ai)
         npc_flags |= ONF_BACKING_OFF;
         npc_flags |= ONF_CHECK_GRENADE;
         obj_field_int32_set(ai->obj, OBJ_F_NPC_FLAGS, npc_flags);
+        ai_action_perform_baking_off(ai);
     } else if (!ai_use_grenade(ai, distance)) {
         anim_goal_attack_ex(ai->obj, ai->danger_source, ai->sound_id);
     }
@@ -3334,8 +3333,10 @@ int ai_check_follow(int64_t npc_obj, int64_t pc_obj, bool ignore_charisma_limits
         }
     }
 
-    if (basic_skill_training_get(pc_obj, BASIC_SKILL_PERSUATION) >= TRAINING_MASTER) {
-        return AI_FOLLOW_OK;
+    // The speaker makes the pitch. The leader still owns the party and its capacity.
+    int64_t speaker = player_is_local_pc_obj(pc_obj) ? dialog_speaker_for_npc(npc_obj) : OBJ_HANDLE_NULL;
+    if (basic_skill_training_get(speaker ? speaker : pc_obj, BASIC_SKILL_PERSUATION) >= TRAINING_MASTER) {
+        goto check_charisma;
     }
 
     leader_obj = critter_leader_get(npc_obj);
@@ -3371,6 +3372,7 @@ int ai_check_follow(int64_t npc_obj, int64_t pc_obj, bool ignore_charisma_limits
         return AI_FOLLOW_LOW_LEVEL;
     }
 
+check_charisma:
     if (!ignore_charisma_limits && !critter_followers_unlimited(pc_obj)) {
         pc_max_followers = stat_level_get(pc_obj, STAT_MAX_FOLLOWERS);
         if (pc_max_followers == 0) {
@@ -3601,7 +3603,7 @@ void ai_calc_party_size_and_level_internal(int64_t obj, int* cnt_ptr, int* lvl_p
     node = objects.head;
     while (node != NULL) {
         *cnt_ptr += 1;
-        *lvl_ptr += stat_level_get(obj, STAT_LEVEL);
+        *lvl_ptr += stat_level_get(node->obj, STAT_LEVEL);
         node = node->next;
     }
 
@@ -3755,7 +3757,8 @@ int ai_check_use_skill(int64_t source_obj, int64_t target_obj, int64_t item_obj,
 
         if (target_obj == OBJ_HANDLE_NULL
             || !obj_type_is_critter(obj_field_int32_get(target_obj, OBJ_F_TYPE))
-            || (obj_field_int32_get(target_obj, OBJ_F_CRITTER_FLAGS) & (OCF_UNDEAD | OCF_MECHANICAL)) != 0) {
+            || (source_obj != OBJ_HANDLE_NULL
+                && (obj_field_int32_get(source_obj, OBJ_F_CRITTER_FLAGS) & (OCF_UNDEAD | OCF_MECHANICAL)) != 0)) {
             return AI_USE_SKILL_BAD_TARGET;
         }
 

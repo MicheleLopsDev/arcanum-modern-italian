@@ -394,6 +394,8 @@ no original game data in its standard packages.
   based on Grand Fix by Double G (Gentle_Giant) and eml78, with Thorn’s Mini Fix.
 - [Ukrainian pack](https://github.com/ginkokun/arcanum-renaissance-ukrainian-pack) by ginkokun,
   based on [Arcanum UA](https://github.com/lu4nik/arcanum-ua) by Artem Sylchuk (lu4nik), CC BY-NC-SA 4.0.
+- [Italian pack](https://github.com/MicheleLopsDev/arcanum-renaissance-italian-pack) by Tommaso (Sololuminoso),
+  based on his [arcanum-traduzione](https://github.com/Sololuminoso/arcanum-traduzione) project.
 - **Noto fonts**: [SIL Open Font License](game/modern-ui/FONT-LICENSE.txt).
 - **FFmpeg**: LGPL 2.1 or later. Runtime packages include license notices;
   matching dependency sources and build scripts are distributed as separate

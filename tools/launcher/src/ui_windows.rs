@@ -37,6 +37,7 @@ const GITHUB: i32 = 113;
 const RELEASES: i32 = 114;
 const PACK: i32 = 115;
 const EMAIL_LABEL: i32 = 120;
+const DISCORD: i32 = 121;
 const PACK_ACTIONS: [&str; 5] = ["previous", "next", "apply", "remove", "refresh"];
 const GOLD: u32 = 0x9fcef1;
 const MUTED: u32 = 0x83999e;
@@ -77,6 +78,7 @@ struct Window {
     title_font: HFONT,
     small_font: HFONT,
     brush: HBRUSH,
+    discord: HICON,
     background: Background,
     ui: RefCell<Controls>,
     labels: RefCell<HashMap<i32, String>>,
@@ -91,6 +93,9 @@ thread_local! { static ACTIVE:RefCell<Option<Rc<Window>>>=const{RefCell::new(Non
 impl Drop for Window {
     fn drop(&mut self) {
         unsafe {
+            if !self.discord.is_null() {
+                DestroyIcon(self.discord);
+            }
             for h in [self.font, self.title_font, self.small_font, self.brush] {
                 DeleteObject(h);
             }
@@ -172,6 +177,11 @@ impl Window {
             self.ui.borrow().prefs.auto_play as usize,
             0,
         );
+        if !self.discord.is_null() {
+            let discord = button(DISCORD, 442, 33, 34, 28)?;
+            // The owner-drawn icon still needs a name for screen readers.
+            SetWindowTextW(discord, wide("Discord").as_ptr());
+        }
         button(LANGUAGE, 486, 33, 331, 28)?;
         for (i, (x, w)) in [(82, 61), (151, 61), (220, 202), (430, 162), (600, 218)]
             .into_iter()
@@ -334,11 +344,11 @@ impl Window {
                 MessageBoxW(self.hwnd, wide(&text).as_ptr(), wide(&title).as_ptr(), 0);
                 return;
             }
-            RELEASES | GITHUB => {
-                let url = if id == RELEASES {
-                    RELEASES_URL
-                } else {
-                    REPOSITORY_URL
+            RELEASES | GITHUB | DISCORD => {
+                let url = match id {
+                    RELEASES => RELEASES_URL,
+                    DISCORD => DISCORD_URL,
+                    _ => REPOSITORY_URL,
                 };
                 ShellExecuteW(
                     self.hwnd,
@@ -384,13 +394,24 @@ impl Window {
         let border = CreateSolidBrush(0x5c829c);
         FrameRect(item.hDC, &r, border);
         DeleteObject(border);
-        let label = Self::label(&self.ui.borrow(), item.CtlID as i32);
-        let tint = if item.itemState & 4 != 0 {
-            0x677477
+        if item.CtlID == DISCORD as u32 {
+            let (w, h) = (self.s(20), self.s(15));
+            DrawIconEx(
+                item.hDC,
+                (r.right - w) / 2,
+                (r.bottom - h) / 2,
+                self.discord,
+                w,
+                h,
+                0,
+                null_mut(),
+                DI_NORMAL,
+            );
         } else {
-            GOLD
-        };
-        Self::text(item.hDC, &label, r, self.font, tint, DT_CENTER | DT_VCENTER);
+            let label = Self::label(&self.ui.borrow(), item.CtlID as i32);
+            let tint = if item.itemState & 4 != 0 { 0x677477 } else { GOLD };
+            Self::text(item.hDC, &label, r, self.font, tint, DT_CENTER | DT_VCENTER);
+        }
         if item.itemState & 0x10 != 0 {
             r.left += 4;
             r.top += 4;
@@ -606,8 +627,22 @@ unsafe fn create_window(app: &Arc<App>, prefs: Preferences) -> Result<Rc<Window>
             wide("Segoe UI").as_ptr(),
         )
     };
+    // CreateIconFromResourceEx expects DWORD-aligned resource bytes.
+    #[repr(C, align(4))]
+    struct IconData<const N: usize>([u8; N]);
+    let png = IconData(*include_bytes!("../assets/discord.png"));
+    let discord = CreateIconFromResourceEx(
+        png.0.as_ptr(),
+        png.0.len() as u32,
+        1,
+        0x00030000,
+        64,
+        48,
+        LR_DEFAULTCOLOR,
+    );
     Ok(Rc::new(Window {
         hwnd,
+        discord,
         scale,
         background,
         font: font(16.),
@@ -635,11 +670,17 @@ unsafe fn message_loop(window: &Window) -> Result<()> {
             -1 => return Err(io::Error::last_os_error().into()),
             _ => {}
         }
-        // Enter in the single-line field must not trigger the default Play command.
-        if msg.message == WM_KEYDOWN && msg.wParam == VK_RETURN as usize
-            && msg.hwnd == window.control(EMAIL)
-        {
-            continue;
+        if msg.message == WM_KEYDOWN && msg.wParam == VK_RETURN as usize {
+            // Avoid dispatching the default Play command from these controls.
+            if msg.hwnd == window.control(EMAIL) {
+                continue;
+            }
+            if !window.discord.is_null() && msg.hwnd == window.control(DISCORD) {
+                if msg.lParam & (1 << 30) == 0 {
+                    window.command(DISCORD);
+                }
+                continue;
+            }
         }
         if IsDialogMessageW(window.hwnd, &msg) == 0 {
             TranslateMessage(&msg);

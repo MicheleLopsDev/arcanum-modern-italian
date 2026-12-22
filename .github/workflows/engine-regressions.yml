@@ -40,6 +40,14 @@ jobs:
             /tools/language-packs/
             /tools/launcher/src/
             /tests/
+      - name: Check gameplay and combat parity with Arcanum 1.0.7.4
+        if: ${{ !cancelled() }}
+        run: |
+          python3 tests/test_ce_gameplay_parity.py
+          python3 tests/test_party_reaction.py
+          python3 tests/test_follower_limit.py
+          python3 tests/test_ce_combat_parity.py
+          python3 tests/test_combat_resources.py
       - name: Check Expert turn-based and real-time planning
         run: python3 tests/test_expert_ai.py
       - name: Check controller steering, keyboard handoff and HUD visibility
@@ -55,6 +63,7 @@ jobs:
         run: |
           python3 tests/test_combat_click.py
           python3 tests/test_backstab.py
+          python3 tests/test_dodge.py
           python3 tests/test_gamepad_target.py
           python3 tests/test_combat_exit.py
           python3 tests/test_companion_movement.py
@@ -85,6 +94,9 @@ jobs:
         run: |
           python3 tests/test_background_names.py
           python3 tests/test_sheet_labels.py
+      - name: Check compact tactical log caption
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_tactical_log_label.py
       - name: Check UTF-8 gamebook text
         if: ${{ !cancelled() }}
         run: |
@@ -101,12 +113,18 @@ jobs:
       - name: Check UTF-8 Classic text
         if: ${{ !cancelled() }}
         run: python3 tests/test_classic_utf8.py
+      - name: Check UTF-8 text field editing
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_textedit_utf8.py
       - name: Check Modern paragraph line endings
         if: ${{ !cancelled() }}
         run: python3 tests/test_modern_paragraph.py
       - name: Check that Modern journal empty messages fit on the page
         if: ${{ !cancelled() }}
         run: python3 tests/test_journal_empty_text.py
+      - name: Check UTF-8 Modern journal search
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_journal_search_utf8.py
       - name: Check bounded main menu text copies
         if: ${{ !cancelled() }}
         run: python3 tests/test_mainmenu_text_copy.py
@@ -127,6 +145,7 @@ jobs:
         run: |
           python3 tests/test_save_menu.py
           python3 tests/test_party_grouping.py
+          python3 tests/test_follower_references.py
           python3 tests/test_party_distance.py
           python3 tests/test_party_combat.py
           python3 tests/test_combat_defaults.py

@@ -1856,7 +1856,7 @@ int critter_adjust_xp_gain(int64_t obj, int amount)
     int64_t adjusted = amount;
     switch (gamelib_game_difficulty_get()) {
     case GAME_DIFFICULTY_EASY: adjusted += adjusted / 2; break;
-    case GAME_DIFFICULTY_HARD: adjusted -= adjusted / 2; break;
+    case GAME_DIFFICULTY_HARD: adjusted -= adjusted / 4; break;
     }
     adjusted = SDL_min((int64_t)2000000000, SDL_max((int64_t)-2000000000, adjusted));
     return modern_progression_gain(effect_adjust_xp_gain(obj, (int)adjusted));

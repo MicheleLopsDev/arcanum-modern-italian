@@ -12,6 +12,11 @@
 #include <string.h>
 
 static SDL_Renderer* renderer;
+// White Discord symbol from https://discord.com/branding, shared with Win32.
+extern const unsigned char modern_discord_png[];
+extern const size_t modern_discord_png_size;
+static SDL_Texture* discord_icon;
+static const SDL_FRect discord_button = {442,33,34,28};
 enum { FONT_SIZE = 512, FONT_HEIGHT = 19, LATIN_FIRST = 0x20, LATIN_EXT_FIRST = 0x0100,
     LATIN_COUNT = LATIN_EXT_FIRST - LATIN_FIRST, LATIN_EXT_COUNT = 0x80,
     CYRILLIC_FIRST = 0x0400, CYRILLIC_COUNT = 0x92 };
@@ -42,7 +47,7 @@ static const char* const default_labels[LABEL_COUNT][3] = {
     {"Privacy", "Confidentialité", "Privacidad"},
     {"You like it? Star it on GitHub!", "Ça vous plaît ? Une étoile sur GitHub !", "¿Te gusta? ¡Dale una estrella en GitHub!"},
 };
-enum { MESSAGE = 5, EMAIL, SEND, PRIVACY, GITHUB, FEEDBACK_COUNT };
+enum { MESSAGE = 5, EMAIL, SEND, PRIVACY, GITHUB, DISCORD, FEEDBACK_COUNT = GITHUB + 1 };
 static char feedback_text[8001], feedback_email[1025];
 static const char* email_label;
 static SDL_FRect email_field = {370,427,448,26};
@@ -396,6 +401,11 @@ static void draw(void)
         chrome_button(privacy_button,LABEL_PRIVACY,focus_item==PRIVACY,1);
         chrome_button(github_button,LABEL_GITHUB,focus_item==GITHUB,1);
     }
+    if (discord_icon) {
+        button(discord_button, "", focus_item == DISCORD, 1);
+        SDL_FRect icon = {discord_button.x + 7, discord_button.y + 6, 20, 15};
+        SDL_RenderTexture(renderer, discord_icon, NULL, &icon);
+    }
     button(play_button,play_text?play_text:"Play",focus_item==0,playable);button(language_button,picker_pending?picker_cancel:picker_caption,focus_item==2,picker_pending||picker_enabled);
     if(*picker_status && !picker_tab) {
         SDL_Rect clip={82,208,736,28};SDL_SetRenderClipRect(renderer,&clip);
@@ -594,6 +604,7 @@ static void write_hex(const char* field)
 
 static void community_action(int item,const char* path,SDL_Window* window)
 {
+    if(item==DISCORD){action("discord");return;}
     if(item==3){action("news");return;}if(item==4){action("feedback");return;}
     if(packs_tab){if(item>=5&&item<10&&closable)action(pack_actions[item-5]);return;}
     if(!feedback_tab){if(item==5)action("releases");return;}
@@ -652,12 +663,13 @@ static SDL_Texture* font_atlas(const void* data, int first, int count, stbtt_bak
 int main(int argc,char** argv)
 {
     bool check_picker = argc==5 && strcmp(argv[4],"--check-picker")==0;
+    bool check_discord = argc==5 && strcmp(argv[4],"--check-discord")==0;
     bool check_feedback = argc==5 && strcmp(argv[4],"--check-feedback")==0;
     bool fit = argc>=6 && strcmp(argv[4],"--check-label-fit")==0;
     bool sequence = fit || (argc>=6 && strcmp(argv[4],"--check-label-states")==0);
     int next_state=5;
     const char* state_path=argv[1];
-    bool check = check_picker || check_feedback || sequence || (argc==5 && strcmp(argv[4],"--check-render")==0);
+    bool check = check_picker || check_feedback || check_discord || sequence || (argc==5 && strcmp(argv[4],"--check-render")==0);
     if(argc!=4 && !check)return 2;
     if(!SDL_Init(SDL_INIT_VIDEO)){fprintf(stderr,"%s\n",SDL_GetError());return 1;}
     SDL_Rect usable={0,0,1000,760};SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(),&usable);
@@ -667,6 +679,16 @@ int main(int argc,char** argv)
     SDL_SetRenderLogicalPresentation(renderer,900,620,SDL_LOGICAL_PRESENTATION_LETTERBOX);
     int w,h,channels;unsigned char* image=stbi_load(argv[2],&w,&h,&channels,4);if(!image)return 1;
     SDL_Surface* surface=SDL_CreateSurfaceFrom(w,h,SDL_PIXELFORMAT_RGBA32,image,w*4);background=SDL_CreateTextureFromSurface(renderer,surface);SDL_DestroySurface(surface);stbi_image_free(image);
+    image = stbi_load_from_memory(modern_discord_png, (int)modern_discord_png_size, &w, &h, &channels, 4);
+    if (image) {
+        surface = SDL_CreateSurfaceFrom(w, h, SDL_PIXELFORMAT_RGBA32, image, w*4);
+        if (surface) {
+            discord_icon = SDL_CreateTextureFromSurface(renderer, surface);
+            SDL_DestroySurface(surface);
+        }
+        stbi_image_free(image);
+    }
+    if (check && !discord_icon) return 1;
     size_t size;void* font_data=SDL_LoadFile(argv[3],&size);if(!font_data)return 1;
     stbtt_fontinfo info;
     if (!stbtt_InitFont(&info, font_data, 0)) { SDL_free(font_data); return 1; }
@@ -711,6 +733,24 @@ int main(int argc,char** argv)
         }
     }
     bool running=true;while(running){read_state(state_path);SDL_Event event;
+        if (check_discord) {
+            focus_item = 1;
+            SDL_Event events[] = {
+                { .key = { .type = SDL_EVENT_KEY_DOWN, .key = SDLK_TAB } },
+                { .key = { .type = SDL_EVENT_KEY_DOWN, .key = SDLK_RETURN } },
+                { .key = { .type = SDL_EVENT_KEY_DOWN, .key = SDLK_RETURN, .repeat = true } },
+                { .key = { .type = SDL_EVENT_KEY_DOWN, .key = SDLK_SPACE } },
+                { .key = { .type = SDL_EVENT_KEY_DOWN, .key = SDLK_SPACE, .repeat = true } },
+                { .key = { .type = SDL_EVENT_KEY_DOWN, .key = SDLK_TAB } },
+                { .key = { .type = SDL_EVENT_KEY_DOWN, .key = SDLK_RETURN } },
+                { .button = { .type = SDL_EVENT_MOUSE_BUTTON_UP, .button = SDL_BUTTON_LEFT, .windowID = SDL_GetWindowID(window) } },
+            };
+            SDL_MouseButtonEvent* click = &events[SDL_arraysize(events) - 1].button;
+            if (!SDL_RenderCoordinatesToWindow(renderer, 459, 47, &click->x, &click->y)) return 1;
+            for (size_t i = 0; i < SDL_arraysize(events); i++) {
+                if (!SDL_PushEvent(&events[i])) return 1;
+            }
+        }
         if(fit) {
             // Route a hidden-window synthetic click through the real hit test.
             SDL_Event click={.type=SDL_EVENT_MOUSE_BUTTON_UP};
@@ -729,6 +769,7 @@ int main(int argc,char** argv)
                 if (inside(play_button,x,y) && playable) action("play");
                 else if (inside(offer ? install_button : auto_button,x,y)) action("auto");
                 else if (inside(language_button,x,y)) activate_language();
+                else if (discord_icon && inside(discord_button,x,y)) item=DISCORD;
                 else if (inside(news_tab,x,y)) item=3;
                 else if (inside(feedback_tab_button,x,y)) item=4;
                 else if (packs_tab) {
@@ -747,9 +788,29 @@ int main(int argc,char** argv)
                 }
             }
             else if(event.type==SDL_EVENT_KEY_DOWN){
-                if (feedback_tab && focus_item == SEND && event.key.repeat &&
+                if ((focus_item == DISCORD || (feedback_tab && focus_item == SEND)) && event.key.repeat &&
                     (event.key.key == SDLK_RETURN || event.key.key == SDLK_SPACE)) continue;
-                switch(event.key.key){case SDLK_ESCAPE:if(closable){action("quit");running=false;}break;case SDLK_TAB:focus_item=(focus_item+1)%(packs_tab?10:feedback_tab?FEEDBACK_COUNT:6);break;case SDLK_RETURN:case SDLK_SPACE:if(focus_item==0){if(playable)action("play");}else if(focus_item==1)action("auto");else community_action(focus_item,argv[1],window);break;case SDLK_DOWN:scroll_line++;break;case SDLK_UP:if(scroll_line>0)scroll_line--;break;case SDLK_PAGEDOWN:scroll_line+=6;break;case SDLK_PAGEUP:scroll_line-=6;if(scroll_line<0)scroll_line=0;break;}}
+                switch (event.key.key) {
+                case SDLK_ESCAPE:
+                    if (closable) { action("quit"); running=false; }
+                    break;
+                case SDLK_TAB:
+                    if (focus_item == 1 && discord_icon) focus_item = DISCORD;
+                    else if (focus_item == DISCORD) focus_item = 2;
+                    else focus_item = (focus_item+1) % (packs_tab ? 10 : feedback_tab ? FEEDBACK_COUNT : 6);
+                    break;
+                case SDLK_RETURN:
+                case SDLK_SPACE:
+                    if (focus_item == 0) { if (playable) action("play"); }
+                    else if (focus_item == 1) action("auto");
+                    else community_action(focus_item, argv[1], window);
+                    break;
+                case SDLK_DOWN: scroll_line++; break;
+                case SDLK_UP: if (scroll_line > 0) scroll_line--; break;
+                case SDLK_PAGEDOWN: scroll_line += 6; break;
+                case SDLK_PAGEUP: scroll_line = SDL_max(0, scroll_line - 6); break;
+                }
+            }
         }
         draw();
         if(check) {
@@ -760,5 +821,6 @@ int main(int argc,char** argv)
         }
         SDL_RenderPresent(renderer);SDL_Delay(33);
     }
+    if (discord_icon) SDL_DestroyTexture(discord_icon);
     SDL_DestroyTexture(cyrillic_font);SDL_DestroyTexture(font);SDL_DestroyTexture(background);SDL_DestroyRenderer(renderer);SDL_DestroyWindow(window);SDL_Quit();return 0;
 }
