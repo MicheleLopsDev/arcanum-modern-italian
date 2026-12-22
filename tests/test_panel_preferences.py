@@ -19,12 +19,13 @@ toggle = panels[panels.index("    if(p==2 && action>=2400"):panels.index("    if
 code = r'''
 #include <assert.h>
 #include <stdbool.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <strings.h>
 #include <string.h>
 #define SDL_strcasecmp strcasecmp
 #define SDL_getenv getenv
-#define SDL_RenamePath(from,to) (rename(from,to)==0)
+static bool SDL_RenamePath(const char* from, const char* to) { return rename(from, to) == 0; }
 #include "game/text_encoding_selection.h"
 
 typedef struct { int cap, rate; } ProgressionRules;
