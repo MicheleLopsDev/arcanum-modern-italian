@@ -1,6 +1,6 @@
 {
   "format": 2,
-  "revision": 1,
+  "revision": 2,
   "packs": [
     {
       "format": 1,
@@ -96,7 +96,7 @@
       "name": "Italiano",
       "author": "Sololuminoso (fan-made Italian translation for Arcanum Renaissance)",
       "license": "GPL-3.0-or-later; AID descriptions under MIT (see notices/gpl3.txt, notices/credits.txt and notices/aid-mit.txt)",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "minimum": "2.6.0",
       "maximum": "2.99.99",
       "editions": [
@@ -109,8 +109,8 @@
       ],
       "encoding": "utf-8",
       "repo": "MicheleLopsDev/arcanum-renaissance-italian-pack",
-      "asset": "arcanum-it-1.0.2.zip",
-      "sha256": "96d45add6eb0ff9802ac5c1089dd3e5c7ac83148096066eae463e2dd1b712df6"
+      "asset": "arcanum-it-1.0.3.zip",
+      "sha256": "e6bdfc216a186e77a1fa067ee41ab376d7d7eaefb7a2a980155a028f1617770c"
     }
   ]
 }
