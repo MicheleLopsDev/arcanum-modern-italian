@@ -90,13 +90,18 @@ kbd{font:inherit;border:1px solid #966d43;padding:0 .27em}
 .lead,.more{max-width:720px;text-align:center;margin:24px auto 0}
 .languages{text-align:center;margin:32px auto 0}
 .languages h3{font-size:19px}
+.language-key,.language-key span,.formats{display:flex;align-items:center;justify-content:center;gap:6px}
+.language-key{gap:24px;color:#dacbb6;font-size:16px}
+.formats{display:inline-flex;vertical-align:middle;gap:4px;margin-left:2px}
+.languages svg{width:18px;height:18px;color:var(--gold);filter:drop-shadow(0 1px 2px #000)}
+@media(max-width:640px){.formats{display:flex;margin:4px 0 0;gap:6px}}
 .languages ul{list-style:none;padding:0;display:grid;grid-template-columns:repeat(5,1fr);max-width:580px;margin:17px auto 10px;font-size:clamp(13px,3.8vw,18px)}
 .languages li:before{content:"";display:block;width:clamp(45px,11vw,66px);aspect-ratio:1;margin:0 auto 6px;background:url(/media/languages.webp) 0 center/505% auto no-repeat;filter:drop-shadow(0 3px 4px #000)}
 .languages li:nth-child(2):before{background-position:25% center}
 .languages li:nth-child(3):before{background-position:50% center}
 .languages li:nth-child(4):before{background-position:75% center}
 .languages li:nth-child(5):before{background-position:100% center}
-.languages small{display:block;color:var(--gold);line-height:1.2;font-size:clamp(12px,3vw,15px);font-style:italic}
+.languages small{display:block;margin-top:5px;color:var(--gold);line-height:1.2;font-size:clamp(12px,3vw,15px);font-style:italic}
 .languages a{font-size:16px}
 .downloads,.questions{max-width:1040px;margin:auto}
 .downloads{margin-top:38px;border-bottom:1px solid var(--line)}
