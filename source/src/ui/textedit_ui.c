@@ -11,6 +11,7 @@ static bool textedit_ui_configured_utf8(void);
 static int textedit_ui_char_width(const char* str, int available);
 static int textedit_ui_next(int pos);
 static int textedit_ui_prev(int pos);
+static void textedit_ui_snap(void);
 static void textedit_ui_replace(int old_width, const char* str, int new_width);
 static bool textedit_ui_validate(char ch);
 
@@ -259,6 +260,25 @@ int textedit_ui_prev(int pos)
 }
 
 /**
+ * Moves the cursor to the start of the character it is inside of. This happens
+ * when a deletion joins stray bytes into a complete character, or when the text
+ * is replaced.
+ */
+void textedit_ui_snap(void)
+{
+    int offset;
+
+    for (offset = 1; offset <= 3 && offset <= textedit_ui_pos; offset++) {
+        if (textedit_ui_char_width(&(textedit_ui_current_textedit->buffer[textedit_ui_pos - offset]),
+                textedit_ui_len - textedit_ui_pos + offset)
+            > offset) {
+            textedit_ui_pos -= offset;
+            break;
+        }
+    }
+}
+
+/**
  * Replaces `old_width` bytes at the cursor with `new_width` bytes from `str`.
  */
 void textedit_ui_replace(int old_width, const char* str, int new_width)
@@ -330,6 +350,7 @@ bool textedit_ui_process_message(TigMessage* msg)
                 // Delete character after cursor.
                 if (textedit_ui_pos < textedit_ui_len) {
                     textedit_ui_replace(textedit_ui_next(textedit_ui_pos) - textedit_ui_pos, "", 0);
+                    textedit_ui_snap();
                 }
                 break;
             case SDLK_BACKSPACE:
@@ -338,6 +359,7 @@ bool textedit_ui_process_message(TigMessage* msg)
                     pos = textedit_ui_pos;
                     textedit_ui_pos = textedit_ui_prev(pos);
                     textedit_ui_replace(pos - textedit_ui_pos, "", 0);
+                    textedit_ui_snap();
                 }
                 break;
             case SDLK_TAB:
@@ -473,6 +495,14 @@ void textedit_ui_restore(void)
 {
     if (textedit_ui_current_textedit != NULL) {
         strcpy(textedit_ui_current_textedit->buffer, textedit_ui_backup);
+
+        // Keep the cursor in place when it is still inside the restored text.
+        textedit_ui_len = (int)strlen(textedit_ui_current_textedit->buffer);
+        if (textedit_ui_pos > textedit_ui_len) {
+            textedit_ui_pos = textedit_ui_len;
+        }
+        textedit_ui_snap();
+
         if (textedit_ui_current_textedit != NULL) {
             textedit_ui_current_textedit->on_change(textedit_ui_current_textedit);
         }
