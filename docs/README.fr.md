@@ -16,9 +16,9 @@ Utilisez votre exemplaire français ou anglais d’**Arcanum 1.0.7.4**. Fermez l
 
 **Édition française** — Le jeu utilise directement vos textes et vos voix. Aucun pack à installer.
 
-**Édition anglaise** — Installez l’UAP 2.0.2 et les correctifs 1.2.0 depuis le lanceur. Si votre système est en français, le lanceur vous propose le [pack français](https://github.com/adraenor/arcanum-renaissance-french-pack) avec les textes et les voix de la campagne. Vous pouvez aussi le choisir dans **Game language** avec **Français · Download & select**.
+**Édition anglaise** — Installez l’UAP 2.0.2 et les correctifs 1.2.0 depuis le lanceur. Si votre système est en français, le lanceur vous propose le [pack français](https://github.com/adraenor/arcanum-renaissance-french-pack) avec les textes et les voix de la campagne. Vous pouvez aussi le choisir dans **Langue du jeu** : choisissez **Français** avec l’indication **Télécharger** pour l’installer et l’activer.
 
-L’édition anglaise accepte aussi les packs [espagnol](README.es.md), [russe](README.ru.md) et [ukrainien](README.uk.md). Si une langue manque, ouvrez **Game language → Manage languages… → Refresh**. Choisissez **Désactivé** pour revenir à la langue d’origine.
+L’édition anglaise accepte aussi les packs [espagnol](README.es.md), [russe](README.ru.md) et [ukrainien](README.uk.md). Si une langue manque, ouvrez **Langue du jeu → Gérer les langues… → Actualiser**. Choisissez la langue marquée **Version d’origine** pour revenir à la langue du jeu installé.
 
 ## Choisir les correctifs
 
