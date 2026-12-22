@@ -8,6 +8,8 @@ import subprocess
 import tempfile
 import unicodedata
 
+from ui_utf8_fixture import SDL_UTF8_STUBS
+
 root = Path(__file__).resolve().parents[1]
 ui = root / 'source/src/ui'
 source = (ui / 'modern_ui.c').read_text(encoding='utf-8')
@@ -98,37 +100,7 @@ code = r'''
 #define SDL_strcasecmp strcasecmp
 #define SDL_arraysize(a) (sizeof(a)/sizeof((a)[0]))
 typedef uint16_t Uint16;
-typedef uint32_t Uint32;
-/* Stand-in for SDL's UTF-8 API in this SDL-free fixture. */
-static Uint32 SDL_StepUTF8(const char** source,size_t* remaining)
-{
-    size_t available=remaining ? *remaining : strlen(*source);
-    if(!available || !**source)return 0;
-    const unsigned char* p=(const unsigned char*)*source;
-    unsigned width=p[0]<0x80?1:p[0]>=0xC2 && p[0]<=0xDF?2:
-        p[0]>=0xE0 && p[0]<=0xEF?3:p[0]>=0xF0 && p[0]<=0xF4?4:0;
-    Uint32 value=0xFFFD;
-    if(width && width<=available) {
-        Uint32 scalar=width==1?p[0]:p[0]&((1u<<(7-width))-1);
-        unsigned i=1;
-        for(;i<width && (p[i]&0xC0)==0x80;i++) scalar=(scalar<<6)|(p[i]&0x3F);
-        static const Uint32 minimum[]={0,0,0x80,0x800,0x10000};
-        if(i==width && scalar>=minimum[width] && scalar<=0x10FFFF
-            && (scalar<0xD800 || scalar>0xDFFF))value=scalar;
-        else width=1;
-    } else width=1;
-    *source+=width;
-    if(remaining)*remaining-=width;
-    return value;
-}
-static char* SDL_UCS4ToUTF8(Uint32 value,char* out)
-{
-    if(value<0x80) {*out++=(char)value;return out;}
-    unsigned extra=value<0x800?1:value<0x10000?2:3;
-    *out++=(char)((0xFFu<<(7-extra))|(value>>(6*extra)));
-    while(extra) *out++=(char)(0x80|((value>>(6*--extra))&0x3F));
-    return out;
-}
+''' + SDL_UTF8_STUBS + r'''
 static int SDL_strlcpy(char* dst,const char* src,size_t size) {return snprintf(dst,size,"%s",src);}
 static size_t SDL_strlcat(char* dst,const char* src,size_t size)
 {size_t n=strlen(dst);assert(n<size);return n+(size_t)snprintf(dst+n,size-n,"%s",src);}
