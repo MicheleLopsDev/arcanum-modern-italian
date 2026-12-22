@@ -47,6 +47,7 @@
 #include "ui/inven_ui.h"
 #include "ui/follower_ui.h"
 #include "ui/dialog_ui.h"
+#include "game/dialog_presentation.h"
 #include "ui/wmap_ui.h"
 #include "ui/tb_ui.h"
 #include "ui/spell_ui.h"
@@ -3346,6 +3347,16 @@ static void save_settings(void)
         if (*configured_encoding) fprintf(f, "GameEncoding=%s\n", configured_encoding);
         if(fclose(f)==0) SDL_RenamePath("modern-ui/settings.ini.tmp","modern-ui/settings.ini");
     }
+}
+
+void modern_ui_normalize_game_text(const char* source, char* destination, size_t capacity)
+{
+    from_game(source, destination, capacity);
+}
+
+bool modern_ui_game_text_is_utf8(void)
+{
+    return settings_loaded && game_encoding == GAME_TEXT_UTF8;
 }
 
 static void load_settings(void)

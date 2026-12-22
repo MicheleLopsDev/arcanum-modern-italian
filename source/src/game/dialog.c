@@ -1,4 +1,6 @@
 #include "game/dialog.h"
+#include "game/dialog_presentation.h"
+#include "game/dialog_utf8_plain_file.h"
 #include "game/obj_private.h"
 
 #include <stdio.h>
@@ -27,7 +29,23 @@
 #include "game/tc.h"
 #include "game/timeevent.h"
 #include "game/ui.h"
+#include "ui/dialog_ui.h"
 #include "ui/modern_ui.h"
+
+static char* dialog_reply_write(DialogState* state)
+{
+    dialog_ui_text_written(state, 0);
+    return state->reply;
+}
+
+static char* dialog_option_write(DialogState* state, int index)
+{
+    dialog_ui_text_written(state, index + 1);
+    return state->options[index];
+}
+
+#define REPLY_W(state) dialog_reply_write(state)
+#define OPTION_W(state, index) dialog_option_write(state, index)
 
 static int64_t dialog_speaker;
 static int64_t dialog_partner;
@@ -191,6 +209,8 @@ typedef struct DialogFileEntry {
     /* 0010 */ char* conditions;
     /* 0014 */ int response_val;
     /* 0018 */ char* actions;
+    char* full_text;
+    char* full_female;
 } DialogFileEntry;
 
 typedef struct DialogFile {
@@ -200,6 +220,7 @@ typedef struct DialogFile {
     /* 0110 */ int entries_length;
     /* 0114 */ int entries_capacity;
     /* 0118 */ DialogFileEntry* entries;
+    bool confirmed_utf8;
 } DialogFile;
 
 static void dialog_state_init(int64_t npc_obj, int64_t pc_obj, DialogState* state);
@@ -212,12 +233,13 @@ static int sub_4167C0(const char* str);
 static bool sub_416840(DialogState* a1, bool a2);
 static bool dialog_search(int dlg, DialogFileEntry* entry);
 static void sub_416B00(char* dst, char* src, DialogState* a3);
+static bool dialog_publish_prose(DialogState* state, int field, const char* text, const char* legacy, const char* prefix);
 static bool sub_416C10(int a1, int a2, DialogState* a3);
 static void sub_417590(int a1, int* a2, int* a3);
 static bool find_dialog(const char* path, int* index_ptr);
 static void dialog_load_internal(DialogFile* dialog);
-static bool dialog_parse_entry(TigFile* stream, DialogFileEntry* entry, int* line_ptr);
-static bool dialog_parse_field(TigFile* stream, char* str, int* line_ptr);
+static bool dialog_parse_entry(TigFile* stream, DialogFileEntry* entry, int* line_ptr, char* full_text, char* full_female);
+static bool dialog_parse_field(TigFile* stream, char* str, int* line_ptr, char* full_text);
 static TigFile* dialog_file_fopen(const char* fname, const char* mode);
 static int dialog_file_fclose(TigFile* stream);
 static int dialog_file_fgetc(TigFile* stream);
@@ -546,7 +568,7 @@ bool sub_412FD0(DialogState* state)
         state->field_17E8 = 0;
         sub_414E60(state, 0);
     } else {
-        dialog_copy_npc_race_specific_msg(state->reply, state, 1000);
+        dialog_copy_npc_race_specific_msg(REPLY_W(state), state, 1000);
         state->field_17E8 = 4;
     }
 
@@ -588,7 +610,7 @@ void sub_413130(DialogState* state, int index)
     if (critter_is_dead(state->npc_obj) || ai_check_kos(state->npc_obj, state->pc_obj) == AI_KOS_NO) {
         sub_414810(v1, v2, v3, index, state);
     } else {
-        dialog_copy_npc_race_specific_msg(state->reply, state, 1000);
+        dialog_copy_npc_race_specific_msg(REPLY_W(state), state, 1000);
         state->field_17E8 = 4;
     }
 }
@@ -789,7 +811,7 @@ void sub_413A30(DialogState* a1, bool a2)
         a1->field_17E8 = 0;
         sub_416840(a1, 0);
     } else {
-        a1->reply[0] = '\0';
+        REPLY_W(a1)[0] = '\0';
         a1->speech_id = -1;
     }
 }
@@ -1326,7 +1348,7 @@ void sub_414E60(DialogState* a1, bool randomize)
 
     for (index = 0; index < 5; index++) {
         a1->actions[index] = NULL;
-        a1->options[index][0] = '\0';
+        OPTION_W(a1, index)[0] = '\0';
     }
 
     if (randomize) {
@@ -1345,7 +1367,7 @@ void sub_414E60(DialogState* a1, bool randomize)
         }
         a1->num_options -= v2;
         if (a1->num_options == 0) {
-            dialog_copy_pc_generic_msg(a1->options[0], a1, 400, 499);
+            dialog_copy_pc_generic_msg(OPTION_W(a1, 0), a1, 400, 499);
             a1->field_17F0[0] = 1;
             a1->num_options = 1;
         }
@@ -2139,9 +2161,9 @@ bool sub_415BA0(DialogState* a1, char* a2, int a3)
                 sub_414E60(a1, false);
                 v57 = false;
             } else {
-                dialog_copy_npc_wont_follow_msg(a1->npc_obj, a1->pc_obj, rc, a1->reply, &(a1->speech_id));
+                dialog_copy_npc_wont_follow_msg(a1->npc_obj, a1->pc_obj, rc, REPLY_W(a1), &(a1->speech_id));
                 a1->num_options = 1;
-                dialog_copy_pc_generic_msg(a1->options[0], a1, 600, 699);
+                dialog_copy_pc_generic_msg(OPTION_W(a1, 0), a1, 600, 699);
                 a1->field_17F0[0] = a1->field_17F0[a3];
                 a1->field_1804[0] = a1->field_1804[a3];
                 a1->actions[0] = 0;
@@ -2177,9 +2199,9 @@ bool sub_415BA0(DialogState* a1, char* a2, int a3)
                 sub_414E60(a1, false);
                 v57 = false;
             } else {
-                dialog_copy_npc_wont_follow_msg(a1->npc_obj, a1->pc_obj, rc, a1->reply, &(a1->speech_id));
+                dialog_copy_npc_wont_follow_msg(a1->npc_obj, a1->pc_obj, rc, REPLY_W(a1), &(a1->speech_id));
                 a1->num_options = 1;
-                dialog_copy_pc_generic_msg(a1->options[0], a1, 600, 699);
+                dialog_copy_pc_generic_msg(OPTION_W(a1, 0), a1, 600, 699);
                 a1->field_17F0[0] = a1->field_17F0[a3];
                 a1->field_1804[0] = a1->field_1804[a3];
                 a1->actions[0] = NULL;
@@ -2210,7 +2232,7 @@ bool sub_415BA0(DialogState* a1, char* a2, int a3)
             newspaper_enqueue(value, sub_4167C0(pch));
             break;
         case DIALOG_ACTION_CE:
-            dialog_copy_npc_order_ok_msg(a1->npc_obj, a1->pc_obj, a1->reply, &(a1->speech_id));
+            dialog_copy_npc_order_ok_msg(a1->npc_obj, a1->pc_obj, REPLY_W(a1), &(a1->speech_id));
             a1->field_17E8 = 5;
             v57 = false;
             break;
@@ -2220,7 +2242,7 @@ bool sub_415BA0(DialogState* a1, char* a2, int a3)
                 stat_base_get(a1->pc_obj, STAT_FATE_POINTS) + 1);
             break;
         case DIALOG_ACTION_SU:
-            dialog_copy_npc_order_ok_msg(a1->npc_obj, a1->pc_obj, a1->reply, &(a1->speech_id));
+            dialog_copy_npc_order_ok_msg(a1->npc_obj, a1->pc_obj, REPLY_W(a1), &(a1->speech_id));
             a1->field_17E8 = 7;
             v57 = false;
             break;
@@ -2228,12 +2250,12 @@ bool sub_415BA0(DialogState* a1, char* a2, int a3)
             critter_origin_set(a1->npc_obj, value);
             break;
         case DIALOG_ACTION_II:
-            dialog_copy_npc_order_ok_msg(a1->npc_obj, a1->pc_obj, a1->reply, &(a1->speech_id));
+            dialog_copy_npc_order_ok_msg(a1->npc_obj, a1->pc_obj, REPLY_W(a1), &(a1->speech_id));
             a1->field_17E8 = 8;
             v57 = false;
             break;
         case DIALOG_ACTION_RI:
-            dialog_copy_npc_order_ok_msg(a1->npc_obj, a1->pc_obj, a1->reply, &(a1->speech_id));
+            dialog_copy_npc_order_ok_msg(a1->npc_obj, a1->pc_obj, REPLY_W(a1), &(a1->speech_id));
             a1->field_17E8 = 9;
             v57 = false;
             break;
@@ -2252,19 +2274,19 @@ bool sub_415BA0(DialogState* a1, char* a2, int a3)
             }
 
             if (level < training_min_skill_level_required(TRAINING_EXPERT)) {
-                dialog_copy_npc_wont_follow_msg(a1->npc_obj, a1->pc_obj, 34, a1->reply, &(a1->speech_id));
-                dialog_copy_npc_generic_msg(a1->reply, a1, 6200, 6299);
+                dialog_copy_npc_wont_follow_msg(a1->npc_obj, a1->pc_obj, 34, REPLY_W(a1), &(a1->speech_id));
+                dialog_copy_npc_generic_msg(REPLY_W(a1), a1, 6200, 6299);
                 a1->num_options = 1;
-                dialog_copy_pc_generic_msg(a1->options[0], a1, 600, 699);
+                dialog_copy_pc_generic_msg(OPTION_W(a1, 0), a1, 600, 699);
                 a1->field_17F0[0] = a1->field_17F0[a3];
                 a1->field_1804[0] = a1->field_1804[a3];
                 a1->actions[0] = NULL;
                 v57 = false;
             } else if (training < TRAINING_APPRENTICE) {
-                dialog_copy_npc_wont_follow_msg(a1->npc_obj, a1->pc_obj, 34, a1->reply, &(a1->speech_id));
-                dialog_copy_npc_generic_msg(a1->reply, a1, 6300, 6399);
+                dialog_copy_npc_wont_follow_msg(a1->npc_obj, a1->pc_obj, 34, REPLY_W(a1), &(a1->speech_id));
+                dialog_copy_npc_generic_msg(REPLY_W(a1), a1, 6300, 6399);
                 a1->num_options = 1;
-                dialog_copy_pc_generic_msg(a1->options[0], a1, 600, 699);
+                dialog_copy_pc_generic_msg(OPTION_W(a1, 0), a1, 600, 699);
                 a1->field_17F0[0] = a1->field_17F0[a3];
                 a1->field_1804[0] = a1->field_1804[a3];
                 a1->actions[0] = NULL;
@@ -2312,8 +2334,8 @@ bool sub_416840(DialogState* a1, bool a2)
     entry.num = a1->field_17EC;
     if (!dialog_search(a1->dlg, &entry)) {
         a1->speech_id = -1;
-        a1->reply[0] = ' ';
-        a1->reply[1] = '\0';
+        REPLY_W(a1)[0] = ' ';
+        REPLY_W(a1)[1] = '\0';
         return false;
     }
 
@@ -2340,7 +2362,7 @@ bool sub_416840(DialogState* a1, bool a2)
     }
 
     if (SDL_strcasecmp(entry.str, "i:") == 0) {
-        dialog_copy_npc_race_specific_msg(a1->reply, a1, 1000);
+        dialog_copy_npc_race_specific_msg(REPLY_W(a1), a1, 1000);
         return true;
     }
 
@@ -2382,11 +2404,11 @@ bool sub_416840(DialogState* a1, bool a2)
         return false;
     }
 
-    if (obj_type_is_critter(obj_field_int32_get(a1->pc_obj, OBJ_F_TYPE))
-        && stat_level_get(dialog_speaker_get(a1->pc_obj), STAT_GENDER) != GENDER_MALE) {
-        sub_416B00(a1->reply, entry.data.female_str, a1);
-    } else {
-        sub_416B00(a1->reply, entry.str, a1);
+    bool female = obj_type_is_critter(obj_field_int32_get(a1->pc_obj, OBJ_F_TYPE))
+        && stat_level_get(dialog_speaker_get(a1->pc_obj), STAT_GENDER) != GENDER_MALE;
+    if (!dialog_publish_prose(a1, 0, female ? entry.full_female : entry.full_text,
+            female ? entry.data.female_str : entry.str, "")) {
+        sub_416B00(REPLY_W(a1), female ? entry.data.female_str : entry.str, a1);
     }
 
     return true;
@@ -2442,6 +2464,86 @@ void sub_416B00(char* dst, char* src, DialogState* a3)
     strcat(dst, remainder);
 }
 
+/* Each view stops at its first capped span, rather than skipping a scalar. */
+typedef struct DialogProseView {
+    char* out;
+    size_t length;
+    size_t limit;
+    bool complete;
+} DialogProseView;
+
+static void dialog_prose_append(DialogProseView* view, const char* src, size_t size)
+{
+    if (view->complete) return;
+    size_t take = dialog_utf8_prefix_length(src, size, view->limit - view->length);
+    memcpy(view->out + view->length, src, take);
+    view->length += take;
+    view->out[view->length] = '\0';
+    view->complete = take != size;
+}
+
+static void dialog_expand_prose(DialogState* state, DialogProseView* modern, DialogProseView* classic,
+    const char* source, const char* classic_end, const char* prefix)
+{
+    size_t prefix_size = strlen(prefix);
+    dialog_prose_append(modern, prefix, prefix_size);
+    dialog_prose_append(classic, prefix, prefix_size);
+    while (*source != '\0' && (!modern->complete || !classic->complete)) {
+        const char* start = strchr(source, '@');
+        const char* end = start == NULL ? NULL : strchr(start + 1, '@');
+        const char* text_end = end == NULL ? source + strlen(source) : start;
+        if (source < classic_end) {
+            /* If the parser cut a token in half, the unmatched part is
+             * literal in Classic; the complete token still expands in Modern. */
+            const char* stop = text_end < classic_end ? text_end : classic_end;
+            bool partial_token = end != NULL && start < classic_end && end >= classic_end;
+            if (partial_token) stop = classic_end;
+            dialog_prose_append(classic, source, (size_t)(stop - source));
+        }
+        dialog_prose_append(modern, source, (size_t)(text_end - source));
+        if (end == NULL) return;
+        bool in_classic = end < classic_end;
+        if (!in_classic) classic->complete = true;
+        size_t token_length = (size_t)(end - start - 1);
+        bool pc = token_length == 6 && SDL_strncasecmp(start + 1, "pcname", 6) == 0;
+        bool npc = token_length == 7 && SDL_strncasecmp(start + 1, "npcname", 7) == 0;
+        if ((pc || npc) && (!modern->complete || !classic->complete)) {
+            char name[DIALOG_MODERN_TEXT_CAPACITY + 4];
+            /* A malformed byte can expand to a three-byte replacement. */
+            char converted[3 * sizeof(name)];
+            /* Evaluate a shared substitution once, with the stock object/viewer pairing. */
+            object_examine_bounded(state->pc_obj, pc ? OBJ_HANDLE_NULL : state->npc_obj, name, sizeof(name));
+            size_t name_size = strlen(name);
+            bool name_capped = name_size == sizeof(name) - 1;
+            if (name_capped) {
+                name_size = dialog_utf8_prefix_length(name, name_size, DIALOG_MODERN_TEXT_CAPACITY - 1);
+                name[name_size] = '\0';
+            }
+            if (in_classic) dialog_prose_append(classic, name, name_size);
+            modern_ui_normalize_game_text(name, converted, sizeof(converted));
+            dialog_prose_append(modern, converted, strlen(converted));
+            if (name_capped) modern->complete = classic->complete = true;
+        }
+        /* The stock formatter consumes unknown paired substitutions. */
+        source = end + 1;
+    }
+}
+
+static bool dialog_publish_prose(DialogState* state, int field, const char* text, const char* legacy, const char* prefix)
+{
+    if (text == NULL || !dialog_files[state->dlg].confirmed_utf8 || !dialog_ui_can_publish_text(state)) return false;
+    char modern[DIALOG_MODERN_TEXT_CAPACITY];
+    char* classic = field == 0 ? REPLY_W(state) : OPTION_W(state, field - 1);
+    DialogProseView full = { modern, 0, sizeof(modern) - 1, false };
+    DialogProseView bounded = { classic, 0, DIALOG_CLASSIC_TEXT_CAPACITY - 1, false };
+    /* Use the original parser's source boundary, not the expanded Modern output. */
+    size_t classic_size = dialog_utf8_prefix_length(text, strlen(text), strlen(legacy));
+    dialog_expand_prose(state, &full, &bounded, text, text + classic_size, prefix);
+    if (full.complete) tig_debug_printf("DLG Modern expansion truncated at UTF-8 limit.\n");
+    dialog_ui_publish_text(state, field, modern);
+    return true;
+}
+
 // 0x416C10
 bool sub_416C10(int a1, int a2, DialogState* a3)
 {
@@ -2455,20 +2557,21 @@ bool sub_416C10(int a1, int a2, DialogState* a3)
 
     entry.num = a1;
     dialog_search(a3->dlg, &entry);
+    bool extended_text = false;
 
     if (SDL_strcasecmp(entry.str, "a:") == 0) {
-        dialog_copy_pc_class_specific_msg(a3->options[a2], a3, 1000);
+        dialog_copy_pc_class_specific_msg(OPTION_W(a3, a2), a3, 1000);
         sub_417590(entry.response_val, &(a3->field_17F0[a2]), &(a3->field_1804[a2]));
     } else if (SDL_strcasecmp(entry.str, "b:") == 0) {
         if (critter_leader_get(a3->npc_obj) == a3->pc_obj) {
-            dialog_copy_pc_generic_msg(a3->options[a2], a3, 1600, 1699);
+            dialog_copy_pc_generic_msg(OPTION_W(a3, a2), a3, 1600, 1699);
         } else {
-            dialog_copy_pc_generic_msg(a3->options[a2], a3, 300, 399);
+            dialog_copy_pc_generic_msg(OPTION_W(a3, a2), a3, 300, 399);
         }
         a3->field_17F0[a2] = 3;
         a3->field_1804[a2] = entry.response_val;
     } else if (SDL_strncasecmp(entry.str, "c:", 2) == 0) {
-        dialog_copy_pc_story_msg(a3->options[a2], a3);
+        dialog_copy_pc_story_msg(OPTION_W(a3, a2), a3);
         a3->field_17F0[a2] = 24;
         a3->field_1804[a2] = entry.response_val;
     } else if (SDL_strncasecmp(entry.str, "d:", 2) == 0) {
@@ -2477,7 +2580,7 @@ bool sub_416C10(int a1, int a2, DialogState* a3)
         if (filter_unknown_areas(a3->pc_obj, values, cnt) == 0) {
             return false;
         }
-        dialog_copy_pc_generic_msg(a3->options[a2], a3, 1300, 1399);
+        dialog_copy_pc_generic_msg(OPTION_W(a3, a2), a3, 1300, 1399);
 
         pch = a3->options[a2];
         strcpy(&(pch[strlen(pch) + 1]), entry.str + 2);
@@ -2485,30 +2588,30 @@ bool sub_416C10(int a1, int a2, DialogState* a3)
         a3->field_1804[a2] = entry.response_val;
         a3->field_1818[a2] = 0;
     } else if (SDL_strcasecmp(entry.str, "e:") == 0) {
-        dialog_copy_pc_generic_msg(a3->options[a2], a3, 400, 499);
+        dialog_copy_pc_generic_msg(OPTION_W(a3, a2), a3, 400, 499);
         sub_417590(entry.response_val, &(a3->field_17F0[a2]), &(a3->field_1804[a2]));
     } else if (SDL_strcasecmp(entry.str, "f:") == 0) {
-        dialog_copy_pc_generic_msg(a3->options[a2], a3, 800, 899);
+        dialog_copy_pc_generic_msg(OPTION_W(a3, a2), a3, 800, 899);
         sub_417590(entry.response_val, &(a3->field_17F0[a2]), &(a3->field_1804[a2]));
     } else if (SDL_strcasecmp(entry.str, "h:") == 0) {
-        dialog_copy_pc_generic_msg(a3->options[a2], a3, 700, 799);
+        dialog_copy_pc_generic_msg(OPTION_W(a3, a2), a3, 700, 799);
         a3->field_17F0[a2] = 11;
         a3->field_1804[a2] = entry.response_val;
     } else if (SDL_strcasecmp(entry.str, "i:") == 0) {
         sub_417590(entry.response_val, &v2, &v3);
         dialog_build_pc_insult_option(a2, v2, v3, a3);
     } else if (SDL_strcasecmp(entry.str, "k:") == 0) {
-        dialog_copy_pc_generic_msg(a3->options[a2], a3, 1500, 1599);
+        dialog_copy_pc_generic_msg(OPTION_W(a3, a2), a3, 1500, 1599);
         sub_417590(entry.response_val, &(a3->field_17F0[a2]), &(a3->field_1804[a2]));
     } else if (SDL_strcasecmp(entry.str, "l:") == 0) {
-        dialog_copy_pc_generic_msg(a3->options[a2], a3, 2300, 2399);
+        dialog_copy_pc_generic_msg(OPTION_W(a3, a2), a3, 2300, 2399);
         a3->field_17F0[a2] = 30;
         a3->field_1804[a2] = entry.response_val;
     } else if (SDL_strcasecmp(entry.str, "n:") == 0) {
-        dialog_copy_pc_generic_msg(a3->options[a2], a3, 100, 199);
+        dialog_copy_pc_generic_msg(OPTION_W(a3, a2), a3, 100, 199);
         sub_417590(entry.response_val, &(a3->field_17F0[a2]), &(a3->field_1804[a2]));
     } else if (SDL_strcasecmp(entry.str, "p:") == 0) {
-        dialog_copy_pc_generic_msg(a3->options[a2], a3, 1900, 1999);
+        dialog_copy_pc_generic_msg(OPTION_W(a3, a2), a3, 1900, 1999);
         a3->field_17F0[a2] = 25;
         a3->field_1804[a2] = entry.response_val;
     } else if (SDL_strncasecmp(entry.str, "q:", 2) == 0) {
@@ -2518,17 +2621,17 @@ bool sub_416C10(int a1, int a2, DialogState* a3)
         }
         return false;
     } else if (SDL_strncasecmp(entry.str, "r:", 2) == 0) {
-        dialog_copy_pc_class_specific_msg(a3->options[a2], a3, 2000);
+        dialog_copy_pc_class_specific_msg(OPTION_W(a3, a2), a3, 2000);
 
         pch = a3->options[a2];
         strcpy(&(pch[strlen(pch) + 1]), entry.str + 2);
         a3->field_17F0[a2] = 8;
         a3->field_1804[a2] = entry.response_val;
     } else if (SDL_strcasecmp(entry.str, "s:") == 0) {
-        dialog_copy_pc_generic_msg(a3->options[a2], a3, 200, 299);
+        dialog_copy_pc_generic_msg(OPTION_W(a3, a2), a3, 200, 299);
         sub_417590(entry.response_val, &(a3->field_17F0[a2]), &(a3->field_1804[a2]));
     } else if (SDL_strncasecmp(entry.str, "t:", 2) == 0) {
-        dialog_copy_pc_generic_msg(a3->options[a2], a3, 500, 599);
+        dialog_copy_pc_generic_msg(OPTION_W(a3, a2), a3, 500, 599);
 
         pch = a3->options[a2];
         strcpy(&(pch[strlen(pch) + 1]), entry.str + 2);
@@ -2542,7 +2645,7 @@ bool sub_416C10(int a1, int a2, DialogState* a3)
 
         dialog_build_use_skill_option(a2, v4, entry.response_val, a3);
     } else if (SDL_strcasecmp(entry.str, "w:") == 0) {
-        dialog_copy_pc_generic_msg(a3->options[a2], a3, 1800, 1899);
+        dialog_copy_pc_generic_msg(OPTION_W(a3, a2), a3, 1800, 1899);
         sub_417590(entry.response_val, &(a3->field_17F0[a2]), &(a3->field_1804[a2]));
     } else if (SDL_strncasecmp(entry.str, "x:", 2) == 0) {
         pch = strchr(entry.str, ',');
@@ -2551,36 +2654,40 @@ bool sub_416C10(int a1, int a2, DialogState* a3)
             return false;
         }
 
-        dialog_copy_pc_generic_msg(a3->options[a2], a3, 1400, 1499);
+        dialog_copy_pc_generic_msg(OPTION_W(a3, a2), a3, 1400, 1499);
         pch = a3->options[a2];
         strcpy(&(pch[strlen(pch) + 1]), entry.str + 2);
         a3->field_17F0[a2] = 21;
         a3->field_1804[a2] = entry.response_val;
         a3->field_1818[a2] = 0;
     } else if (SDL_strcasecmp(entry.str, "y:") == 0) {
-        dialog_copy_pc_generic_msg(a3->options[a2], a3, 1, 99);
+        dialog_copy_pc_generic_msg(OPTION_W(a3, a2), a3, 1, 99);
         sub_417590(entry.response_val, &(a3->field_17F0[a2]), &(a3->field_1804[a2]));
     } else if (SDL_strncasecmp(entry.str, "z:", 2) == 0) {
         dialog_build_use_spell_option(a2, atoi(entry.str + 2), entry.response_val, a3);
     } else {
-        sub_416B00(a3->options[a2], entry.str, a3);
+        char prefix[20] = "";
+        if (dialog_numbers_enabled) snprintf(prefix, sizeof(prefix), "[%d]", entry.num);
+        extended_text = dialog_publish_prose(a3, a2 + 1, entry.full_text, entry.str, prefix);
+        if (!extended_text) sub_416B00(OPTION_W(a3, a2), entry.str, a3);
         sub_417590(entry.response_val, &(a3->field_17F0[a2]), &(a3->field_1804[a2]));
     }
 
     a3->actions[a2] = entry.actions;
 
-    if (dialog_numbers_enabled) {
+    if (dialog_numbers_enabled && !extended_text) {
         char str[20];
         size_t len;
         size_t pos;
 
         snprintf(str, sizeof(str), "[%d]", entry.num);
         len = strlen(str);
+        char* numbered_option = OPTION_W(a3, a2);
         for (pos = 999; pos >= len; pos--) {
-            a3->options[a2][pos] = a3->options[a2][pos - len];
+            numbered_option[pos] = numbered_option[pos - len];
         }
         if (len > 0) {
-            strncpy(a3->options[a2], str, len);
+            strncpy(numbered_option, str, len);
         }
     }
 
@@ -2650,13 +2757,15 @@ bool find_dialog(const char* path, int* index_ptr)
 void dialog_load_internal(DialogFile* dialog)
 {
     TigFile* stream;
-    DialogFileEntry tmp_entry;
+    DialogFileEntry tmp_entry = { 0 };
+    char full_text[DIALOG_SOURCE_TEXT_LIMIT + 2], full_female[DIALOG_SOURCE_TEXT_LIMIT + 2];
     char female_str[1000];
     char conditions[1000];
     char str[1000];
     char actions[1000];
     int line;
 
+    dialog->confirmed_utf8 = false;
     stream = dialog_file_fopen(dialog->path, "rt");
     if (stream == NULL) {
         return;
@@ -2667,8 +2776,21 @@ void dialog_load_internal(DialogFile* dialog)
     tmp_entry.str = str;
     tmp_entry.actions = actions;
 
+    TigFileSource source = tig_file_source(stream);
+    bool candidate = source.utf8_text && modern_ui_game_text_is_utf8();
+    size_t kept = 0;
     line = 1;
-    while (dialog_parse_entry(stream, &tmp_entry, &line)) {
+    while (dialog_parse_entry(stream, &tmp_entry, &line, candidate && kept < DIALOG_UTF8_FILE_LIMIT ? full_text : NULL,
+        candidate && kept < DIALOG_UTF8_FILE_LIMIT ? full_female : NULL)) {
+        /* Do not accumulate optional prose without bound before raw validation. */
+        size_t text_size = tmp_entry.full_text != NULL ? strlen(tmp_entry.full_text) + 1 : 0;
+        size_t female_size = tmp_entry.full_female != NULL ? strlen(tmp_entry.full_female) + 1 : 0;
+        if (text_size + female_size > DIALOG_UTF8_FILE_LIMIT - kept) {
+            kept = DIALOG_UTF8_FILE_LIMIT;
+            tmp_entry.full_text = tmp_entry.full_female = NULL;
+        } else {
+            kept += text_size + female_size;
+        }
         if (dialog->entries_length == dialog->entries_capacity) {
             dialog->entries_capacity += 10;
             dialog->entries = (DialogFileEntry*)REALLOC(dialog->entries, sizeof(*dialog->entries) * dialog->entries_capacity);
@@ -2680,6 +2802,18 @@ void dialog_load_internal(DialogFile* dialog)
         tmp_entry.data.female_str = female_str;
     }
 
+    if (candidate) {
+        dialog->confirmed_utf8 = tig_file_check_raw_utf8_pack(stream, dialog_utf8_validate_plain_file);
+        if (!dialog->confirmed_utf8) {
+            tig_debug_printf("DLG UTF-8 confirmation unavailable or failed: %s\n", dialog->path);
+            for (int i = 0; i < dialog->entries_length; ++i) {
+                DialogFileEntry* entry = &dialog->entries[i];
+                if (entry->full_text != NULL) FREE(entry->full_text);
+                if (entry->full_female != NULL) FREE(entry->full_female);
+                entry->full_text = entry->full_female = NULL;
+            }
+        }
+    }
     dialog_file_fclose(stream);
 
     if (dialog->entries_length != 0) {
@@ -2691,28 +2825,28 @@ void dialog_load_internal(DialogFile* dialog)
 }
 
 // 0x417860
-bool dialog_parse_entry(TigFile* stream, DialogFileEntry* entry, int* line_ptr)
+bool dialog_parse_entry(TigFile* stream, DialogFileEntry* entry, int* line_ptr, char* full_text, char* full_female)
 {
     char str[1000];
     char gender_str[1000];
 
-    if (!dialog_parse_field(stream, str, line_ptr)) {
+    if (!dialog_parse_field(stream, str, line_ptr, NULL)) {
         return false;
     }
     entry->num = atoi(str);
 
-    if (!dialog_parse_field(stream, str, line_ptr)) {
+    if (!dialog_parse_field(stream, str, line_ptr, full_text)) {
         tig_debug_printf("Missing text on line: %d (dialog line %d)\n", *line_ptr, entry->num);
         return false;
     }
     strcpy(entry->str, str);
 
-    if (!dialog_parse_field(stream, gender_str, line_ptr)) {
+    if (!dialog_parse_field(stream, gender_str, line_ptr, full_female)) {
         tig_debug_printf("Missing gender field on line: %d (dialog line %d)\n", *line_ptr, entry->num);
         return false;
     }
 
-    if (!dialog_parse_field(stream, str, line_ptr)) {
+    if (!dialog_parse_field(stream, str, line_ptr, NULL)) {
         tig_debug_printf("Missing minimum IQ value on line: %d (dialog line %d)\n", *line_ptr, entry->num);
         return false;
     }
@@ -2723,13 +2857,13 @@ bool dialog_parse_entry(TigFile* stream, DialogFileEntry* entry, int* line_ptr)
         return false;
     }
 
-    if (!dialog_parse_field(stream, str, line_ptr)) {
+    if (!dialog_parse_field(stream, str, line_ptr, NULL)) {
         tig_debug_printf("Missing test field on line: %d (dialog line %d)\n", *line_ptr, entry->num);
         return false;
     }
     strcpy(entry->conditions, str);
 
-    if (!dialog_parse_field(stream, str, line_ptr)) {
+    if (!dialog_parse_field(stream, str, line_ptr, NULL)) {
         tig_debug_printf("Missing response value on line: %d (dialog line %d)\n", *line_ptr, entry->num);
         return false;
     }
@@ -2740,7 +2874,7 @@ bool dialog_parse_entry(TigFile* stream, DialogFileEntry* entry, int* line_ptr)
     }
     entry->response_val = atoi(str);
 
-    if (!dialog_parse_field(stream, str, line_ptr)) {
+    if (!dialog_parse_field(stream, str, line_ptr, NULL)) {
         tig_debug_printf("Missing effect field on line: %d (dialog line %d)\n", *line_ptr, entry->num);
         return false;
     }
@@ -2783,16 +2917,19 @@ bool dialog_parse_entry(TigFile* stream, DialogFileEntry* entry, int* line_ptr)
         }
     }
 
+    entry->full_text = full_text;
+    entry->full_female = entry->iq == 0 ? full_female : NULL;
     return true;
 }
 
 // 0x417C20
-bool dialog_parse_field(TigFile* stream, char* str, int* line_ptr)
+bool dialog_parse_field(TigFile* stream, char* str, int* line_ptr, char* full_text)
 {
     int prev = 0;
     int ch;
     int len;
     bool overflow;
+    size_t full_length = 0;
 
     ch = dialog_file_fgetc(stream);
     while (ch != '{') {
@@ -2842,10 +2979,18 @@ bool dialog_parse_field(TigFile* stream, char* str, int* line_ptr)
             overflow = true;
         }
 
+        /* One byte beyond the limit lets us identify a split UTF-8 character.
+         * This provisional copy is never used until the same stream validates. */
+        if (full_text != NULL && full_length <= DIALOG_SOURCE_TEXT_LIMIT) {
+            full_text[full_length++] = (char)(unsigned char)ch;
+        }
         ch = dialog_file_fgetc(stream);
     }
 
     str[len] = '\0';
+    if (full_text != NULL) {
+        full_text[dialog_utf8_prefix_length(full_text, full_length, DIALOG_SOURCE_TEXT_LIMIT)] = '\0';
+    }
 
     if (overflow) {
         tig_debug_printf("String too long on line: %d\n", *line_ptr);
@@ -2913,6 +3058,8 @@ void dialog_entry_copy(DialogFileEntry* dst, const DialogFileEntry* src)
 
     *dst = *src;
     dst->str = STRDUP(src->str);
+    dst->full_text = src->full_text != NULL ? STRDUP(src->full_text) : NULL;
+    dst->full_female = src->full_female != NULL ? STRDUP(src->full_female) : NULL;
 
     pos = 0;
     end = strlen(src->conditions);
@@ -2957,6 +3104,8 @@ void dialog_entry_free(DialogFileEntry* entry)
     }
 
     FREE(entry->str);
+    if (entry->full_text != NULL) FREE(entry->full_text);
+    if (entry->full_female != NULL) FREE(entry->full_female);
 
     if (entry->conditions != NULL) {
         FREE(entry->conditions);
@@ -3361,16 +3510,16 @@ void dialog_ask_money(int amt, int param1, int param2, int a4, int a5, DialogSta
 
     // NPC: "It will cost you %d coins. Are you interested?"
     dialog_copy_npc_class_specific_msg(buffer, state, 1000);
-    snprintf(state->reply, sizeof(state->reply), buffer, amt);
+    snprintf(REPLY_W(state), sizeof(state->reply), buffer, amt);
 
     // PC: "Yes."
-    dialog_copy_pc_generic_msg(state->options[0], state, 1, 99);
+    dialog_copy_pc_generic_msg(OPTION_W(state, 0), state, 1, 99);
     state->field_17F0[0] = 4;
     state->field_1804[0] = amt;
     state->actions[0] = NULL;
 
     // PC: "No."
-    dialog_copy_pc_generic_msg(state->options[1], state, 100, 199);
+    dialog_copy_pc_generic_msg(OPTION_W(state, 1), state, 100, 199);
     state->field_17F0[1] = a4;
     state->field_1804[1] = a5;
     state->actions[1] = NULL;
@@ -3395,9 +3544,9 @@ void sub_418B30(int a1, DialogState* a2)
 // 0x418C40
 void sub_418C40(int a1, int a2, int a3, DialogState* a4)
 {
-    dialog_copy_npc_class_specific_msg(a4->reply, a4, a1);
+    dialog_copy_npc_class_specific_msg(REPLY_W(a4), a4, a1);
     a4->num_options = 1;
-    dialog_copy_pc_generic_msg(a4->options[0], a4, 600, 699);
+    dialog_copy_pc_generic_msg(OPTION_W(a4, 0), a4, 600, 699);
     a4->field_17F0[0] = a2;
     a4->field_1804[0] = a3;
     a4->actions[0] = NULL;
@@ -3409,7 +3558,7 @@ void dialog_offer_training(int* skills, int cnt, int back_response_val, DialogSt
     int index;
 
     // "What type of training are you seeking?"
-    dialog_copy_npc_class_specific_msg(state->reply, state, 3000);
+    dialog_copy_npc_class_specific_msg(REPLY_W(state), state, 3000);
 
     // Set the number of available options to the number of skills plus one for
     // "Forget it" option.
@@ -3418,9 +3567,9 @@ void dialog_offer_training(int* skills, int cnt, int back_response_val, DialogSt
     // Iterate through offered skills and use their names as options.
     for (index = 0; index < cnt; index++) {
         if (IS_TECH_SKILL(skills[index])) {
-            strcpy(state->options[index], tech_skill_name(GET_TECH_SKILL(skills[index])));
+            strcpy(OPTION_W(state, index), tech_skill_name(GET_TECH_SKILL(skills[index])));
         } else {
-            strcpy(state->options[index], basic_skill_name(GET_BASIC_SKILL(skills[index])));
+            strcpy(OPTION_W(state, index), basic_skill_name(GET_BASIC_SKILL(skills[index])));
         }
 
         state->field_17F0[index] = 6;
@@ -3430,7 +3579,7 @@ void dialog_offer_training(int* skills, int cnt, int back_response_val, DialogSt
 
     // Last option - "Forget it".
     state->actions[cnt] = NULL;
-    dialog_copy_pc_generic_msg(state->options[cnt], state, 800, 899);
+    dialog_copy_pc_generic_msg(OPTION_W(state, cnt), state, 800, 899);
     sub_417590(back_response_val, &(state->field_17F0[cnt]), &(state->field_1804[cnt]));
 }
 
@@ -3488,11 +3637,11 @@ void dialog_perform_training(int skill, DialogState* state)
     }
 
     // "Your apprentice training is complete."
-    dialog_copy_npc_class_specific_msg(state->reply, state, 6000);
+    dialog_copy_npc_class_specific_msg(REPLY_W(state), state, 6000);
 
     // Appreciate NPC for training.
     state->num_options = 1;
-    dialog_copy_pc_class_specific_msg(state->options[0], state, 1000); // "Thank you, sir."
+    dialog_copy_pc_class_specific_msg(OPTION_W(state, 0), state, 1000); // "Thank you, sir."
     state->field_17F0[0] = state->field_17F0[1];
     state->field_1804[0] = state->field_1804[1];
     state->actions[0] = NULL;
@@ -3524,10 +3673,10 @@ void dialog_ask_money_for_rumor(int cost, int* rumors, int num_rumors, int respo
         }
     } else {
         // NPC: "I have no information to impart."
-        dialog_copy_npc_class_specific_msg(state->reply, state, 7000);
+        dialog_copy_npc_class_specific_msg(REPLY_W(state), state, 7000);
 
         // PC: "[continue]"
-        dialog_copy_pc_generic_msg(state->options[0], state, 600, 699);
+        dialog_copy_pc_generic_msg(OPTION_W(state, 0), state, 600, 699);
         state->field_17F0[0] = v1;
         state->field_1804[0] = v2;
 
@@ -3544,13 +3693,13 @@ void dialog_tell_rumor(int rumor, int a2, int a3, DialogState* state)
 
     // NPC: Rumor-specific.
     rumor_copy_interaction_str(state->pc_obj, state->npc_obj, rumor, buffer);
-    sub_416B00(state->reply, buffer, state);
+    sub_416B00(REPLY_W(state), buffer, state);
     state->speech_id = -1;
 
     rumor_known_set(state->pc_obj, rumor);
 
     // PC: "Thank you."
-    dialog_copy_pc_class_specific_msg(state->options[0], state, 1000);
+    dialog_copy_pc_class_specific_msg(OPTION_W(state, 0), state, 1000);
     state->field_17F0[0] = a2;
     state->field_1804[0] = a3;
 
@@ -3562,7 +3711,7 @@ void dialog_tell_rumor(int rumor, int a2, int a3, DialogState* state)
 // 0x419190
 void dialog_build_pc_insult_option(int index, int a2, int a3, DialogState* state)
 {
-    dialog_copy_pc_class_specific_msg(state->options[index], state, 3000);
+    dialog_copy_pc_class_specific_msg(OPTION_W(state, index), state, 3000);
     state->field_17F0[index] = 10;
     state->field_1804[index] = a2;
     state->field_1818[index] = a3;
@@ -3576,7 +3725,7 @@ void dialog_insult_reply(int a1, int a2, DialogState* state)
         sub_414810(a1, a2, 0, 0, state);
     } else {
         // NPC: "You insolent worm! How dare you?"
-        dialog_copy_npc_race_specific_msg(state->reply, state, 1000);
+        dialog_copy_npc_race_specific_msg(REPLY_W(state), state, 1000);
         state->num_options = 0;
         state->field_17E8 = 4;
     }
@@ -3637,19 +3786,19 @@ void sub_419260(DialogState* a1, const char* str)
 
     if ((flags[0] & 0x2) == 0 && critter_is_dead(a1->npc_obj)) {
         if (!sub_4197D0(flags[0], values[0], a1)) {
-            dialog_copy_npc_generic_msg(a1->reply, a1, 1500, 1599);
+            dialog_copy_npc_generic_msg(REPLY_W(a1), a1, 1500, 1599);
         }
         return;
     }
 
     if (ai_surrendered(a1->npc_obj, NULL)) {
-        dialog_copy_npc_fleeing_msg(a1->npc_obj, a1->pc_obj, a1->reply, &(a1->speech_id));
+        dialog_copy_npc_fleeing_msg(a1->npc_obj, a1->pc_obj, REPLY_W(a1), &(a1->speech_id));
         return;
     }
 
     if ((flags[1] & 0x2) == 0 && critter_has_bad_associates(a1->pc_obj)) {
         if (!sub_4197D0(flags[1], values[1], a1)) {
-            dialog_copy_npc_class_specific_msg(a1->reply, a1, 18000);
+            dialog_copy_npc_class_specific_msg(REPLY_W(a1), a1, 18000);
 
             if (critter_social_class_get(a1->npc_obj) != SOCIAL_CLASS_WIZARD) {
                 a1->field_17E8 = 4;
@@ -3662,7 +3811,7 @@ void sub_419260(DialogState* a1, const char* str)
 
     if ((flags[2] & 0x2) == 0 && (spell_flags & OSF_INVISIBLE) != 0) {
         if (!sub_4197D0(flags[2], values[2], a1)) {
-            dialog_copy_npc_class_specific_msg(a1->reply, a1, 22000);
+            dialog_copy_npc_class_specific_msg(REPLY_W(a1), a1, 22000);
 
             if (critter_social_class_get(a1->npc_obj) != SOCIAL_CLASS_WIZARD) {
                 a1->field_17E8 = 4;
@@ -3673,7 +3822,7 @@ void sub_419260(DialogState* a1, const char* str)
 
     if ((flags[3] & 0x2) == 0 && (spell_flags & (OSF_BODY_OF_AIR | OSF_BODY_OF_EARTH | OSF_BODY_OF_FIRE | OSF_BODY_OF_WATER)) != 0) {
         if (!sub_4197D0(flags[3], values[3], a1)) {
-            dialog_copy_npc_class_specific_msg(a1->reply, a1, 19000);
+            dialog_copy_npc_class_specific_msg(REPLY_W(a1), a1, 19000);
 
             if (critter_social_class_get(a1->npc_obj) != SOCIAL_CLASS_WIZARD) {
                 a1->field_17E8 = 4;
@@ -3684,7 +3833,7 @@ void sub_419260(DialogState* a1, const char* str)
 
     if ((flags[4] & 0x2) == 0 && (spell_flags & OSF_POLYMORPHED) != 0) {
         if (!sub_4197D0(flags[4], values[4], a1)) {
-            dialog_copy_npc_class_specific_msg(a1->reply, a1, 20000);
+            dialog_copy_npc_class_specific_msg(REPLY_W(a1), a1, 20000);
 
             if (critter_social_class_get(a1->npc_obj) != SOCIAL_CLASS_WIZARD) {
                 a1->field_17E8 = 4;
@@ -3695,7 +3844,7 @@ void sub_419260(DialogState* a1, const char* str)
 
     if ((flags[6] & 0x2) == 0 && (spell_flags & OSF_SHRUNK) != 0) {
         if (!sub_4197D0(flags[6], values[6], a1)) {
-            dialog_copy_npc_race_specific_msg(a1->reply, a1, 6000);
+            dialog_copy_npc_race_specific_msg(REPLY_W(a1), a1, 6000);
         }
         return;
     }
@@ -3706,7 +3855,7 @@ void sub_419260(DialogState* a1, const char* str)
     if ((flags[7] & 0x2) == 0
         && armor_type == TIG_ART_ARMOR_TYPE_UNDERWEAR) {
         if (!sub_4197D0(flags[7], values[7], a1)) {
-            dialog_copy_npc_class_specific_msg(a1->reply, a1, 16000);
+            dialog_copy_npc_class_specific_msg(REPLY_W(a1), a1, 16000);
         }
         return;
     }
@@ -3714,7 +3863,7 @@ void sub_419260(DialogState* a1, const char* str)
     if ((flags[8] & 0x2) == 0
         && armor_type == TIG_ART_ARMOR_TYPE_BARBARIAN) {
         if (!sub_4197D0(flags[8], values[8], a1)) {
-            dialog_copy_npc_class_specific_msg(a1->reply, a1, 17000);
+            dialog_copy_npc_class_specific_msg(REPLY_W(a1), a1, 17000);
         }
         return;
     }
@@ -3727,7 +3876,7 @@ void sub_419260(DialogState* a1, const char* str)
             if (random_between(1, 100) <= 20) {
                 reputation = reputation_pick(a1->pc_obj, a1->npc_obj);
                 if (reputation != 0) {
-                    reputation_copy_greeting(a1->pc_obj, a1->npc_obj, reputation, a1->reply);
+                    reputation_copy_greeting(a1->pc_obj, a1->npc_obj, reputation, REPLY_W(a1));
                     a1->speech_id = -1;
                     if (a1->reply[0] != '\0') {
                         return;
@@ -3739,41 +3888,41 @@ void sub_419260(DialogState* a1, const char* str)
             if (reaction_met_before(a1->npc_obj, a1->pc_obj)) {
                 switch (reaction_level) {
                 case REACTION_LOVE:
-                    dialog_copy_npc_class_specific_msg(a1->reply, a1, 11000);
+                    dialog_copy_npc_class_specific_msg(REPLY_W(a1), a1, 11000);
                     break;
                 case REACTION_AMIABLE:
                 case REACTION_COURTEOUS:
-                    dialog_copy_npc_class_specific_msg(a1->reply, a1, 12000);
+                    dialog_copy_npc_class_specific_msg(REPLY_W(a1), a1, 12000);
                     break;
                 case REACTION_NEUTRAL:
-                    dialog_copy_npc_class_specific_msg(a1->reply, a1, 13000);
+                    dialog_copy_npc_class_specific_msg(REPLY_W(a1), a1, 13000);
                     break;
                 case REACTION_SUSPICIOUS:
                 case REACTION_DISLIKE:
-                    dialog_copy_npc_race_specific_msg(a1->reply, a1, 4000);
+                    dialog_copy_npc_race_specific_msg(REPLY_W(a1), a1, 4000);
                     break;
                 case REACTION_HATRED:
-                    dialog_copy_npc_race_specific_msg(a1->reply, a1, 5000);
+                    dialog_copy_npc_race_specific_msg(REPLY_W(a1), a1, 5000);
                     break;
                 }
             } else {
                 switch (reaction_level) {
                 case REACTION_LOVE:
-                    dialog_copy_npc_class_specific_msg(a1->reply, a1, 8000);
+                    dialog_copy_npc_class_specific_msg(REPLY_W(a1), a1, 8000);
                     break;
                 case REACTION_AMIABLE:
                 case REACTION_COURTEOUS:
-                    dialog_copy_npc_class_specific_msg(a1->reply, a1, 9000);
+                    dialog_copy_npc_class_specific_msg(REPLY_W(a1), a1, 9000);
                     break;
                 case REACTION_NEUTRAL:
-                    dialog_copy_npc_class_specific_msg(a1->reply, a1, 10000);
+                    dialog_copy_npc_class_specific_msg(REPLY_W(a1), a1, 10000);
                     break;
                 case REACTION_SUSPICIOUS:
                 case REACTION_DISLIKE:
-                    dialog_copy_npc_race_specific_msg(a1->reply, a1, 2000);
+                    dialog_copy_npc_race_specific_msg(REPLY_W(a1), a1, 2000);
                     break;
                 case REACTION_HATRED:
-                    dialog_copy_npc_race_specific_msg(a1->reply, a1, 3000);
+                    dialog_copy_npc_race_specific_msg(REPLY_W(a1), a1, 3000);
                     break;
                 }
             }
@@ -3811,7 +3960,7 @@ void dialog_offer_healing(DialogHealingOfferType type, int response_val, DialogS
     int index;
 
     // NPC: "What type of healing would you be seeking?"
-    dialog_copy_npc_class_specific_msg(state->reply, state, 14000);
+    dialog_copy_npc_class_specific_msg(REPLY_W(state), state, 14000);
 
     lvl = spell_college_level_get(state->npc_obj, COLLEGE_NECROMANTIC_WHITE);
     cnt = 0;
@@ -3825,14 +3974,14 @@ void dialog_offer_healing(DialogHealingOfferType type, int response_val, DialogS
         }
         if (lvl >= 1) {
             // PC: "[Magickal Healing]"
-            dialog_copy_pc_generic_msg(state->options[cnt], state, 1100, 1199);
+            dialog_copy_pc_generic_msg(OPTION_W(state, cnt), state, 1100, 1199);
             state->field_17F0[cnt] = 12;
             state->field_1804[cnt] = response_val;
             cnt++;
         }
         if (lvl >= 2) {
             // PC: "[Magickal Poison Healing]"
-            dialog_copy_pc_generic_msg(state->options[cnt], state, 1200, 1299);
+            dialog_copy_pc_generic_msg(OPTION_W(state, cnt), state, 1200, 1299);
             state->field_17F0[cnt] = 13;
             state->field_1804[cnt] = response_val;
             cnt++;
@@ -3861,7 +4010,7 @@ void dialog_offer_healing(DialogHealingOfferType type, int response_val, DialogS
     }
 
     // PC: "Forget it."
-    dialog_copy_pc_generic_msg(state->options[cnt], state, 800, 899);
+    dialog_copy_pc_generic_msg(OPTION_W(state, cnt), state, 800, 899);
     sub_417590(response_val, &(state->field_17F0[cnt]), &(state->field_1804[cnt]));
 
     state->num_options = cnt + 1;
@@ -3886,7 +4035,7 @@ void dialog_build_use_skill_option(int index, int skill, int response_val, Dialo
         name = basic_skill_name(GET_BASIC_SKILL(skill));
     }
 
-    snprintf(state->options[index], sizeof(state->options[index]), buffer, name);
+    snprintf(OPTION_W(state, index), sizeof(state->options[index]), buffer, name);
     state->field_17F0[index] = 14;
     state->field_1804[index] = skill;
     state->field_1818[index] = response_val;
@@ -3900,7 +4049,7 @@ void dialog_build_use_spell_option(int index, int spell, int response_val, Dialo
     // PC: "[%s Spell]"
     dialog_copy_pc_generic_msg(buffer, state, 1000, 1099);
 
-    snprintf(state->options[index], sizeof(state->options[index]), buffer, spell_name(spell));
+    snprintf(OPTION_W(state, index), sizeof(state->options[index]), buffer, spell_name(spell));
     state->field_17F0[index] = 15;
     state->field_1804[index] = spell;
     state->field_1818[index] = response_val;
@@ -3964,10 +4113,10 @@ void dialog_use_skill(int skill, int a2, int a3, DialogState* state)
     anim_goal_use_skill_on(state->npc_obj, state->pc_obj, item_obj, skill, flags);
 
     // NPC: "It is done."
-    dialog_copy_npc_class_specific_msg(state->reply, state, 15000);
+    dialog_copy_npc_class_specific_msg(REPLY_W(state), state, 15000);
 
     // PC: "Thank you."
-    dialog_copy_pc_class_specific_msg(state->options[0], state, 1000);
+    dialog_copy_pc_class_specific_msg(OPTION_W(state, 0), state, 1000);
     state->field_17F0[0] = a2;
     state->field_1804[0] = a3;
     state->actions[0] = NULL;
@@ -3988,10 +4137,10 @@ void dialog_use_spell(int spell, int a2, int a3, DialogState* state)
     magictech_invocation_run(&mt_invocation);
 
     // NPC: "It is done."
-    dialog_copy_npc_class_specific_msg(state->reply, state, 15000);
+    dialog_copy_npc_class_specific_msg(REPLY_W(state), state, 15000);
 
     // PC: "Thank you."
-    dialog_copy_pc_class_specific_msg(state->options[0], state, 1000);
+    dialog_copy_pc_class_specific_msg(OPTION_W(state, 0), state, 1000);
     state->field_17F0[0] = a2;
     state->field_1804[0] = a3;
     state->actions[0] = NULL;
@@ -4036,10 +4185,10 @@ void dialog_offer_directions(const char* str, int response_val, int offset, bool
 
     if (mark) {
         // NPC: "What place do you want marked on your map?"
-        dialog_copy_npc_generic_msg(state->reply, state, 500, 599);
+        dialog_copy_npc_generic_msg(REPLY_W(state), state, 500, 599);
     } else {
         // NPC: "Where do you need directions to?"
-        dialog_copy_npc_generic_msg(state->reply, state, 100, 199);
+        dialog_copy_npc_generic_msg(REPLY_W(state), state, 100, 199);
     }
 
     if (critter_leader_get(state->npc_obj) == state->pc_obj) {
@@ -4054,7 +4203,7 @@ void dialog_offer_directions(const char* str, int response_val, int offset, bool
             break;
         }
 
-        strcpy(state->options[idx], area_get_name(areas[offset + idx]));
+        strcpy(OPTION_W(state, idx), area_get_name(areas[offset + idx]));
         state->field_17F0[idx] = mark ? 22 : 19;
         state->field_1804[idx] = areas[offset + idx];
         state->field_1818[idx] = response_val;
@@ -4062,13 +4211,13 @@ void dialog_offer_directions(const char* str, int response_val, int offset, bool
 
     if (offset + idx < cnt) {
         // PC: "[continue]"
-        dialog_copy_pc_generic_msg(state->options[idx], state, 600, 699);
+        dialog_copy_pc_generic_msg(OPTION_W(state, idx), state, 600, 699);
         state->field_17F0[idx] = mark ? 21 : 18;
         state->field_1804[idx] = response_val;
         state->field_1818[idx] = offset + idx;
     } else {
         // PC: "Forget it."
-        dialog_copy_pc_generic_msg(state->options[idx], state, 800, 899);
+        dialog_copy_pc_generic_msg(OPTION_W(state, idx), state, 800, 899);
         sub_417590(response_val, &(state->field_17F0[idx]), &(state->field_1804[idx]));
     }
 
@@ -4119,10 +4268,10 @@ void dialog_give_directions(int area, int a2, int a3, DialogState* state)
     }
 
     // NPC: Distance/rotation-specific.
-    dialog_copy_npc_generic_msg(state->reply, state, base + 10 * rot, base + 10 * rot + 9);
+    dialog_copy_npc_generic_msg(REPLY_W(state), state, base + 10 * rot, base + 10 * rot + 9);
 
     // PC: "Thank you."
-    dialog_copy_pc_class_specific_msg(state->options[0], state, 1000);
+    dialog_copy_pc_class_specific_msg(OPTION_W(state, 0), state, 1000);
     state->field_17F0[0] = a2;
     state->field_1804[0] = a3;
     state->actions[0] = NULL;
@@ -4171,13 +4320,13 @@ void dialog_mark_area(int area, int a2, int a3, DialogState* state)
     dialog_copy_npc_generic_msg(buffer, state, base + 10 * rot, base + 10 * rot + 9);
 
     if (leagues < 2) {
-        strcpy(state->reply, buffer);
+        strcpy(REPLY_W(state), buffer);
     } else {
-        snprintf(state->reply, sizeof(state->reply), buffer, leagues);
+        snprintf(REPLY_W(state), sizeof(state->reply), buffer, leagues);
     }
 
     // PC: "Thank you."
-    dialog_copy_pc_class_specific_msg(state->options[0], state, 1000);
+    dialog_copy_pc_class_specific_msg(OPTION_W(state, 0), state, 1000);
     state->field_17F0[0] = a2;
     state->field_1804[0] = a3;
     state->actions[0] = NULL;
@@ -4191,10 +4340,10 @@ void dialog_mark_area(int area, int a2, int a3, DialogState* state)
 void dialog_check_story(int response_val, DialogState* state)
 {
     // NPC: Story-specific.
-    dialog_copy_npc_story_msg(state->reply, state);
+    dialog_copy_npc_story_msg(REPLY_W(state), state);
 
     // PC: "Thank you."
-    dialog_copy_pc_class_specific_msg(state->options[0], state, 1000);
+    dialog_copy_pc_class_specific_msg(OPTION_W(state, 0), state, 1000);
     sub_417590(response_val, &(state->field_17F0[0]), &(state->field_1804[0]));
 
     state->actions[0] = NULL;
@@ -4236,26 +4385,26 @@ void dialog_copy_npc_story_msg(char* buffer, DialogState* state)
 void dialog_ask_about_buying_newspapers(int response_val, DialogState* state)
 {
     // NPC: "What newspaper are you looking for?"
-    dialog_copy_npc_generic_msg(state->reply, state, 4200, 4299);
+    dialog_copy_npc_generic_msg(REPLY_W(state), state, 4200, 4299);
 
     // PC: "I want to buy today's newspaper."
-    dialog_copy_pc_generic_msg(state->options[0], state, 2200, 2299);
+    dialog_copy_pc_generic_msg(OPTION_W(state, 0), state, 2200, 2299);
     state->field_17F0[0] = 28;
     state->field_1804[0] = newspaper_get(NEWSPAPER_CURRENT);
     state->field_1818[0] = response_val;
 
     // PC: "What is the headline of today's paper?"
-    dialog_copy_pc_generic_msg(state->options[1], state, 2000, 2099);
+    dialog_copy_pc_generic_msg(OPTION_W(state, 1), state, 2000, 2099);
     state->field_17F0[1] = 26;
     state->field_1804[1] = response_val;
 
     // PC: "I would like see some older newspapers."
-    dialog_copy_pc_generic_msg(state->options[2], state, 2100, 2199);
+    dialog_copy_pc_generic_msg(OPTION_W(state, 2), state, 2100, 2199);
     state->field_17F0[2] = 27;
     state->field_1804[2] = response_val;
 
     // PC: "Forget it."
-    dialog_copy_pc_generic_msg(state->options[3], state, 800, 899);
+    dialog_copy_pc_generic_msg(OPTION_W(state, 3), state, 800, 899);
     sub_417590(response_val, &(state->field_17F0[3]), &(state->field_1804[3]));
 
     state->actions[0] = NULL;
@@ -4273,31 +4422,31 @@ void dialog_offer_today_newspaper(int response_val, DialogState* state)
     size_t pos;
 
     newspaper = newspaper_get(NEWSPAPER_CURRENT);
-    ui_written_newspaper_headline(newspaper, state->reply);
+    ui_written_newspaper_headline(newspaper, REPLY_W(state));
 
     pos = strlen(state->reply);
     if (pos > 0) {
         if (state->reply[pos - 1] != '.'
             && state->reply[pos - 1] != '?'
             && state->reply[pos - 1] != '!') {
-            state->reply[pos++] = '.';
+            REPLY_W(state)[pos++] = '.';
         }
 
-        state->reply[pos++] = ' ';
-        state->reply[pos++] = '\0';
+        REPLY_W(state)[pos++] = ' ';
+        REPLY_W(state)[pos++] = '\0';
     }
 
     // NPC: "Do you want to buy this newspaper?"
-    dialog_copy_npc_generic_msg(&(state->reply[pos]), state, 4300, 4399);
+    dialog_copy_npc_generic_msg(&(REPLY_W(state)[pos]), state, 4300, 4399);
 
     // PC: "Yes."
-    dialog_copy_pc_generic_msg(state->options[0], state, 1, 99);
+    dialog_copy_pc_generic_msg(OPTION_W(state, 0), state, 1, 99);
     state->field_17F0[0] = 28;
     state->field_1804[0] = newspaper;
     state->field_1818[0] = response_val;
 
     // PC: "No."
-    dialog_copy_pc_generic_msg(state->options[1], state, 100, 199);
+    dialog_copy_pc_generic_msg(OPTION_W(state, 1), state, 100, 199);
     sub_417590(response_val, &state->field_17F0[1], &state->field_1804[1]);
 
     state->actions[0] = NULL;
@@ -4323,26 +4472,26 @@ void dialog_offer_older_newspaper(int response_val, DialogState* state)
 
     if (cnt != 0) {
         // NPC: "I have these older newspapers for sale."
-        dialog_copy_npc_generic_msg(state->reply, state, 4500, 4599);
+        dialog_copy_npc_generic_msg(REPLY_W(state), state, 4500, 4599);
 
         // PC: Each option is a newspaper headline.
         for (index = 0; index < cnt; index++) {
-            ui_written_newspaper_headline(newspapers[index], state->options[index]);
+            ui_written_newspaper_headline(newspapers[index], OPTION_W(state, index));
             state->field_17F0[index] = 28;
             state->field_1804[index] = newspapers[index];
         }
 
         // PC: "Forget it."
-        dialog_copy_pc_generic_msg(state->options[cnt], state, 800, 899);
+        dialog_copy_pc_generic_msg(OPTION_W(state, cnt), state, 800, 899);
         sub_417590(response_val, &(state->field_17F0[cnt]), &(state->field_1804[cnt]));
 
         state->num_options = cnt + 1;
     } else {
         // NPC: "I'm sorry. I don't have any older papers."
-        dialog_copy_npc_generic_msg(state->reply, state, 4400, 4499);
+        dialog_copy_npc_generic_msg(REPLY_W(state), state, 4400, 4499);
 
         // PC: "[continue]"
-        dialog_copy_pc_generic_msg(state->options[0], state, 600, 699);
+        dialog_copy_pc_generic_msg(OPTION_W(state, 0), state, 600, 699);
         sub_417590(response_val, &(state->field_17F0[0]), &(state->field_1804[0]));
 
         state->num_options = 1;
@@ -4374,10 +4523,10 @@ void dialog_buy_newspaper(int newspaper, int a2, int a3, DialogState* state)
     item_transfer(obj, state->pc_obj);
 
     // NPC: "It is completed."
-    dialog_copy_npc_class_specific_msg(state->reply, state, 15000);
+    dialog_copy_npc_class_specific_msg(REPLY_W(state), state, 15000);
 
     // PC: "Thank you."
-    dialog_copy_pc_class_specific_msg(state->options[0], state, 1000);
+    dialog_copy_pc_class_specific_msg(OPTION_W(state, 0), state, 1000);
     state->field_17F0[0] = a2;
     state->field_1804[0] = a3;
 

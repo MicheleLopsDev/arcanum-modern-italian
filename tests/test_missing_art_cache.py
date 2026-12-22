@@ -10,11 +10,16 @@ import tempfile
 root = Path(__file__).resolve().parents[1]
 name = (root / "source/src/game/name.c").read_text()
 tig = (root / "source/first_party/tig/src/file.c").read_text()
+tig_header = (root / "source/first_party/tig/include/tig/file.h").read_text()
 
 
 def function(source, name):
-    start = re.search(rf"^\w+ {name}\([^;\n]*\)\n\{{", source, re.M).start()
+    start = re.search(rf"^(?:static )?\w+ {name}\([^;\n]*\)\n\{{", source, re.M).start()
     return source[start:source.index("\n}", start) + 2]
+
+
+def c_type(source, kind, name):
+    return re.search(rf"^typedef {kind} {name} \{{.*?^\}} {name};", source, re.M | re.S).group()
 
 
 # Exercise the real path routing and cache I/O with plain-directory repository
@@ -22,6 +27,7 @@ def function(source, name):
 harness = r"""
 #include <assert.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -37,17 +43,15 @@ harness = r"""
 #define TIG_DATABASE_ENTRY_0x200 0x200
 #define PATH_SEPARATOR '/'
 
-typedef struct TigFileRepository {
-    unsigned type;
-    const char* path;
-    void* database;
-    struct TigFileRepository* next;
-} TigFileRepository;
+typedef struct TigDatabase TigDatabase;
+typedef struct TigDatabaseFileHandle TigDatabaseFileHandle;
 typedef struct { unsigned flags; } TigDatabaseEntry;
-typedef struct {
-    unsigned flags;
-    struct { FILE* plain_file_stream; void* database_file_stream; } impl;
-} TigFile;
+""" + "\n".join((
+    c_type(tig_header, "enum", "TigFileSourceKind"),
+    c_type(tig_header, "struct", "TigFileSource"),
+    c_type(tig, "struct", "TigFile"),
+    c_type(tig, "struct", "TigFileRepository"),
+)) + r"""
 
 static TigFileRepository* tig_file_repositories_head;
 
@@ -73,7 +77,9 @@ static bool SDL_CreateDirectory(const char* path)
 #define tig_file_ignored(path) ((void)(path), 0u)
 #define tig_database_get_entry(database, path, entry) ((void)(database), (void)(path), (void)(entry), false)
 #define tig_database_fopen_entry(database, entry, mode) ((void)(database), (void)(entry), (void)(mode), NULL)
-""" + function(tig, "tig_file_mkdir_ex_native") + "\n" + function(tig, "tig_file_open_internal_native") + r"""
+""" + "\n".join(function(tig, name) for name in (
+    "tig_file_mkdir_ex_native", "tig_file_from_marked_root", "tig_file_open_internal_native",
+)) + r"""
 
 static bool tig_file_mkdir(const char* path)
 {
@@ -110,9 +116,9 @@ static int sub_41D390(void) { return 7; }
 int main(int argc, char** argv)
 {
     assert(argc == 2);
-    TigFileRepository base = {TIG_FILE_REPOSITORY_DIRECTORY, ".", NULL, NULL};
-    TigFileRepository pack = {TIG_FILE_REPOSITORY_DIRECTORY, "language/global", NULL, &base};
-    TigFileRepository older = {TIG_FILE_REPOSITORY_DIRECTORY, "older", NULL, &base};
+    TigFileRepository base = {.type = TIG_FILE_REPOSITORY_DIRECTORY, .path = "."};
+    TigFileRepository pack = {.type = TIG_FILE_REPOSITORY_DIRECTORY, .path = "language/global", .next = &base};
+    TigFileRepository older = {.type = TIG_FILE_REPOSITORY_DIRECTORY, .path = "older", .next = &base};
     const char* scenario = argv[1];
     if (strcmp(scenario, "legacy") == 0) {
         tig_file_repositories_head = &older;

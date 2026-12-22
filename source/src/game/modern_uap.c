@@ -1,6 +1,7 @@
 #include "game/modern_uap.h"
 #include <tig/tig.h>
 #include "game/gamelib.h"
+#include "game/dialog_pack_encoding.h"
 
 #define UAP_ROOT_FR "modern-ui/uap-fr/active/"
 #define UAP_ROOT_EN "modern-ui/uap-en/active/"
@@ -92,6 +93,48 @@ static bool hotfix_load(void)
     return tig_file_repository_add(path);
 }
 
+static bool language_pack_manifest_utf8(const char* mounted_directory)
+{
+    /* TIG provides the path it actually stored after resolving the original
+     * mount. Derive the manifest from that same directory's parent. */
+#ifdef _WIN32
+    const char* slash = strrchr(mounted_directory, '\\');
+#else
+    const char* slash = strrchr(mounted_directory, '/');
+#endif
+    if (slash == NULL || slash == mounted_directory
+        || (SDL_strcasecmp(slash + 1, "global") != 0 && SDL_strcasecmp(slash + 1, "module") != 0)) {
+        return false;
+    }
+
+    char manifest[TIG_MAX_PATH];
+    size_t parent_length = (size_t)(slash - mounted_directory) + 1;
+    const char filename[] = "pack.json";
+    if (parent_length > sizeof(manifest) - sizeof(filename)) {
+        return false;
+    }
+    memcpy(manifest, mounted_directory, parent_length);
+    memcpy(manifest + parent_length, filename, sizeof(filename));
+    SDL_PathInfo info;
+    if (!SDL_GetPathInfo(manifest, &info) || info.type != SDL_PATHTYPE_FILE || info.size > DIALOG_PACK_MANIFEST_LIMIT) {
+        return false;
+    }
+    FILE* file = fopen(manifest, "rb");
+    if (file == NULL) {
+        return false;
+    }
+
+    uint8_t* bytes = malloc(DIALOG_PACK_MANIFEST_LIMIT + 1);
+    bool utf8 = false;
+    if (bytes != NULL) {
+        size_t count = fread(bytes, 1, DIALOG_PACK_MANIFEST_LIMIT + 1, file);
+        utf8 = !ferror(file) && feof(file) && dialog_pack_declares_utf8(bytes, count);
+        free(bytes);
+    }
+    fclose(file);
+    return utf8;
+}
+
 static bool language_pack_directory(char path[TIG_MAX_PATH], const char* directory)
 {
     const char* language = SDL_getenv("ARCANUM_UI_LANGUAGE");
@@ -109,7 +152,8 @@ static bool language_pack_directory(char path[TIG_MAX_PATH], const char* directo
 static bool load_language_pack(void)
 {
     char path[TIG_MAX_PATH];
-    return !language_pack_directory(path, "global") || tig_file_repository_add(path);
+    return !language_pack_directory(path, "global")
+        || tig_file_repository_add_pack(path, language_pack_manifest_utf8);
 }
 
 bool modern_uap_load(void)
@@ -152,15 +196,20 @@ bool modern_uap_load(void)
     return load_language_pack();
 }
 
-static bool module_path_mount(const char* path, size_t* mounted)
+static bool module_path_mount_pack(const char* path, size_t* mounted, bool is_pack)
 {
     if (*mounted >= SDL_arraysize(module_paths)) {
         tig_debug_printf("Cannot track another module overlay: %s\n", path);
         return false;
     }
-    if (!tig_file_repository_add(path)) return false;
+    if (!(is_pack ? tig_file_repository_add_pack(path, language_pack_manifest_utf8) : tig_file_repository_add(path))) return false;
     SDL_strlcpy(module_paths[(*mounted)++], path, TIG_MAX_PATH);
     return true;
+}
+
+static bool module_path_mount(const char* path, size_t* mounted)
+{
+    return module_path_mount_pack(path, mounted, false);
 }
 
 bool modern_uap_module_load(const char* module)
@@ -197,7 +246,7 @@ bool modern_uap_module_load(const char* module)
         && !module_path_mount(UAP_SPANISH "module.dat", &mounted)) goto failed;
     char path[TIG_MAX_PATH];
     if (!SDL_strcasecmp(module, "Arcanum") && language_pack_directory(path, "module")
-        && !module_path_mount(path, &mounted)) goto failed;
+        && !module_path_mount_pack(path, &mounted, true)) goto failed;
     return true;
 
 failed:

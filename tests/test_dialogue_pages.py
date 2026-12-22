@@ -4,7 +4,7 @@ from pathlib import Path
 import os, re, shlex, subprocess, tempfile
 
 source=(Path(__file__).resolve().parents[1]/'source/src/ui/modern_panels.inc').read_text()
-start=source.index('static bool dialogue_page_changed(')
+start=source.index('static const char* dialogue_visible_text(')
 functions=source[start:source.index('static void draw_selector(',start)]
 # Each option button chooses the option with the same index in the current state.
 assert re.search(r'action>=800 && action<805 && p==4\)\{modern_dialog_choose\(action-800\)',source)
@@ -23,6 +23,7 @@ typedef struct DialogState {
     int64_t pc_obj,npc_obj;char reply[1000];int num_options;char options[5][1000];
 } DialogState;
 #define MAX_BUTTONS 64
+#define DIALOG_MODERN_TEXT_CAPACITY 8192
 #define BOTTOM_BAR_SOURCE_WIDTH 1920
 #define BOTTOM_BAR_SOURCE_HEIGHT 160
 static const SDL_Color GOLD={1,1,1,255},MUTED={2,2,2,255},UI_RED={3,3,3,255},UI_RED_WASH={4,4,4,255},UI_RED_BORDER={5,5,5,255};
@@ -33,7 +34,9 @@ static int dialogue_scroll,dialogue_max,dialogue_choice=-1;
 static SDL_FRect dialogue_view,dialogue_reply_view;
 static int dialogue_reply_scroll,dialogue_reply_max;
 static DialogState current;static bool active=true;
-static char drawn[16][1000];static int drawn_count;
+static char drawn[16][DIALOG_MODERN_TEXT_CAPACITY];static int drawn_count;
+static const char* full_text[6];
+static const char* dialog_ui_full_text(const DialogState* state,int field){(void)state;return full_text[field];}
 static const DialogState* modern_dialog_state(void){return active?&current:NULL;}
 static const char* game_text(const char* s){return s;}
 static float text_line_height(void){return 27.0f;}
@@ -56,7 +59,7 @@ static void SDL_SetRenderClipRect(void* r,const SDL_Rect* c){(void)r;(void)c;}
 static size_t SDL_strlcpy(char* d,const char* s,size_t n){size_t l=strlen(s);if(n){size_t k=l<n-1?l:n-1;memcpy(d,s,k);d[k]=0;}return l;}
 static void dialogue_paragraph(const char* text,SDL_FRect r,int offset,SDL_Color c){
     (void)r;(void)offset;(void)c;
-    if(drawn_count<16 && strlen(text)>1)SDL_strlcpy(drawn[drawn_count++],text,1000);
+    if(drawn_count<16 && strlen(text)>1)SDL_strlcpy(drawn[drawn_count++],text,DIALOG_MODERN_TEXT_CAPACITY);
 }
 static void dialogue_scroll_button(SDL_FRect r,int action,const char* label,bool on){(void)r;(void)action;(void)label;(void)on;}
 '''+functions+r'''
@@ -112,7 +115,28 @@ int main(void){
     /* Another reply with the same options is a new page. */
     scroll_down();page(8,"SSSSSSSSSSSSSSSSSSSS",4,second);draw();check_content();
     assert(dialogue_scroll==0 && dialogue_reply_scroll==0);
-    puts("PASS: new pages open at the top; redraw and barter keep the scroll; drawn options match their buttons");
+    char a[1250],b[1250];
+    memset(a,'a',sizeof(a)-1);a[sizeof(a)-1]=0;
+    memcpy(b,a,sizeof(a));b[1100]='b';
+    full_text[0]=a;
+    draw();
+    assert(!strcmp(drawn[0],a));
+    dialogue_reply_scroll=10;
+    draw();
+    assert(dialogue_reply_scroll==10);
+    full_text[0]=b;
+    draw();
+    assert(dialogue_reply_scroll==0 && !strcmp(drawn[0],b));
+    full_text[1]=a;
+    draw();
+    assert(buttons[0].action==800 && !strcmp(drawn[1],a));
+    dialogue_scroll=10;
+    draw();
+    assert(dialogue_scroll==10);
+    full_text[1]=b;
+    draw();
+    assert(dialogue_scroll==0 && buttons[0].action==800 && !strcmp(drawn[1],b));
+    puts("PASS: full tails reset scroll; redraw and barter keep scroll; drawn options preserve indices");
 }
 '''
 def run(program):
@@ -126,9 +150,9 @@ print(result.stdout.strip())
 if result.returncode:
     raise SystemExit(result.stderr or f'dialogue test exited {result.returncode}')
 # Negative control: keying the page on the reply alone, as before, must fail.
-same='bool same=page.npc==state->npc_obj && page.count==count && !strcmp(page.reply,state->reply);'
+same='bool same=page.npc==state->npc_obj && page.count==count && !strcmp(page.reply,dialogue_visible_text(state,0));'
 assert code.count(same)==1
-result=run(code.replace(same,'bool same=!strcmp(page.reply,state->reply);count=0;'))
+result=run(code.replace(same,'bool same=!strcmp(page.reply,dialogue_visible_text(state,0));count=0;'))
 if result.returncode==0:
     raise SystemExit('reply-only page key was not detected')
 print('PASS: a reply-only page key fails the same-reply scenario')

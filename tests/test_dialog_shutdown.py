@@ -59,6 +59,8 @@ PREAMBLE = r"""
 #define MES_FILE_HANDLE_INVALID (-1)
 #define CALLOC calloc
 #define FREE free
+#define DIALOG_CLASSIC_TEXT_CAPACITY 1000
+#define DIALOG_MODERN_TEXT_CAPACITY 8192
 
 typedef struct { int placeholder; } GameInitInfo;
 typedef struct { int placeholder; } TigMessage;
@@ -73,7 +75,8 @@ typedef struct {
     int num;
     int script_num;
     int field_17E8, field_17EC;
-    char reply[100];
+    char reply[DIALOG_CLASSIC_TEXT_CAPACITY];
+    char options[5][DIALOG_CLASSIC_TEXT_CAPACITY];
     int speech_id;
 } DialogState;
 typedef struct { void (*field_4)(int64_t); } UiCallbacks;
@@ -81,6 +84,8 @@ typedef struct { char path[16]; int refcount; } DialogFile;
 typedef struct { void (*exit_func)(void); } ExitModule;
 typedef int mes_file_handle_t;
 typedef int tig_sound_handle_t;
+static size_t SDL_strlcpy(char* dst,const char* src,size_t cap)
+{size_t n=strlen(src);if(cap){size_t copy=n<cap-1?n:cap-1;memcpy(dst,src,copy);dst[copy]=0;}return n;}
 
 static int invalid_releases;
 static int released;
@@ -293,12 +298,33 @@ int main(int argc, char** argv)
         dialog_speaker_set(COMPANION, NPC);
         dialog_ui_start_dialog(PC, NPC, 1, 0, 0);
         assert(dialog_files[0].refcount == 1);
+        DialogUiEntry* entry = sub_567420(PC);
+        DialogState* state = &entry->state;
+        strcpy(state->reply, "same Classic");
+        strcpy(state->options[1], "same option");
+        dialog_ui_text_written(state, 0);
+        dialog_ui_text_written(state, 2);
+        dialog_ui_publish_text(state, 0, "old reply tail");
+        dialog_ui_publish_text(state, 2, "old option tail");
+        uint64_t saved_reply = dialog_text_writes[entry->slot][0];
+        uint64_t saved_option = dialog_text_writes[entry->slot][2];
+        int old_dlg = state->dlg;
+        assert(!strcmp(dialog_ui_full_text(state, 0), "old reply tail"));
+        assert(!strcmp(dialog_ui_full_text(state, 2), "old option tail"));
+        bool replace = strcmp(argv[1], "replace-suspended") == 0;
         bool resume = strcmp(argv[1], "pause-resume-close") == 0;
-        if (resume || strcmp(argv[1], "suspended") == 0) {
-            assert(dialog_ui_process_option(sub_567420(PC), 3));
+        if (resume || replace || strcmp(argv[1], "suspended") == 0) {
+            assert(dialog_ui_process_option(entry, 3));
+            assert(speaker == COMPANION);
             assert(!dialog_ui_is_in_dialog(PC));
             assert(!dialog_ui_is_local_pc_in_dialog());
             assert(released == 0 && dialog_files[0].refcount == 1);
+            assert(!strcmp(dialog_ui_full_text(state, 0), "old reply tail"));
+            assert(!strcmp(dialog_ui_full_text(state, 2), "old option tail"));
+            if (replace) {
+                dialog_ui_start_dialog(PC, NPC, 1, 0, 0);
+                assert(released == 1 && dialog_files[0].refcount == 1);
+            }
             if (resume) {
                 assert(intgame_mode_set(INTGAME_MODE_MAIN));
                 assert(intgame_mode_get() == INTGAME_MODE_DIALOG);
@@ -306,10 +332,13 @@ int main(int argc, char** argv)
                 assert(dialog_ui_is_in_dialog(PC));
                 assert(dialog_ui_is_local_pc_in_dialog());
                 assert(released == 0 && dialog_files[0].refcount == 1);
+                assert(!strcmp(dialog_ui_full_text(state, 0), "old reply tail"));
+                assert(!strcmp(dialog_ui_full_text(state, 2), "old option tail"));
             }
         }
-        if (strcmp(argv[1], "script") == 0) {
-            assert(dialog_ui_process_option(sub_567420(PC), 1));
+        bool script = strcmp(argv[1], "script") == 0;
+        if (script) {
+            assert(dialog_ui_process_option(entry, 1));
             assert(!speaker);
         }
         if (resume || strcmp(argv[1], "normal") == 0) {
@@ -320,13 +349,26 @@ int main(int argc, char** argv)
             assert(!dialog_ui_is_local_pc_in_dialog());
             assert(released == 1 && dialog_files[0].refcount == 0);
         }
+        bool slot_close = strcmp(argv[1], "slot-close") == 0;
+        if (slot_close) {
+            sub_5679C0(entry);
+            assert(released == 1 && dialog_files[0].refcount == 0);
+        }
+        if (replace || slot_close || resume || script || strcmp(argv[1], "normal") == 0) {
+            assert(state->dlg == old_dlg);
+            assert(!strcmp(state->reply, "same Classic"));
+            assert(!strcmp(state->options[1], "same option"));
+            assert(dialog_ui_full_text(state, 0) == NULL && dialog_ui_full_text(state, 2) == NULL);
+            assert(dialog_text_writes[entry->slot][0] == saved_reply);
+            assert(dialog_text_writes[entry->slot][2] == saved_option);
+        }
     } else if (strcmp(argv[1], "notify-only") == 0) {
         dialog_ui_notify_dialog_started(PC);
         assert(dialog_ui_is_in_dialog(PC));
     }
 
     int expected = (strcmp(argv[1], "none") == 0 || strcmp(argv[1], "notify-only") == 0
-                    || late_notify) ? 0 : 1;
+                    || late_notify) ? 0 : strcmp(argv[1], "replace-suspended") == 0 ? 2 : 1;
     gameuilib_exit();
     gamelib_exit();
 
@@ -498,6 +540,12 @@ class DialogShutdown(unittest.TestCase):
 
     def test_pause_resume_then_normal_close_releases_once(self):
         self.check_case("pause-resume-close", 1)
+
+    def test_hard_slot_close_clears_full_text_without_resetting_counters(self):
+        self.check_case("slot-close", 1)
+
+    def test_new_dialog_same_handle_replaces_suspended_records(self):
+        self.check_case("replace-suspended", 2)
 
     def test_script_continuation_keeps_speaker_until_script_returns(self):
         self.check_case("script", 1)

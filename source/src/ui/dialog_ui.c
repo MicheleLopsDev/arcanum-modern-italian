@@ -10,6 +10,7 @@
 #include "game/combat.h"
 #include "game/critter.h"
 #include "game/dialog.h"
+#include "game/dialog_presentation.h"
 #include "game/gsound.h"
 #include "game/obj_private.h"
 #include "game/player.h"
@@ -54,6 +55,77 @@ static void dialog_ui_speech_stop(void);
 // 0x66DAB8
 static DialogUiEntry stru_66DAB8[8];
 
+/* Process-lifetime counters parallel to the private UI slots. Never reset
+ * on init, release, shutdown or load. No change to legacy state layout.
+ * Field zero is reply, fields one through five are the visible options.
+ * Saturation is reserved as unavailable to future publication/consumers. */
+enum { DIALOG_TEXT_FIELD_COUNT = 6 };
+static uint64_t dialog_text_writes[MAX_ENTRIES][DIALOG_TEXT_FIELD_COUNT];
+
+typedef struct DialogModernText {
+    uint64_t write;
+    int dlg;
+    char classic[DIALOG_CLASSIC_TEXT_CAPACITY];
+    char utf8[DIALOG_MODERN_TEXT_CAPACITY];
+} DialogModernText;
+static DialogModernText dialog_modern_text[MAX_ENTRIES][DIALOG_TEXT_FIELD_COUNT];
+
+static int dialog_text_slot(const DialogState* state)
+{
+    for (int slot = 0; slot < MAX_ENTRIES; ++slot) {
+        /* A registered UI slot retains its identity when its file is released. */
+        if (state == &stru_66DAB8[slot].state) return slot;
+    }
+    return -1;
+}
+
+static const char* dialog_classic_field(const DialogState* state, int field)
+{
+    return field == 0 ? state->reply : state->options[field - 1];
+}
+
+bool dialog_ui_can_publish_text(const DialogState* state)
+{
+    return dialog_text_slot(state) >= 0;
+}
+
+void dialog_ui_text_written(const DialogState* state, int field)
+{
+    int slot = dialog_text_slot(state);
+    if (slot < 0 || field < 0 || field >= DIALOG_TEXT_FIELD_COUNT) return;
+    uint64_t* count = &dialog_text_writes[slot][field];
+    if (*count != UINT64_MAX) ++*count;
+}
+
+void dialog_ui_publish_text(const DialogState* state, int field, const char* utf8)
+{
+    int slot = dialog_text_slot(state);
+    if (slot < 0 || field < 0 || field >= DIALOG_TEXT_FIELD_COUNT) return;
+    uint64_t write = dialog_text_writes[slot][field];
+    if (write == 0 || write == UINT64_MAX) return;
+    DialogModernText* record = &dialog_modern_text[slot][field];
+    record->write = write;
+    record->dlg = state->dlg;
+    SDL_strlcpy(record->classic, dialog_classic_field(state, field), sizeof(record->classic));
+    SDL_strlcpy(record->utf8, utf8, sizeof(record->utf8));
+}
+
+const char* dialog_ui_full_text(const DialogState* state, int field)
+{
+    int slot = dialog_text_slot(state);
+    if (slot < 0 || field < 0 || field >= DIALOG_TEXT_FIELD_COUNT) return NULL;
+    const DialogModernText* record = &dialog_modern_text[slot][field];
+    uint64_t write = dialog_text_writes[slot][field];
+    return record->write != 0 && write != UINT64_MAX && record->write == write
+        && record->dlg == state->dlg && strcmp(record->classic, dialog_classic_field(state, field)) == 0
+        ? record->utf8 : NULL;
+}
+
+static void dialog_ui_clear_text(void)
+{
+    memset(dialog_modern_text, 0, sizeof(dialog_modern_text));
+}
+
 // 0x67B960
 static tig_sound_handle_t dialog_ui_speech_handle;
 
@@ -87,6 +159,7 @@ bool dialog_ui_init(GameInitInfo* init_info)
 // 0x5673A0
 void dialog_ui_exit(void)
 {
+    dialog_ui_clear_text();
     dialog_ui_ready = false;
     dialog_speaker_set(OBJ_HANDLE_NULL, OBJ_HANDLE_NULL);
     dialog_ui_local_pc_dialog_active = false;
@@ -105,6 +178,10 @@ void dialog_ui_exit(void)
 
 static bool dialog_ui_release_file(DialogUiEntry* entry)
 {
+    /* Release also marks the ownership boundary when starting a new file.
+     * Notify-only suspension does not use this path. Keep write numbers. */
+    memset(dialog_modern_text[entry->slot], 0, sizeof(dialog_modern_text[entry->slot]));
+
     if (!entry->owns_dialog) {
         return false;
     }
@@ -117,6 +194,7 @@ static bool dialog_ui_release_file(DialogUiEntry* entry)
 // 0x5673B0
 void dialog_ui_reset(void)
 {
+    dialog_ui_clear_text();
     dialog_speaker_set(OBJ_HANDLE_NULL, OBJ_HANDLE_NULL);
     int index;
 
