@@ -28,6 +28,7 @@ jobs:
             /source/first_party/tig/src/core.c
             /source/first_party/tig/src/message.c
             /source/first_party/mss_compat/src/mss_compat.c
+            /source/first_party/tig/include/tig/file.h
             /source/first_party/tig/include/tig/font.h
             /source/first_party/tig/include/tig/color.h
             /source/third_party/stb/
