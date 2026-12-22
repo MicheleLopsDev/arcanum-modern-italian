@@ -13,7 +13,13 @@ notebook = (src / "ui/modern_notebook.inc").read_text()
 journal_open = ui[ui.index("void modern_ui_journal_open(void)"):ui.index("void modern_ui_journal_close(void)")]
 journal_actions = notebook[notebook.index("static void notebook_action("):notebook.index("    int index=(action-2000)")]
 map_toggle = panels[panels.index("    if(action==2191)"):panels.index("    if(action>=2200")]
-settings = ui[ui.index("static void save_settings(void)\n{"):ui.index("static void activate(int action)\n{")]
+# Compile only the two functions under test, not unrelated APIs between them.
+def settings_function(name):
+    start = ui.index(f"static void {name}(void)\n{{")
+    return ui[start:ui.index("\n}", start) + 2]
+
+
+settings = "\n".join(settings_function(name) for name in ("save_settings", "load_settings"))
 toggle = panels[panels.index("    if(p==2 && action>=2400"):panels.index("    if(p==2 && (action==776")]
 
 code = r'''
