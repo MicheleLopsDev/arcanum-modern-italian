@@ -1,6 +1,7 @@
 #include "game/proto.h"
 #include "game/proto_defaults.h"
 
+#include <limits.h>
 #include <stdio.h>
 
 #include "game/criticals.h"
@@ -355,18 +356,14 @@ int sub_468600(ObjectType object_type)
 // 0x468610
 bool proto_is_valid(int description)
 {
-    ObjectType object_type;
-
-    object_type = sub_4685D0(description);
-    if (object_type == OBJ_TYPE_NPC) {
-        if (description >= 28310) {
-            object_type = OBJ_TYPE_UNIQUE_NPC;
-        } else if (description >= 27309) {
-            object_type = OBJ_TYPE_MONSTER;
-        }
+    // Mods can load prototypes beyond the built-in generation ranges, such as
+    // UAP's Educator's Guide (15213). Prototype IDs use description + 20.
+    if (description <= 0 || description > INT_MAX - 20) {
+        return false;
     }
 
-    return description >= dword_5B37FC[object_type] && description < dword_5B384C[object_type];
+    int64_t obj = sub_4685A0(description);
+    return obj != OBJ_HANDLE_NULL && obj_handle_is_valid(obj);
 }
 
 // 0x468660

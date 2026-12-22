@@ -3,7 +3,6 @@
 #include <stdio.h>
 
 #include "game/mes.h"
-#include "game/obj_private.h"
 #include "game/proto.h"
 
 #define MAX_INVEN_SOURCE_SET_NAME 70
@@ -266,7 +265,6 @@ bool parse_invensource_entry(MesFileEntry* mes_file_entry, char* str)
     int rate;
     int basic_prototype;
     bool is_first;
-    int64_t obj;
 
     // Check if the entry string exceeds maximum length.
     if (strlen(mes_file_entry->str) >= MAX_STRING) {
@@ -364,19 +362,6 @@ bool parse_invensource_entry(MesFileEntry* mes_file_entry, char* str)
                 return false;
             }
 
-            // Validate prototype object.
-            obj = sub_4685A0(basic_prototype);
-            if (!obj_handle_is_valid(obj)) {
-                snprintf(invensource_error, sizeof(invensource_error),
-                    "Error: Can't get valid handle for prototype in [%s]: set %d, entry %d, basic prototype %d\n",
-                    invensource_mes_file_name,
-                    mes_file_entry->num,
-                    cnt + 1,
-                    basic_prototype);
-                show_error(invensource_error);
-                return false;
-            }
-
             named_set->set.rate[cnt] = rate;
             named_set->set.basic_prototype[cnt] = basic_prototype;
             cnt++;
@@ -400,7 +385,6 @@ bool parse_invensourcebuy_entry(MesFileEntry* mes_file_entry, char* str)
     char* tok;
     int cnt;
     int basic_prototype;
-    int64_t obj;
 
     // Check if the entry string exceeds maximum length.
     if (strlen(mes_file_entry->str) >= MAX_STRING) {
@@ -454,19 +438,6 @@ bool parse_invensourcebuy_entry(MesFileEntry* mes_file_entry, char* str)
         if (!proto_is_valid(basic_prototype)) {
             snprintf(invensource_error, sizeof(invensource_error),
                 "Error: Invalid prototype in [%s]: set %d, entry %d, basic prototype %d\n",
-                invensourcebuy_mes_file_name,
-                mes_file_entry->num,
-                cnt + 1,
-                basic_prototype);
-            show_error(invensource_error);
-            return false;
-        }
-
-        // Validate prototype object.
-        obj = sub_4685A0(basic_prototype);
-        if (!obj_handle_is_valid(obj)) {
-            snprintf(invensource_error, sizeof(invensource_error),
-                "Error: Can't get valid handle for prototype in [%s]: set %d, entry %d, basic prototype %d\n",
                 invensourcebuy_mes_file_name,
                 mes_file_entry->num,
                 cnt + 1,
