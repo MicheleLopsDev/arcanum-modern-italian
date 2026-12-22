@@ -20,8 +20,7 @@ MACH_ARCH = {'arm64': (0x100000c, 0), 'x86_64': (0x1000007, 3)}
 
 
 def default_archive(arch):
-    suffix = '-experimental' if arch == 'x86_64' else ''
-    return ROOT/'dist'/f'ArcanumModern-macos-{arch}{suffix}.zip'
+    return ROOT/'dist'/f'ArcanumModern-macos-{arch}.zip'
 
 
 def validate_macho(data, dylib=False, *, arch='arm64'):

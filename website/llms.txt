@@ -5,7 +5,7 @@
 ## Player resources
 
 - [Features](https://arcanum-renaissance.org/#features): turn-based combat with shared turns, individual action points and manual companion control, gamepad support, inventory search, maps and journal.
-- [Download and installation](https://arcanum-renaissance.org/#install): Windows x64, macOS Apple Silicon, experimental macOS Intel and Linux x64.
+- [Download and installation](https://arcanum-renaissance.org/#install): Windows x64, macOS Apple Silicon, macOS Intel and Linux x64.
 - [Steam Deck guide](https://arcanum-renaissance.org/#steam-deck): native Linux setup on SteamOS and gamepad controls.
 - [Trailer](https://www.youtube.com/watch?v=O50LVRPCGFI)
 - [Latest stable release](https://github.com/adraenor/arcanum-modern/releases/latest): current binaries, release notes and checksums.

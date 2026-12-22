@@ -1,0 +1,6 @@
+{
+  "linux-x86_64": "ArcanumModern-linux-x64.zip",
+  "macos-arm64": "ArcanumModern-macos-arm64.zip",
+  "macos-x86_64": "ArcanumModern-macos-x86_64.zip",
+  "windows-x86_64": "ArcanumModern-windows-x64.zip"
+}

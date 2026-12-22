@@ -13,6 +13,7 @@ mod packs;
 mod platform;
 mod preparation;
 mod process_log;
+mod source;
 mod text;
 mod ui;
 mod update;
@@ -174,6 +175,7 @@ struct View {
 }
 
 struct App {
+    source: std::sync::OnceLock<source::Source>,
     root: PathBuf,
     args: Vec<String>,
     resume: Option<String>,
@@ -228,6 +230,7 @@ impl App {
             }
         }
         Arc::new(Self {
+            source: Default::default(),
             root,
             args,
             resume,

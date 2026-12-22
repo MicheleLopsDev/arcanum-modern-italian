@@ -6,24 +6,23 @@ use std::io::Read;
 use std::sync::{mpsc, LazyLock};
 use url::Url;
 
-pub const REPOSITORY: &str = "adraenor/arcanum-modern";
-pub const REPOSITORY_URL: &str = "https://github.com/adraenor/arcanum-modern";
-pub const RELEASES_URL: &str = "https://github.com/adraenor/arcanum-modern/releases";
+use crate::source::{Feed, Source, LOCATION};
 pub static COMMUNITY_URL: &str = "https://3r6pol811l.execute-api.eu-west-3.amazonaws.com";
 const CHECK: Duration = Duration::from_secs(6);
 const DOWNLOAD: Duration = Duration::from_secs(15 * 60);
-const SUMS: &str = "SHA256SUMS.txt";
-
-const INDEX: &str = "renaissance-update.json";
+#[cfg(test)]
+use crate::source::{INDEX, SUMS};
 
 #[derive(Deserialize)]
 struct UpdateIndex {
     format: u32,
     tag: String,
     packages: Vec<Package>,
+    #[serde(default)]
+    notes: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 struct Package {
     target: String,
     archive: String,
@@ -32,17 +31,33 @@ struct Package {
     manifest_sha256: String,
 }
 
-fn select_package(data: &[u8], tag: &str, target: &str, sums: &[u8]) -> Result<Package> {
+fn verified_index(data: &[u8], name: &str, sums: &[u8]) -> Result<UpdateIndex> {
     ensure!(
-        hex::encode(Sha256::digest(data)) == archive_checksum(sums, INDEX)?,
+        hex::encode(Sha256::digest(data)) == archive_checksum(sums, name)?,
         "update index checksum mismatch"
     );
     let index: UpdateIndex = serde_json::from_slice(data)?;
     ensure!(
-        index.format == 1 && index.tag == tag,
-        "incompatible update index"
+        index.format == 1 && version(&index.tag).is_some(),
+        "invalid update index"
     );
-    let mut matches = index.packages.into_iter().filter(|p| p.target == target);
+    Ok(index)
+}
+
+fn select_package(
+    data: &[u8],
+    name: &str,
+    tag: &str,
+    target: &str,
+    sums: &[u8],
+) -> Result<Package> {
+    let index = verified_index(data, name, sums)?;
+    ensure!(index.tag == tag, "incompatible update index");
+    package_for(index.packages, target, sums)
+}
+
+fn package_for(packages: Vec<Package>, target: &str, sums: &[u8]) -> Result<Package> {
+    let mut matches = packages.into_iter().filter(|p| p.target == target);
     let package = matches.next().context("missing update target")?;
     let name = &package.archive;
     ensure!(
@@ -100,6 +115,9 @@ pub struct Release {
     draft: bool,
     prerelease: bool,
     assets: Option<Vec<Asset>>,
+    // Never accept a download location from the API or the on-disk news cache.
+    #[serde(skip)]
+    direct: Option<(String, Package)>,
 }
 
 // GitHub can return null for an empty body or an unpublished date.
@@ -121,14 +139,14 @@ impl Release {
             && !self.published_at.is_empty()
             && version(&self.tag_name).is_some()
     }
-    fn asset(&self, name: &str) -> Result<&Asset> {
+    fn asset(&self, repository: &str, name: &str) -> Result<&Asset> {
         let mut assets = self.assets.iter().flatten().filter(|a| a.name == name);
         let a = assets.next().context("missing release asset")?;
         ensure!(
             assets.next().is_none()
                 && (1..=2 << 30).contains(&a.size)
                 && a.browser_download_url
-                    == format!("{RELEASES_URL}/download/{}/{name}", self.tag_name),
+                    == format!("{repository}/releases/download/{}/{name}", self.tag_name),
             "invalid release asset: {name}"
         );
         Ok(a)
@@ -139,6 +157,7 @@ fn recent(items: impl IntoIterator<Item = Release>) -> Vec<Release> {
     let mut by_version = BTreeMap::new();
     for mut item in items.into_iter().filter(Release::stable) {
         item.assets = None;
+        item.direct = None;
         by_version
             .entry(version(&item.tag_name).unwrap())
             .or_insert(item);
@@ -167,14 +186,15 @@ fn redirect(base: &Url, location: &str) -> Result<Url> {
             && u.username().is_empty()
             && u.password().is_none()
             && u.port().is_none()
-            && matches!(
-                u.host_str(),
-                Some(
-                    "github.com"
-                        | "release-assets.githubusercontent.com"
-                        | "objects.githubusercontent.com"
-                )
-            ),
+            && (u.origin() == base.origin()
+                || (base.host_str() == Some("github.com")
+                    && matches!(
+                        u.host_str(),
+                        Some(
+                            "release-assets.githubusercontent.com"
+                                | "objects.githubusercontent.com"
+                        )
+                    ))),
         "unsafe redirect"
     );
     Ok(u)
@@ -195,7 +215,14 @@ fn get(url: &str, deadline: Instant) -> Result<ureq::Response> {
                 "User-Agent",
                 &format!("Arcanum-Renaissance-Launcher/{BUILD_VERSION}"),
             )
-            .set("Accept", "application/vnd.github+json")
+            .set(
+                "Accept",
+                if url.host_str() == Some("api.github.com") {
+                    "application/vnd.github+json"
+                } else {
+                    "*/*"
+                },
+            )
             .call()?;
         match response.status() {
             200 => return Ok(response),
@@ -320,13 +347,23 @@ impl App {
     }
 
     pub fn download(&self, r: &Release, path: &Path) -> Result<String> {
-        let sums = self.fetch(&r.asset(SUMS)?.browser_download_url, 64 << 10, DOWNLOAD)?;
-        let index = r.asset(INDEX)?;
+        if let Some((base, package)) = &r.direct {
+            return self.download_package(path, &format!("{base}/{}", package.archive), package);
+        }
+        let source = self.source.get().context("missing release source")?;
+        let repo = &source.repository;
+        let checksums = r.asset(repo, &source.checksums)?;
+        let sums = self.fetch(&checksums.browser_download_url, 64 << 10, DOWNLOAD)?;
+        let index = r.asset(repo, &source.index)?;
         let data = self.fetch(&index.browser_download_url, 64 << 10, DOWNLOAD)?;
         ensure!(data.len() as u64 == index.size, "invalid update index size");
-        let package = select_package(&data, &r.tag_name, TARGET, &sums)?;
-        let archive = r.asset(&package.archive)?;
+        let package = select_package(&data, &source.index, &r.tag_name, TARGET, &sums)?;
+        let archive = r.asset(repo, &package.archive)?;
         ensure!(archive.size == package.size, "update archive size mismatch");
+        self.download_package(path, &archive.browser_download_url, &package)
+    }
+
+    fn download_package(&self, path: &Path, url: &str, package: &Package) -> Result<String> {
         let mut output = private_file(path, true)?;
         let mut hash = Sha256::new();
         let mut done = 0;
@@ -334,16 +371,16 @@ impl App {
             output.write_all(chunk)?;
             hash.update(chunk);
             done += chunk.len() as u64;
-            self.set(|v| v.percent = (done * 100 / archive.size) as i32);
+            self.set(|v| v.percent = (done * 100 / package.size) as i32);
             Ok(())
         };
-        self.request(&archive.browser_download_url, archive.size, DOWNLOAD, write)?;
+        self.request(url, package.size, DOWNLOAD, write)?;
         output.sync_all()?;
         ensure!(
-            done == archive.size && hex::encode(hash.finalize()) == package.sha256,
+            done == package.size && hex::encode(hash.finalize()) == package.sha256,
             "download checksum mismatch"
         );
-        Ok(package.manifest_sha256)
+        Ok(package.manifest_sha256.clone())
     }
 
     fn history(&self, api: &str) -> Result<Vec<Release>> {
@@ -367,20 +404,50 @@ impl App {
         Ok(result)
     }
 
+    fn resolve_source(&self) -> Result<&Source> {
+        if let Some(source) = self.source.get() {
+            return Ok(source);
+        }
+        let source = Source::parse(&self.fetch(LOCATION, 8192, CHECK)?)?;
+        Ok(self.source.get_or_init(|| source))
+    }
+
     fn latest(&self) -> Result<Release> {
-        let api = format!("https://api.github.com/repos/{REPOSITORY}/releases");
-        let release: Release =
-            serde_json::from_slice(&self.fetch(&format!("{api}/latest"), 4 << 20, CHECK)?)?;
-        ensure!(release.stable(), "not a published stable release");
-        let history = self.history(&api).unwrap_or_else(|e| {
-            self.record(format!("release history: {e}"));
-            let old = load_history(&self.root);
-            if old.is_empty() {
-                cached_release(&self.root).into_iter().collect()
-            } else {
-                old
+        let source = self.resolve_source()?;
+        let (release, history) = match &source.feed {
+            Feed::Github { api } => {
+                let release: Release = serde_json::from_slice(&self.fetch(
+                    &format!("{api}/latest"),
+                    4 << 20,
+                    CHECK,
+                )?)?;
+                ensure!(release.stable(), "not a published stable release");
+                let history = self.history(api).unwrap_or_else(|e| {
+                    self.record(format!("release history: {e}"));
+                    let old = load_history(&self.root);
+                    if old.is_empty() {
+                        cached_release(&self.root).into_iter().collect()
+                    } else {
+                        old
+                    }
+                });
+                (release, history)
             }
-        });
+            Feed::Directory { base } => {
+                let data = self.fetch(&format!("{base}/{}", source.index), 64 << 10, CHECK)?;
+                let sums = self.fetch(&format!("{base}/{}", source.checksums), 64 << 10, CHECK)?;
+                let index = verified_index(&data, &source.index, &sums)?;
+                let package = package_for(index.packages, TARGET, &sums)?;
+                let release = Release {
+                    tag_name: index.tag,
+                    body: index.notes,
+                    published_at: "stable".into(),
+                    direct: Some((base.clone(), package)),
+                    ..Default::default()
+                };
+                (release, load_history(&self.root))
+            }
+        };
         let items = recent(std::iter::once(release.clone()).chain(history));
         self.set(|v| {
             v.tag = release.tag_name.clone();
@@ -407,6 +474,10 @@ impl App {
         if let Some(installed) = installed_version(&self.root) {
             self.set(|v| v.installed = installed.clone());
             if self.resume.as_ref() == Some(&installed) {
+                // Refresh links and the pack catalogue without rechecking the game.
+                if let Err(e) = self.resolve_source() {
+                    self.record(e);
+                }
                 self.log(format!(
                     "restart resumed version={installed} build={BUILD_VERSION}"
                 ));
@@ -584,7 +655,7 @@ mod tests {
                 hex::encode(Sha256::digest(&data)),
                 "a".repeat(64)
             );
-            select_package(data.as_bytes(), "v2.0.2", TARGET, sums.as_bytes())
+            select_package(data.as_bytes(), INDEX, "v2.0.2", TARGET, sums.as_bytes())
         };
         assert_eq!(select(json!([package]))?.archive, "other.zip");
         assert!(select(json!([])).is_err());
@@ -604,6 +675,25 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "downloads the latest public runtime to a temporary directory"]
+    fn live_update_source() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let app = App::new(dir.path().into(), vec![], false);
+        let release = app.latest()?;
+        let archive = dir.path().join("runtime.zip");
+        let expected = app.download(&release, &archive)?;
+        let mut zip = zip::ZipArchive::new(fs::File::open(archive)?)?;
+        let mut raw = Vec::new();
+        zip.by_name(install::MANIFEST)?.read_to_end(&mut raw)?;
+        assert_eq!(hex::encode(Sha256::digest(&raw)), expected);
+        let manifest: serde_json::Value = serde_json::from_slice(&raw)?;
+        assert_eq!(manifest["target"], TARGET);
+        assert_eq!(manifest["version"], release.tag_name.trim_start_matches('v'));
+        println!("Verified {TARGET} {} via {LOCATION}", release.tag_name);
+        Ok(())
+    }
+
+    #[test]
     fn release_index() -> Result<()> {
         let Some(dir) = std::env::var_os("RENAISSANCE_UPDATE_DIR") else {
             return Ok(());
@@ -618,7 +708,7 @@ mod tests {
             "macos-arm64",
             "macos-x86_64",
         ] {
-            let package = select_package(&index, &tag, target, &sums)?;
+            let package = select_package(&index, INDEX, &tag, target, &sums)?;
             let path = root.join(package.archive);
             assert_eq!(path.metadata()?.len(), package.size);
             assert_eq!(install::file_hash(&path)?, package.sha256);
@@ -632,6 +722,8 @@ mod tests {
 
     #[test]
     fn platform_checksums_and_repository() -> Result<()> {
+        const RELEASES_URL: &str = "https://github.com/adraenor/arcanum-modern/releases";
+        let repo = "https://github.com/adraenor/arcanum-modern";
         let name = "renamed-package.zip";
         {
             let line = format!("{} *{name}\n", "A".repeat(64));
@@ -652,10 +744,10 @@ mod tests {
             size: 1,
         };
         r.assets = Some(vec![asset.clone(), asset.clone()]);
-        assert!(r.asset(name).is_err());
+        assert!(r.asset(repo, name).is_err());
         asset.browser_download_url = asset.browser_download_url.replace("adraenor", "other");
         r.assets = Some(vec![asset]);
-        assert!(r.asset(name).is_err());
+        assert!(r.asset(repo, name).is_err());
         let base = Url::parse(RELEASES_URL)?;
         for bad in [
             "http://github.com/download",
@@ -665,6 +757,12 @@ mod tests {
             "//github.com.other",
         ] {
             assert!(redirect(&base, bad).is_err());
+        }
+        for origin in [LOCATION, "https://mirror.example/latest/index.json"] {
+            let from = Url::parse(origin)?;
+            redirect(&from, "/stable/index.json")?;
+            assert!(redirect(&from, "https://github.com/other/project").is_err());
+            assert!(redirect(&from, "https://release-assets.githubusercontent.com/other").is_err());
         }
         redirect(
             &base,

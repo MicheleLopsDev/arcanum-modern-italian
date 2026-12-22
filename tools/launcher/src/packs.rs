@@ -2,7 +2,7 @@
 //! repository, version and digest. A ZIP can never choose its own update server.
 use crate::text::{localized, set_labels};
 use crate::{
-    game_running, newer, read_manifest, read_remote, version, App, Phase, BUILD_VERSION, REPOSITORY,
+    game_running, newer, read_manifest, read_remote, version, App, Phase, BUILD_VERSION,
 };
 use anyhow::{ensure, Context, Result};
 use sha2::{Digest, Sha256};
@@ -48,6 +48,7 @@ struct Store {
     language_override: Option<String>,
     catalogue: Catalogue,
     fetch: Box<Fetch>,
+    catalogue_url: Option<String>,
     // Reuse checks within one rendering pass. Mutations check disk afresh.
     checked: Option<RefCell<HashMap<String, Rc<Pack>>>>,
 }
@@ -79,10 +80,9 @@ fn directory(root: &Path, relative: &str) -> Result<PathBuf> {
     Ok(path)
 }
 
+#[cfg(test)]
 fn catalogue_url() -> String {
-    format!(
-        "https://raw.githubusercontent.com/{REPOSITORY}/main/tools/launcher/language-packs-2.json"
-    )
+    crate::source::Source::parse(crate::source::GITHUB_FIXTURE).unwrap().catalogue
 }
 
 impl Store {
@@ -107,6 +107,10 @@ impl Store {
             catalogue,
             checked: None,
             language_override: std::env::var_os(LANGUAGE).map(|s| s.to_string_lossy().into_owned()),
+            #[cfg(test)]
+            catalogue_url: Some(catalogue_url()),
+            #[cfg(not(test))]
+            catalogue_url: None,
             fetch: Box::new(|url, limit, timeout, cancelled| {
                 read_remote(url, limit, timeout, cancelled)
             }),
@@ -215,7 +219,7 @@ impl Store {
 
     fn refresh(&mut self, timeout: u64, cancelled: &dyn Fn() -> bool) -> Result<()> {
         let data = (self.fetch)(
-            &catalogue_url(),
+            self.catalogue_url.as_deref().context("catalogue offline")?,
             1 << 20,
             Duration::from_secs(timeout),
             cancelled,
@@ -652,6 +656,7 @@ impl App {
             }
         }
         if let Ok(mut s) = Store::open(&self.root, &engine) {
+            s.catalogue_url = self.source.get().map(|source| source.catalogue.clone());
             s.cache();
             if !self.stopped()
                 && !self.phase().preparation_failed()

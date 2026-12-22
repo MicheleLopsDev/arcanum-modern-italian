@@ -38,7 +38,11 @@ fn renderer_labels(language: &str) -> String {
     if matches!(language, "en" | "fr" | "es") {
         return String::new();
     }
-    let labels = pack_labels(language, CHROME_LABELS).map(|label| {
+    encode_labels(pack_labels(language, CHROME_LABELS))
+}
+
+fn encode_labels(labels: [Option<String>; 8]) -> String {
+    let labels = labels.map(|label| {
         label
             .filter(|value| {
                 value.len() <= LABEL_LIMIT
@@ -135,7 +139,19 @@ impl Controls {
             _ => 0,
         };
         // Old renderers ignore the optional header suffix. All original fields stay put.
-        let labels = renderer_labels(lang);
+        let labels = if self.app.source.get().is_some_and(|s| s.repository.starts_with("https://github.com/")) {
+            renderer_labels(lang)
+        } else {
+            let (releases, project) = match lang.as_str() {
+                "fr" => ("Versions précédentes", "Voir le projet"),
+                "es" => ("Versiones anteriores", "Ver el proyecto"),
+                _ => ("Older releases", "Visit project"),
+            };
+            let mut labels = pack_labels(lang, CHROME_LABELS);
+            labels[4] = Some(releases.into());
+            labels[7] = Some(project.into());
+            encode_labels(labels)
+        };
         let styles = if tab == 0 && notes == v.notes.text {
             v.notes.styles.as_str()
         } else {
@@ -180,14 +196,18 @@ impl Controls {
             }
             return;
         }
+        let source = self.app.source.get();
+        let home = "https://arcanum-renaissance.org/";
         let url = match action {
-            "github" => REPOSITORY_URL,
-            "releases" => RELEASES_URL,
+            "github" => source.map_or(home, |s| s.repository.as_str()),
+            "releases" => source.map_or(home, |s| s.releases.as_str()),
             "discord" => DISCORD_URL,
             _ => return self.action(action),
         };
         #[cfg(windows)]
         crate::platform::open_url(url);
+        #[cfg(unix)]
+        let url = url.to_owned();
         #[cfg(unix)]
         let opener = if cfg!(target_os = "macos") {
             "open"
@@ -399,6 +419,7 @@ mod tests {
         let _labels = crate::TEST_LABELS.lock().unwrap();
         let tmp = tempfile::tempdir()?;
         let app = App::new(tmp.path().to_owned(), vec![], true);
+        app.source.set(crate::source::Source::parse(crate::source::GITHUB_FIXTURE)?).unwrap();
         // The SDL reader expects nine fields, then one line per control.
         // These values come from the original launcher preview.
         for (locale, language, status, title, feedback) in [
@@ -482,6 +503,7 @@ mod tests {
             }))?)?;
         }
         let app = App::new(root.to_owned(), vec![], false);
+        app.source.set(crate::source::Source::parse(crate::source::GITHUB_FIXTURE)?).unwrap();
         app.set(|v| v.ready = true);
         let mut ui = Controls::new(&app, Preferences {
             language: "en".into(),

@@ -354,7 +354,7 @@ jobs:
             artifact: macos-release
           - arch: x86_64
             runner: macos-15-intel
-            runtime: ArcanumModern-macos-x86_64-experimental.zip
+            runtime: ArcanumModern-macos-x86_64.zip
             launcher_tests: launcher-tests-macos-x86_64
             artifact: macos-intel-release
     runs-on: ${{ matrix.runner }}
@@ -428,19 +428,22 @@ jobs:
           merge-multiple: true
       - name: Verify the update index against all runtime ZIPs
         run: |
-          python3 tools/update-index.py dist "$GITHUB_SHA"
-          tag=$(jq -r .tag dist/renaissance-update.json)
+          python3 tests/test_update_index.py
+          python3 tools/update-index.py dist "$GITHUB_SHA" --stage packages
+          tag=$(jq -r .tag packages/renaissance-update.json)
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then test "$tag" = "$GITHUB_REF_NAME"; fi
-          (cd dist && sha256sum *.zip renaissance-update.json > SHA256SUMS.txt)
-          RENAISSANCE_UPDATE_DIR="$PWD/dist" cargo test --release --locked -p renaissance-launcher update::tests::release_index
+          (cd packages && sha256sum *.zip renaissance-update.json > SHA256SUMS.txt)
+          RENAISSANCE_UPDATE_DIR="$PWD/packages" cargo test --release --locked -p renaissance-launcher update::tests::release_index
       - name: Test direct updates from 2.3.3, 2.4.0, 2.5.0 and 2.5.1
         run: |
           git fetch --no-tags --depth=1 origin $(python3 tests/test_legacy_updates.py --revisions)
-          python3 tests/test_legacy_updates.py dist "$(jq -r .tag dist/renaissance-update.json)"
+          python3 tests/test_legacy_updates.py packages "$(jq -r .tag packages/renaissance-update.json)"
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: update-index-release
-          path: dist/renaissance-update.json
+          path: |
+            packages/renaissance-update.json
+            packages/SHA256SUMS.txt
           if-no-files-found: error
 
   release:
@@ -461,7 +464,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
+          python3 tools/update-index.py dist "$GITHUB_SHA" "$RELEASE_TAG" --stage packages
+          cmp dist/renaissance-update.json packages/renaissance-update.json
+          (cd packages && sha256sum --strict -c ../dist/SHA256SUMS.txt)
           cd dist
+          runtime_zips=()
+          for zip in ../packages/*.zip; do
+            runtime_zips+=("$(basename "$zip")")
+            mv "$zip" .
+          done
           notes_file="../docs/releases/${RELEASE_TAG#v}.md"
           notes_args=(--generate-notes)
           if test -f "$notes_file"; then
@@ -469,9 +480,8 @@ jobs:
           fi
           files=(
             renaissance-update.json
-            ArcanumModern-windows-x64.zip ArcanumModern-windows-x64-setup.exe
-            ArcanumModern-macos-arm64.zip ArcanumModern-macos-x86_64-experimental.zip
-            ArcanumModern-linux-x64.zip worlded-renaissance-win.zip
+            "${runtime_zips[@]}"
+            ArcanumModern-windows-x64-setup.exe worlded-renaissance-win.zip
             ArcanumModern-dependency-sources-windows-x64.zip
             ArcanumModern-dependency-sources-macos-arm64.zip
             ArcanumModern-dependency-sources-macos-x86_64.zip

@@ -356,6 +356,10 @@ fn mock_release(app: &mut Arc<App>, data: Vec<u8>) {
                   {"name":"renaissance-update.json","size":index.len(),"browser_download_url":format!("{base}/renaissance-update.json")},
                   {"name":"SHA256SUMS.txt","size":sums.len(),"browser_download_url":format!("{base}/SHA256SUMS.txt")}]});
     let responses = &mut Arc::get_mut(app).unwrap().responses;
+    responses.insert(
+        crate::source::LOCATION.into(),
+        crate::source::GITHUB_FIXTURE.to_vec(),
+    );
     responses.insert(format!("{api}/latest"), release.to_string().into_bytes());
     responses.insert(
         format!("{api}?per_page=30&page=1"),
@@ -611,6 +615,93 @@ fn native_bootstrap() -> Result<()> {
             "bootstrap timeout"
         );
         thread::sleep(Duration::from_millis(50));
+    }
+    Ok(())
+}
+
+#[test]
+fn relocated_releases_use_only_the_configured_source() -> Result<()> {
+    let data = archive(&[], |_| {})?;
+    for mode in [
+        "rename", "mirror", "bad-sums", "bad-zip", "offline", "invalid",
+    ] {
+        let dir = tempdir()?;
+        fixture(dir.path(), "2.0.1");
+        let mut app = App::new(dir.path().into(), vec![], false);
+        mock_release(&mut app, data.clone());
+        let responses = &mut Arc::get_mut(&mut app).unwrap().responses;
+        let config = match mode {
+            "offline" => None,
+            "invalid" => Some(r#"{"format":1,"repository":"http://github.com/owner/project"}"#),
+            "rename" => {
+                let old = std::mem::take(responses);
+                for (url, mut bytes) in old {
+                    if url.starts_with("https://api.github.com/") {
+                        bytes = String::from_utf8(bytes)?
+                            .replace("adraenor/arcanum-modern", "new/project")
+                            .into_bytes();
+                    }
+                    responses.insert(url.replace("adraenor/arcanum-modern", "new/project"), bytes);
+                }
+                Some(r#"{"format":1,"repository":"https://github.com/new/project"}"#)
+            }
+            _ => {
+                let old = std::mem::take(responses);
+                for (url, mut bytes) in old {
+                    let Some(name) = url.split_once("/download/v2.0.2/").map(|(_, file)| file)
+                    else {
+                        continue;
+                    };
+                    if (mode == "bad-sums" && name == "SHA256SUMS.txt")
+                        || (mode == "bad-zip" && name.ends_with(".zip"))
+                    {
+                        bytes[0] ^= 1;
+                    }
+                    let name = match name {
+                        "SHA256SUMS.txt" => {
+                            bytes = String::from_utf8_lossy(&bytes)
+                                .replace("renaissance-update.json", "packages.json")
+                                .into_bytes();
+                            "hashes.txt"
+                        }
+                        "renaissance-update.json" => "packages.json",
+                        other => other,
+                    };
+                    responses.insert(format!("https://files.example.org/current/{name}"), bytes);
+                }
+                Some(
+                    r#"{"format":1,"repository":"https://forge.example.org/a/b/c","updates":"https://files.example.org/current/","index":"packages.json","checksums":"hashes.txt","releases":"https://forge.example.org/a/b/c/tags"}"#,
+                )
+            }
+        };
+        responses.remove(crate::source::LOCATION);
+        if let Some(json) = config {
+            responses.insert(crate::source::LOCATION.into(), json.as_bytes().to_vec());
+        }
+        app.update();
+        let installed = matches!(mode, "mirror" | "rename");
+        assert_eq!(
+            read_manifest(dir.path())?.version,
+            if installed { "2.0.2" } else { "2.0.1" },
+            "{mode}"
+        );
+        assert_eq!(
+            app.phase(),
+            match mode {
+                "mirror" | "rename" => Phase::RestartPending,
+                "bad-zip" => Phase::UpdateFailed,
+                _ => Phase::Offline,
+            },
+            "{mode}"
+        );
+        if mode == "mirror" {
+            let source = app.source.get().unwrap();
+            assert_eq!(source.releases, "https://forge.example.org/a/b/c/tags");
+            assert_eq!(
+                source.catalogue,
+                "https://files.example.org/current/language-packs-2.json"
+            );
+        }
     }
     Ok(())
 }

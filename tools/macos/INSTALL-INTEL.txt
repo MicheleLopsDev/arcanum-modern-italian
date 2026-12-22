@@ -1,18 +1,15 @@
-Arcanum Renaissance — experimental macOS Intel (x86_64)
+Arcanum Renaissance — macOS Intel (x86_64)
 
-ArcanumModern-macos-x86_64-experimental.zip targets Intel Macs running macOS
-13 or later. Gameplay and compatibility with individual Mac models remain
-unverified. The package contains no original game data or saves.
+ArcanumModern-macos-x86_64.zip targets Intel Macs running macOS
+13 or later. The package contains no original game data or saves.
 
-1. Make a separate writable test copy of your own Arcanum 1.0.7.4 installation.
-   Leave your usual installation and saves untouched.
+1. Copy your Arcanum 1.0.7.4 installation into a writable folder on your Mac.
 2. Check the ZIP's SHA-256 against SHA256SUMS.txt from the same GitHub release.
-   Extract the ZIP into the test copy so that Arcanum Modern.app and modern-ui/
+   Extract the ZIP into the folder so that Arcanum Modern.app and modern-ui/
    are next to arcanum1.dat.
 3. Open Arcanum Modern.app normally. The app uses an ad-hoc signature and
    lacks Apple notarization. If macOS refuses to open it, stop and report the exact
    message. Do not disable or work around macOS protections.
 
-For a successful launch, report the Mac model, macOS version, package
-checksum, and whether the game reaches the menu. Report any error without
-including saves, game files, or personal paths.
+When reporting a problem, include the Mac model and macOS version.
+Leave out saves, game files and personal paths.

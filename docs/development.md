@@ -99,7 +99,7 @@ and mod-only packages use the interface resources already in the repository.
 | Linux | Linux with a C17 compiler and SDL development dependencies | `./build.sh` | `game/arcanum-modern` |
 | Linux x64 ZIP | Linux x64 with Python 3 and binutils, after building | See below | `dist/ArcanumModern-linux-x64.zip` |
 | macOS arm64 | macOS with Xcode Command Line Tools | `bash ./build-macos.sh` | `dist/ArcanumModern-macos-arm64.zip` |
-| [macOS Intel (experimental)](macos-intel-proof.md) | Intel Mac with Xcode Command Line Tools | `ARCANUM_MACOS_ARCH=x86_64 bash ./build-macos.sh` | `dist/ArcanumModern-macos-x86_64-experimental.zip` |
+| [macOS Intel](macos-intel-proof.md) | Intel Mac with Xcode Command Line Tools | `ARCANUM_MACOS_ARCH=x86_64 bash ./build-macos.sh` | `dist/ArcanumModern-macos-x86_64.zip` |
 | Windows x64 | Windows with Visual Studio 2022 and Git Bash | `PYTHON=python ./build-windows.sh` | `dist/ArcanumModern-windows-x64.zip` |
 | Windows x64 | Linux with LLVM-MinGW, or Docker on Linux/macOS | See below | `dist/ArcanumModern-windows-x64.zip` |
 
@@ -470,7 +470,7 @@ storage details.
 ### GitHub releases
 
 The [Release packages workflow](../.github/workflows/release.yml) builds the Linux
-x64 ZIP, Windows x64 ZIP, Windows setup, macOS Apple Silicon ZIP and experimental
+x64 ZIP, Windows x64 ZIP, Windows setup, macOS Apple Silicon ZIP and
 macOS Intel ZIP from a clean checkout. It
 never uses `--include-game`, and none of these artifacts contain commercial
 game files, saves, personal settings or generated maps.
@@ -483,6 +483,14 @@ before the release draft is created. Review the draft before publishing it.
 Rerunning the workflow can replace draft assets but will not alter a published
 release. No release files are stored in Git; the optional full ZIP is for local
 packaging only and is never uploaded by this workflow.
+
+To rename a public runtime ZIP, edit [release-packages.json](../tools/launcher/release-packages.json).
+The workflow verifies each built ZIP, stages its public name and writes
+`renaissance-update.json` using the manifest target. Keep the target identifiers
+stable. The website resolves links from the published index. Pre-index Windows,
+Linux and Apple Silicon launchers also receive copies under their original names.
+Intel 2.5.1 needs a manual update. See [moving the update service](launcher.md#moving-the-update-service)
+for repository or hosting changes.
 
 When a release has been published, Windows users can choose the setup to select
 their installed game's folder and create shortcuts, or extract the standard ZIP

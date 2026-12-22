@@ -6,12 +6,10 @@ it. Starting the engine directly redirects to the launcher. A launch marker
 allows the engine to continue after an update, an explicit skip or an offline
 check; it is a routing convention, not authentication.
 
-The window supports English, French and Spanish. Release notes come from the published
-GitHub release and retain their original language. By default, the launcher waits
+The window supports English, French and Spanish. Release notes come from the release provider and retain their original language. By default, the launcher waits
 for **Play** so you can read the notes. Check **Launch the game automatically**
 to start the game after the countdown. The launcher remembers your choice for
-this installation. Checking the release service has a six-second timeout. Loading release history has a separate
-six-second timeout. The game has no separate update notification.
+this installation. Each metadata check has a six-second timeout. The game has no separate update notification.
 
 The News tab shows the five latest stable releases, grouped by version.
 Drag a window edge or corner to enlarge the launcher at its original 45:31
@@ -20,7 +18,7 @@ enlarging the font.
 Scroll with the wheel, arrow keys, Page Up, Page Down or the scrollbar.
 The launcher formats Markdown headings, lists, emphasis, strikethrough and code.
 Links show their destination as text. No external images or HTML are loaded.
-The notes remain available offline after loading once. Use “Older releases on GitHub” below the notes to open the complete release history.
+The notes remain available offline after loading once. Use the link below the notes to open the release history.
 
 ## UAP and Hotfix preparation
 
@@ -44,15 +42,18 @@ starts and loads these overlays. HD map preparation remains in the game.
 
 ## Update boundaries
 
-Only newer stable releases from `adraenor/arcanum-modern` are eligible. The
+At startup, the launcher reads [the project configuration](https://cdn.arcanum-renaissance.org/launcher.json)
+over HTTPS. Only newer stable releases from the configured source are eligible.
+An unavailable or invalid configuration leaves the launcher offline. Cached news
+and local preferences cannot redirect updates. The
 launcher reads `renaissance-update.json` to find the ZIP for its operating system
 and processor. It checks the index and ZIP against `SHA256SUMS.txt`, then
 checks the archive size and the hash of `ArcanumModern/manifest.json` against
 the index. The manifest identifies the target, version and exact files to
 install, including the SHA-256 digest of each file.
 Extraction rejects traversal, duplicate paths, links, oversized payloads and
-paths outside the distributed mod resources. Downloads use HTTPS and a restricted
-set of GitHub asset hosts.
+paths outside the distributed mod resources. All downloads use HTTPS. Redirects stay on the same origin except for
+GitHub downloads redirected to its approved asset hosts.
 
 After a successful update, the launcher restarts automatically and resumes
 game preparation without repeating the game update check. Turning off automatic
@@ -134,3 +135,43 @@ platforms, validate archive contents and permissions, and retain the installer
 tests for shortcuts and uninstall behavior. macOS packaging signs the launcher,
 renderer, engine and application bundle with ad-hoc signatures, then verifies
 the bundle before creating the ZIP.
+
+## Moving the update service
+
+Upload [the public configuration](../tools/launcher/launcher.json) to the root of
+the R2 bucket serving `cdn.arcanum-renaissance.org` as `launcher.json` (8 KiB maximum).
+Keep this URL stable. Protect write access to the bucket and the release host.
+The checksums detect damaged or inconsistent files. Anyone who can replace
+the configuration or the entire release can distribute executable code.
+
+For a GitHub move, change `repository` to the new HTTPS project URL. The launcher
+derives the releases API, download URLs and default catalogue from that URL.
+For any other Git host, also specify a public HTTPS directory in `updates`.
+This mode uses plain file downloads and works independently of the forge API.
+
+```json
+{
+  "format": 1,
+  "repository": "https://git.example.org/team/project",
+  "releases": "https://git.example.org/team/project/tags",
+  "updates": "https://files.example.org/stable/",
+  "index": "renaissance-update.json",
+  "checksums": "SHA256SUMS.txt",
+  "catalogue": "https://files.example.org/stable/language-packs-2.json"
+}
+```
+
+- Publish the stable ZIPs, index and checksums together in that directory.
+  The optional `index` and `checksums` fields default to the names above.
+  The index can include Markdown in a top-level `notes` string. Compute
+  checksums after finalizing the index. Each metadata file is limited to 64 KiB.
+- In directory mode, `releases` defaults to the project page and `catalogue`
+  to `language-packs-2.json` in the same directory. Separate translation packs
+  still use the repositories listed in the catalogue.
+- Verify the new downloads before replacing the R2 object. Check the public
+  response after publication and purge any stale cached copy. Keep the old
+  release available until existing users have received a CDN-aware launcher.
+
+Run `cargo test --locked -p renaissance-launcher live_update_source -- --ignored --nocapture`
+to check the public configuration, download the latest runtime for the current
+platform and verify its manifest in a temporary directory without installing it.

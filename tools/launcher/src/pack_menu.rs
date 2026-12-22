@@ -184,7 +184,10 @@ impl App {
         let command = cmd.to_owned();
         std::thread::spawn(move || {
             match Store::open(&app.root, &engine) {
-                Ok(mut store) => page.render(&app, &mut store, &command),
+                Ok(mut store) => {
+                    store.catalogue_url = app.source.get().map(|source| source.catalogue.clone());
+                    page.render(&app, &mut store, &command)
+                }
                 Err(err) => page.text = err.to_string(),
             }
             page.working = false;

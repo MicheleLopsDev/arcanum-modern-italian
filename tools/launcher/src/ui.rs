@@ -2,7 +2,7 @@
 use crate::{
     community_notice, save_preferences, send_feedback,
     text::{localized, status_text},
-    App, Phase, Preferences, View, COMMUNITY_URL, RELEASES_URL, REPOSITORY_URL,
+    App, Phase, Preferences, View, COMMUNITY_URL,
 };
 use anyhow::Result;
 use std::{
