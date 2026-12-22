@@ -90,17 +90,20 @@ Back up your saves before changing engines or installing game patches.
 ### Optional language packs
 
 With the English edition, install **UAP 2.0.2** and **Hotfixes 1.2.0** from the launcher.
-In **Game language**, choose [Français](docs/README.fr.md), [Español](docs/README.es.md),
-[Русский](docs/README.ru.md) or [Українська](docs/README.uk.md) and **Download & select**.
-If a language is missing, choose **Manage languages… → Refresh**. The launcher
-sets the encoding automatically. Only the French pack includes campaign voices.
+In **Game language**, choose a language such as [Français](docs/README.fr.md),
+[Español](docs/README.es.md), [Русский](docs/README.ru.md) or [Українська](docs/README.uk.md).
+An **Installed** entry switches immediately; **Download** installs and selects
+the pack. If a language is missing, choose **Manage languages… → Refresh**.
+The launcher sets the encoding automatically. Only the French pack includes campaign voices.
 
-To import a ZIP offline, place it in `modern-ui/language-packs/`, use the arrows
-to find the ZIP and choose **Import**, then select its language. Installed packs
-work offline. **Automatic** follows the installed edition, including a previous
-Spanish installation. **Disabled** returns to the underlying game. To uninstall
-a pack, select it and press **Remove** twice. The original game and saves stay
-in place. See the [translator guide](https://github.com/adraenor/arcanum-modern/blob/main/docs/language-packs.md).
+To import a ZIP offline, place it in `modern-ui/language-packs/`, open
+**Manage languages…**, find the ZIP with the arrows and choose **Import**, then
+select its language. Installed packs work offline. Select **English** or
+**Français** marked **Original edition** to play without an overlay. If the
+older Spanish overlay is on disk and no managed Spanish pack is installed,
+**Spanish (existing installation)** switches back to it without a download.
+To uninstall a pack, select it in **Manage languages…** and press **Remove**
+twice. The original game and saves stay in place. See the [translator guide](https://github.com/adraenor/arcanum-modern/blob/main/docs/language-packs.md).
 
 ### Manually installed translations
 
@@ -282,6 +285,11 @@ On Steam Deck, choose a **Gamepad** layout in Steam Input and press **Steam + X*
 to open the on-screen keyboard.
 
 ## Preferences and saves
+
+The game remembers **Compare equipment** in the inventory, **Show notes** on
+the map and the journal’s **Favorites** filter across characters and restarts.
+Your notes and favorite entries stay separate for each character. Opening a
+tracked quest temporarily shows all quests until you reopen the journal.
 
 In **Options → Graphics**, set **Camera mode** to **Follow Camera** to keep
 your character centered or **Free** to pan manually. In turn-based combat,

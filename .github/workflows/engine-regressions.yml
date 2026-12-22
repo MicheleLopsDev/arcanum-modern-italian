@@ -163,6 +163,7 @@ jobs:
         run: |
           python3 tests/test_gamepad_inventory.py
           python3 tests/test_inventory_filters.py
+          python3 tests/test_panel_preferences.py
           python3 tests/test_inventory_icon_fallback.py
       - name: Check item targeting and consumable scrolls
         if: ${{ !cancelled() }}

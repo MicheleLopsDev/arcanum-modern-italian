@@ -9,15 +9,29 @@ const SELECTING: u8 = 2;
 pub struct LanguageChoice {
     pub id: String,
     pub title: String,
+    pub state: String,
     pub download: bool,
+    unavailable: Option<String>,
 }
 
 impl LanguageChoice {
+    #[cfg(any(windows, test))]
+    pub fn native_menu_caption(&self) -> String {
+        if self.state.is_empty() {
+            self.title.clone()
+        } else {
+            // Reserve the first visible part of a narrow native menu for the
+            // action, not the user-controlled name. Escape accelerators in Win32.
+            format!("{} · {}", self.state, self.title)
+        }
+    }
+
     pub fn command(&self) -> String {
         if self.id.is_empty() {
             "language".into()
         } else {
-            format!("pick:{}:{}", if self.download { "download" } else { "local" }, self.id)
+            let kind = if self.unavailable.is_some() { "info" } else if self.download { "download" } else { "local" };
+            format!("pick:{kind}:{}", self.id)
         }
     }
 }
@@ -56,28 +70,7 @@ impl Store {
         let lang = self.language();
         let tr = |fr: &str, en: &str| localized(&lang, fr, en);
         let select = tr("Choisir", "Select");
-        let mut options = vec![
-            Entry {
-                id: "auto".into(),
-                title: tr("Automatique", "Automatic"),
-                detail: tr(
-                    "Suit la langue du jeu installé.",
-                    "Follow the installed game language.",
-                ),
-                action: select.clone(),
-                command: "select",
-            },
-            Entry {
-                id: "off".into(),
-                title: tr("Désactivé", "Disabled"),
-                detail: tr(
-                    "Conserver les packs sur le disque.",
-                    "Keep the packs on disk.",
-                ),
-                action: select.clone(),
-                command: "select",
-            },
-        ];
+        let mut options = Vec::new();
         let files = names(&self.dir);
         let mut seen = std::collections::HashSet::new();
         let published = self.catalogue.packs.iter().map(|p| &p.meta.locale)
@@ -86,7 +79,9 @@ impl Store {
             .iter()
             .filter(|id| valid_locale(id) && self.releases(id).next().is_none());
         for id in published.chain(local) {
-            if id == "fr" && self.edition == "fr" && !self.dir.join(id).exists() {
+            if id == "fr" && self.edition == "fr" && !self.dir.join(id).exists()
+                && self.catalogue.packs.iter().any(|p| p.meta.locale != "fr")
+            {
                 continue;
             }
             let mut item = Entry {
@@ -95,11 +90,14 @@ impl Store {
                 ..Entry::default()
             };
             let installed = self.local(id);
+            let mut installed_problem = None;
             if let Ok(pack) = &installed {
                 item.title = pack.meta.name.clone();
                 item.detail = format!("{} {}", tr("Installé", "Installed"), pack.meta.version);
                 if let Err(e) = self.compatible(&pack.meta) {
-                    item.detail += &format!(" · {e}");
+                    let reason = e.to_string();
+                    item.detail += &format!(" · {reason}");
+                    installed_problem = Some(reason);
                 } else {
                     item.action = select.clone();
                     item.command = "select";
@@ -118,7 +116,10 @@ impl Store {
                 }
                 item.detail += &format!("{} {}", tr("Disponible", "Available"), p.meta.version);
                 if let Err(e) = requirements {
-                    item.detail += &format!(" · {e}");
+                    let reason = e.to_string();
+                    if installed_problem.as_deref() != Some(&reason) {
+                        item.detail += &format!(" · {reason}");
+                    }
                 } else if let Ok(pack) = installed {
                     if newer(&pack.meta.version, &p.meta.version) {
                         // Keep the installed version selectable offline.
@@ -231,7 +232,7 @@ impl PackPage {
                 localized(&lang, "Modification indisponible", "Changes unavailable")
             } else {
                 self.language = lang.clone();
-                self.change(app, s, item, cmd, confirmed)
+                self.change(s, item, cmd, confirmed)
                     .unwrap_or_else(|e| {
                         app.record(format!("language pack: {e:#}"));
                         format!("{}: {e:#}", localized(&lang, "Échec", "Failed"))
@@ -251,15 +252,12 @@ impl PackPage {
         self.command = item.command.to_owned();
         self.language = s.language();
         self.update_picker(s, false);
-        self.action = if item.action.is_empty() {
-            "—".into()
+        self.action = if item.command == "select" {
+            localized(&lang, "Installé", "Installed")
+        } else if item.action.is_empty() {
+            localized(&lang, "Indisponible", "Unavailable")
         } else {
             item.action.clone()
-        };
-        let mode = if s.language_override.is_some() {
-            LANGUAGE.into()
-        } else {
-            s.choice()
         };
         let active = localized(&self.language, "Actif", "Active");
         let hint = localized(
@@ -268,7 +266,7 @@ impl PackPage {
             "ZIP import: place the file in modern-ui/language-packs/",
         );
         self.text = format!(
-            "{} / {}    {}    ·    {active}: {} ({mode})\r\n{}\r\n{hint}\r\n{status}",
+            "{} / {}    {}    ·    {active}: {}\r\n{}\r\n{hint}\r\n{status}",
             self.index + 1,
             options.len(),
             item.title,
@@ -279,7 +277,6 @@ impl PackPage {
 
     fn change(
         &mut self,
-        app: &App,
         s: &mut Store,
         item: &Entry,
         cmd: &str,
@@ -304,11 +301,8 @@ impl PackPage {
             }
             _ => {
                 match item.command {
-                    "select" => s.select(id)?,
-                    "download" => {
-                        s.download(id, &|| false)?;
-                        s.select(id)?;
-                    }
+                    "select" => return Ok(tr("Déjà installé", "Already installed")),
+                    "download" => s.download(id, &|| false)?,
                     "import" => {
                         let data = regular(&s.dir.join(id), PACK_LIMIT)?;
                         s.install(&data, None)?;
@@ -318,11 +312,6 @@ impl PackPage {
                         ));
                     }
                     _ => return Ok(tr("Indisponible", "Unavailable")),
-                }
-                if id == "es" && s.legacy_marker {
-                    if let Err(e) = s.migrate_spanish(&|| false) {
-                        app.record(format!("Spanish cleanup: {e:#}"));
-                    }
                 }
             }
         }
@@ -335,59 +324,110 @@ impl PackPage {
         let lang = &self.language;
         let tr = |fr: &str, en: &str| localized(lang, fr, en);
         let requested = store.choice();
-        self.picker_selected = requested.clone();
-        let name = if store.language_override.is_some() {
-            self.picker_selected.clear();
-            tr("Variable d’environnement", "Environment override")
+        let active = store.active();
+        let base = if store.edition == "fr" { "Français" } else { "English" };
+        let effective = match active.as_str() {
+            "" => base.to_owned(),
+            "legacy" => "Español".into(),
+            id => store.local(id).map_or_else(
+                |_| id.to_owned(),
+                |pack| pack.meta.name.clone(),
+            ),
+        };
+        let override_active = store.language_override.is_some();
+        let local_spanish = !override_active && store.legacy_spanish_available();
+        let saved_unavailable = !matches!(requested.as_str(), "auto" | "off")
+            && active != requested;
+        self.picker_selected = if override_active {
+            String::new()
         } else {
-            match requested.as_str() {
-                "auto" => tr("Automatique", "Automatic"),
-                "off" => tr("Désactivé", "Disabled"),
-                other if store.active() == other => store.local(other).map_or_else(
-                    |_| other.to_owned(),
-                    |pack| pack.meta.name.clone(),
-                ),
-                other => {
-                    let fallback = match store.language().as_str() {
-                        "fr" => "Français",
-                        "es" => "Español",
-                        _ => "English",
-                    };
-                    self.picker_selected.clear();
-                    if self.picker_status.is_empty() {
-                        let unavailable = tr("Langue enregistrée indisponible", "Saved language unavailable");
-                        self.picker_status = format!("{other}: {unavailable}");
-                    }
-                    format!("{fallback} ({})", tr("secours", "fallback"))
-                }
+            // Keep the shipped "off" token as an explicit return to the
+            // original edition (not Automatic's legacy-Spanish fallback).
+            match active.as_str() {
+                "" => "off".into(),
+                // The local Spanish choice uses the existing "auto" token,
+                // never the managed catalogue row's "es" token.
+                "legacy" if local_spanish => "auto".into(),
+                "legacy" => String::new(),
+                id => id.to_owned(),
             }
+        };
+        if !override_active && saved_unavailable && self.picker_status.is_empty() {
+            let unavailable = tr("Langue enregistrée indisponible", "Saved language unavailable");
+            self.picker_status = format!("{requested}: {unavailable}");
+        }
+        let name = if override_active {
+            format!("{effective} ({})", tr("Variable d’environnement", "Environment override"))
+        } else {
+            effective
         };
         self.picker_title = format!("{}: {}", tr("Langue du jeu", "Game language"), name);
         if !with_choices {
             return;
         }
         self.picker_choices.clear();
-        if store.language_override.is_some() {
+        if override_active {
             self.picker_status = tr(
                 "ARCANUM_UI_LANGUAGE définit la langue.",
                 "ARCANUM_UI_LANGUAGE controls the language.",
             );
         } else {
+            self.picker_choices.push(LanguageChoice {
+                id: "off".into(),
+                title: base.into(),
+                state: if self.picker_selected == "off" {
+                    tr("Sélectionné", "Selected")
+                } else {
+                    tr("Version d’origine", "Original edition")
+                },
+                ..Default::default()
+            });
+            if local_spanish {
+                self.picker_choices.push(LanguageChoice {
+                    id: "auto".into(),
+                    title: tr("Espagnol (installation existante)", "Spanish (existing installation)"),
+                    state: if self.picker_selected == "auto" {
+                        tr("Sélectionné", "Selected")
+                    } else {
+                        tr("Installé", "Installed")
+                    },
+                    ..Default::default()
+                });
+            }
             for option in store.options() {
-                let download = match option.command {
-                    "select" => false,
-                    "download" if !store.dir.join(&option.id).exists() => true,
-                    _ => continue,
-                };
-                if self.picker_choices.iter().any(|entry| entry.id == option.id) {
+                if option.command == "import"
+                    || (option.id == store.edition
+                        && option.command != "select"
+                        && !store.dir.join(&option.id).exists())
+                    || self.picker_choices.iter().any(|entry| entry.id == option.id)
+                {
                     continue;
                 }
-                let title = if download {
-                    format!("{} · {}", option.title, tr("Télécharger et choisir", "Download & select"))
-                } else {
-                    option.title
+                let (download, unavailable) = match option.command {
+                    "select" => (false, None),
+                    "download" if !store.dir.join(&option.id).exists() => (true, None),
+                    "download" => (false, Some(tr(
+                        "Le pack installé est invalide ou incompatible. Consultez Gérer les langues.",
+                        "The installed pack is invalid or incompatible. See Manage languages.",
+                    ))),
+                    _ => (false, Some(option.detail)),
                 };
-                self.picker_choices.push(LanguageChoice { id: option.id, title, download });
+                let state = if option.id == self.picker_selected {
+                    tr("Sélectionné", "Selected")
+                } else if download {
+                    tr("Télécharger", "Download")
+                } else if unavailable.is_some() {
+                    tr("Indisponible", "Unavailable")
+                } else {
+                    tr("Installé", "Installed")
+                };
+                self.picker_choices.push(LanguageChoice {
+                    id: option.id,
+                    title: option.title,
+                    state,
+                    download,
+                    unavailable,
+                });
             }
         }
         self.picker_choices.push(LanguageChoice {
@@ -409,6 +449,14 @@ impl App {
     }
 
     pub fn game_language_command(self: &Arc<Self>, command: &str) {
+        self.game_language_command_with_store(command, Store::open);
+    }
+
+    pub(super) fn game_language_command_with_store(
+        self: &Arc<Self>,
+        command: &str,
+        open_store: impl FnOnce(&Path, &str) -> Result<Store> + Send + 'static,
+    ) {
         let mut start = None;
         let choice = command.strip_prefix("pick:").and_then(|s| s.split_once(':'));
         self.set(|v| {
@@ -435,10 +483,15 @@ impl App {
             if !v.ready || v.phase.has_offer() || v.phase.fatal() || self.preview {
                 return;
             }
-            if let Some((kind, id)) = choice {
-                if !page.picker_open || !page.picker_choices.iter().any(|e| {
-                    !e.id.is_empty() && e.id == id && kind == if e.download { "download" } else { "local" }
-                }) {
+            if choice.is_some() {
+                let Some(row) = page.picker_open.then(|| page.picker_choices.iter().find(|row| row.command() == command)).flatten() else {
+                    return;
+                };
+                if let Some(reason) = row.unavailable.clone() {
+                    // This is an explanation, not a selection or download.
+                    page.picker_open = false;
+                    page.picker_choices.clear();
+                    page.picker_status = reason;
                     return;
                 }
             } else if command != "game-language" {
@@ -468,7 +521,7 @@ impl App {
         let choice = choice.map(|(kind, id)| (kind == "download", id.to_owned()));
         let opening = choice.is_none();
         std::thread::spawn(move || {
-            match Store::open(&app.root, &engine) {
+            match open_store(&app.root, &engine) {
                 Ok(mut store) => {
                     let cancelled = || app.game_language_cancelled();
                     let result = choice.map(|(download, id)| {

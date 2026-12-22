@@ -19,6 +19,7 @@ for row in catalogue["variants"]:
     if row["description"] not in quest_ids and row["effect"] in quest_ids:
         assert ('{%d,"%s"}' % (row["description"], row["guid"])) in adapter
 
+idle_check = adapter[adapter.index("static void check_realtime_idle("):adapter.index("static void trace_decision(")]
 movement = adapter[adapter.index("typedef struct AiReach"):adapter.index('#include "modern_ai_spells.inc"')]
 fixture = r'''
 #include <assert.h>
@@ -32,14 +33,15 @@ enum { MAX_STEPS=8, OF_DESTROYED=1, OF_OFF=2, PATH_FLAG_0x0002=2,
 typedef uint64_t Uint64;
 typedef unsigned PathFlags;
 typedef struct { int64_t actor; int distance; bool ally, detached, locked; } Profile;
-typedef struct { int64_t last_seen, previous; } Memory;
+typedef struct { int64_t last_seen, previous; Uint64 idle_since, next_idle_check; } AiMemory;
+static AiMemory memory[2];
 typedef struct {
     Profile profile;
-    Memory* history;
+    AiMemory* history;
     AiBattlefield field;
     int64_t enemies[AI_TARGETS], tiles[AI_TILES], origin;
     int enemy_count, focus, points, step, range, budget_ms, regroup_distance;
-    Uint64 started;
+    Uint64 started, now;
     bool realtime, root, run, flood_limited;
 } AiWorldSnapshot;
 typedef struct {
@@ -85,10 +87,58 @@ static int path_make_to_goals_timed(PathCreateInfo* path, int64_t* goals, int n,
     path->rotations[0]=0;
     return reachable ? 8 : 0;
 }
-''' + movement + r'''
+static bool busy;
+static int reports;
+#define sub_423300(actor,id) busy
+#define tig_art_id_rotation_get(id) 6
+static void modern_diagnostic_log_append(const char* path,const char* previous,const char* message) {
+    assert(strstr(path,"expert-idle.log") && strstr(previous,"expert-idle.previous.log"));
+    assert(strstr(message,"idle_ms=") && strstr(message,"actor_slot="));
+    reports++;
+}
+''' + movement + idle_check + r'''
+static void lost_contact(void)
+{
+    AiWorldSnapshot s={.history=&memory[0],.now=100,.profile={.actor=2,.ally=true}};
+    AiPlan plan={0};
+    check_realtime_idle(&s,&plan);
+    s.now=9000;
+    check_realtime_idle(&s,&plan);
+    assert(!plan.first.kind && !reports);
+    s.realtime=true;
+    check_realtime_idle(&s,&plan);
+    s.now=11499;
+    check_realtime_idle(&s,&plan);
+    assert(!plan.first.kind && !reports);
+    s.now++;
+    busy=true;
+    check_realtime_idle(&s,&plan);
+    assert(!plan.first.kind);
+    busy=false;
+    check_realtime_idle(&s,&plan);
+    assert(plan.first.kind==AI_TURN && plan.first.detail==2 && reports==1);
+    plan=(AiPlan){0};
+    s.now+=4000;
+    check_realtime_idle(&s,&plan);
+    assert(!plan.first.kind && reports==1);
+    s.now+=1000;
+    s.enemy_count=1;
+    check_realtime_idle(&s,&plan);
+    assert(!plan.first.kind && reports==2);
+    s.enemy_count=0;
+    s.now+=5000;
+    plan.first=(AiAction){.kind=AI_TURN,.detail=7};
+    check_realtime_idle(&s,&plan);
+    assert(plan.first.detail==7 && reports==2);
+    plan=(AiPlan){0};
+    s.now+=100;
+    check_realtime_idle(&s,&plan);
+    assert(!plan.first.kind && reports==2);
+}
+
 static void regroup(void)
 {
-    Memory history={0};
+    AiMemory history={0};
     AiWorldSnapshot s={.profile={.actor=2,.ally=true},.history=&history,.origin=11,
         .range=12,.points=13,.step=1,.budget_ms=16,.run=true};
     s.profile.ally=false; assert(!movement_goal(&s));
@@ -243,6 +293,7 @@ static void healing(void)
 
 int main(void)
 {
+    lost_contact();
     healing();
     regroup();
     tied_targets();

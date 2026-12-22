@@ -31,6 +31,7 @@ static bool obj_handle_is_valid(int64_t obj){return obj==1;}
 static int obj_get_id(int64_t obj){return (int)obj;}
 static void objid_id_to_str(char* out,int id){(void)id;strcpy(out,"fixture");}
 static bool dirty;
+static void save_settings(void) {}
 typedef struct{int mode,map,townmap,offset_x,offset_y;}ModernMap;
 ''' +s+r'''
 typedef struct{float x,y,w,h;}SDL_FRect;
@@ -53,7 +54,8 @@ int main(void){
  assert(map_memo_matches(&map_memos[1],&a)&&!map_memo_matches(&map_memos[1],&b));
  assert(map_memo_matches(&map_memos[2],&b)&&!map_memo_matches(&map_memos[2],&a));
  SDL_FRect rect={0,0,100,100};mouse_x=mouse_y=50;
- draw_map_memos(&a,rect,1);assert(buttons==1&&last_button==2201&&memo_hover==1);
+ assert(memo_action(2191));draw_map_memos(&a,rect,1);assert(!buttons&&memo_hover==-1&&map_memo_count==4);
+ assert(memo_action(2191));draw_map_memos(&a,rect,1);assert(buttons==1&&last_button==2201&&memo_hover==1);
  buttons=0;draw_map_memos(&b,rect,1);assert(buttons==1&&last_button==2202&&memo_hover==2);
  buttons=0;draw_map_memos(&c,rect,1);assert(!buttons&&memo_hover==-1);
  assert(memo_action(2201)&&memo_edit==-1); /* stale foreign click */

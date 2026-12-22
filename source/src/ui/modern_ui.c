@@ -3341,6 +3341,8 @@ static void save_settings(void)
         fprintf(f,"TextScale=%d\nButtonTextScale=%d\nLevelCap=%d\nXPGain=%d\n",
             text_scale,button_scale,defaults.cap,defaults.rate);
         fprintf(f,"FollowCamera=%d\nSkipMapGeneration=%d\n",(int)follow_camera,(int)skip_map_generation);
+        fprintf(f,"CompareEquipment=%d\nShowMapNotes=%d\nJournalFavoritesOnly=%d\n",
+            (int)inventory_compare,(int)memos_visible,(int)journal_favorites_default);
         if (*configured_encoding) fprintf(f, "GameEncoding=%s\n", configured_encoding);
         if(fclose(f)==0) SDL_RenamePath("modern-ui/settings.ini.tmp","modern-ui/settings.ini");
     }
@@ -3350,10 +3352,12 @@ static void load_settings(void)
 {
     ProgressionRules defaults={50,100};
     text_scale=100;button_scale=0;follow_camera=false;skip_map_generation=false;
+    inventory_compare=true;memos_visible=true;journal_favorites_default=false;
     FILE* file=fopen(GAME_TEXT_SETTINGS_PATH,"r");
     configured_encoding[0] = 0;
     char line[GAME_TEXT_SETTINGS_LINE_CAPACITY];int value,legacy_book=0;bool explicit_scale=false;
     while(file && fgets(line,sizeof(line),file)) {
+        char trailing;
         if(game_text_read_encoding_line(line,configured_encoding))continue;
         if(sscanf(line,"TextScale=%d",&value)==1 && value>=75 && value<=150 && value%25==0){text_scale=value;explicit_scale=true;}
         else if(sscanf(line,"TextSize=%d",&value)==1 && value>=16 && value<=26)legacy_book=25*((value+2)/5);
@@ -3362,6 +3366,9 @@ static void load_settings(void)
         else if(sscanf(line,"XPGain=%d",&value)==1 && value>=25 && value<=100 && value%25==0)defaults.rate=value;
         else if(sscanf(line,"SkipMapGeneration=%d",&value)==1)skip_map_generation=value==1;
         else if(sscanf(line,"FollowCamera=%d",&value)==1)follow_camera=value==1;
+        else if(sscanf(line,"CompareEquipment=%1d %c",&value,&trailing)==1 && (value==0 || value==1))inventory_compare=value==1;
+        else if(sscanf(line,"ShowMapNotes=%1d %c",&value,&trailing)==1 && (value==0 || value==1))memos_visible=value==1;
+        else if(sscanf(line,"JournalFavoritesOnly=%1d %c",&value,&trailing)==1 && (value==0 || value==1))journal_favorites_default=value==1;
     }
     if (file) fclose(file);
     const char* env = SDL_getenv(GAME_TEXT_ENCODING_ENV);
@@ -4228,6 +4235,7 @@ void modern_ui_tick(void)
 void modern_ui_journal_open(void)
 {
     journal=true;spread=0;dirty=true;search[0]=0;quest_filter=0;
+    journal_favorites=journal_favorites_default;
     tig_mouse_set_button(TIG_MOUSE_BUTTON_LEFT,false);
 }
 

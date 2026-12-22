@@ -8,7 +8,7 @@ Arcanum Renaissance обновляет интерфейс и пошаговые 
 
 1. Закройте игру и сохраните резервную копию сохранений **Arcanum 1.0.7.4**. Используйте английское издание без стороннего русификатора.
 2. Установите Renaissance в папку игры. В Windows x64 запустите [установщик](https://github.com/adraenor/arcanum-modern/releases/latest/download/ArcanumModern-windows-x64-setup.exe) и укажите папку с `Arcanum.exe`. В [Linux x64](https://github.com/adraenor/arcanum-modern/releases/latest/download/ArcanumModern-linux-x64.zip) или [macOS на Apple Silicon](https://github.com/adraenor/arcanum-modern/releases/latest/download/ArcanumModern-macos-arm64.zip) распакуйте соответствующий ZIP в папку игры.
-3. Установите через лаунчер **UAP 2.0.2** и исправления **1.2.0**. Откройте **Game language** и выберите **Русский · Download & select**. Если русского языка нет в списке, нажмите **Manage languages… → Refresh**.
+3. Установите через лаунчер **UAP 2.0.2** и исправления **1.2.0**. Откройте **Game language** и выберите **Русский** с пометкой **Download**: пакет установится и станет активным. Если русского языка нет в списке, нажмите **Manage languages… → Refresh**.
 
 [Русский пакет](https://github.com/ginkokun/arcanum-renaissance-russian-pack) переводит интерфейс и текст кампании. Озвучка остаётся английской. Лаунчер сам выбирает UTF-8. В версии 2.6.1 используйте современный интерфейс. Если после нажатия F9 текст нечитаем, нажмите F9 ещё раз.
 

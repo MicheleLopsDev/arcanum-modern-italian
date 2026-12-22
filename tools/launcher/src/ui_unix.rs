@@ -108,7 +108,9 @@ impl Controls {
         } else if v.pack.picker_open {
             let options = v.pack.picker_choices.iter().map(|e| {
                 let active = !e.id.is_empty() && e.id == v.pack.picker_selected;
-                format!("{}\t{}{}", e.command(), if active { "* " } else { "" }, e.title)
+                let title = e.title.replace(['\r', '\n', '\t'], " ");
+                let state = e.state.replace(['\r', '\n', '\t'], " ");
+                format!("{}\t{}{}\t{}", e.command(), if active { "* " } else { "" }, title, state)
             }).collect::<Vec<_>>().join("\n");
             (3, v.pack.picker_status.clone(), options)
         } else if self.feedback {

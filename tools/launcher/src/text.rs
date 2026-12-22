@@ -34,9 +34,17 @@ pub fn localized(language: &str, fr: &str, en: &str) -> String {
         if let Some(translated) = labels.entries.get(en) {
             return translated.clone();
         }
+        // A previously released pack need not contain the new picker keys.
+        // Its own translations still win once those keys are present.
+        if let Some(label) = picker_fallback(lang, en) {
+            return label.into();
+        }
         if !matches!(lang, "es" | "fr") && !labels.base.is_empty() {
             lang = &labels.base;
         }
+    }
+    if let Some(label) = picker_fallback(lang, en) {
+        return label.into();
     }
     match lang {
         "fr" => fr,
@@ -44,6 +52,23 @@ pub fn localized(language: &str, fr: &str, en: &str) -> String {
         _ => en,
     }
     .to_owned()
+}
+
+fn picker_fallback(language: &str, en: &str) -> Option<&'static str> {
+    let labels = match en {
+        "Selected" => ["Выбран", "Вибрано"],
+        "Original edition" => ["Язык оригинала", "Мова оригіналу"],
+        "Spanish (existing installation)" => ["Испанский (прежняя установка)", "Іспанська (попередня інсталяція)"],
+        "Download" => ["Скачать", "Завантажити"],
+        "Installed" => ["Установлен", "Встановлено"],
+        "Unavailable" => ["Недоступен", "Недоступно"],
+        _ => return None,
+    };
+    match language {
+        "ru" => Some(labels[0]),
+        "uk" => Some(labels[1]),
+        _ => None,
+    }
 }
 
 #[cfg(any(not(windows), test))]
@@ -67,6 +92,14 @@ fn spanish(en: &str) -> &str {
         "Environment override" => "Configurado por el entorno",
         "ARCANUM_UI_LANGUAGE controls the language." => "ARCANUM_UI_LANGUAGE controla el idioma.",
         "Download & select" => "Descargar y elegir",
+        "Download" => "Descargar",
+        "Selected" => "Seleccionado",
+        "Original edition" => "Edición original",
+        "Spanish (existing installation)" => "Español (instalación existente)",
+        "Already installed" => "Ya está instalado",
+        "The installed pack is invalid or incompatible. See Manage languages." => {
+            "El paquete instalado no es válido o es incompatible. Consulta Gestionar idiomas."
+        }
         "Manage languages…" => "Gestionar idiomas…",
         "Downloading language…" => "Descargando el idioma…",
         "Cancelling language change…" => "Cancelando el cambio de idioma…",
