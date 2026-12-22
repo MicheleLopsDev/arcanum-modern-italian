@@ -15,5 +15,5 @@
 ## Project
 
 - [Source code and credits](https://github.com/adraenor/arcanum-modern)
-- [Bug reports](https://github.com/adraenor/arcanum-modern/issues)
-- [Community Discord](https://discord.gg/QNAjr6fHVf)
+- [Bug reports and feature requests on GitHub](https://github.com/adraenor/arcanum-modern/issues)
+- [Community Discord for support, bug reports and feature requests](https://discord.gg/QNAjr6fHVf)
