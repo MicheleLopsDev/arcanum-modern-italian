@@ -74,7 +74,7 @@ typedef struct {
     int64_t npc_obj;
     int num;
     int script_num;
-    int field_17E8;
+    int field_17E8, field_17EC;
     char reply[DIALOG_CLASSIC_TEXT_CAPACITY];
     char options[5][DIALOG_CLASSIC_TEXT_CAPACITY];
     int speech_id;
@@ -131,8 +131,10 @@ static void tig_debug_printf(const char* fmt, ...) {}
 static void tig_idxtable_init(TigIdxTable* table, size_t size) {}
 static void tig_idxtable_exit(TigIdxTable* table) {}
 static void tig_sound_destroy(tig_sound_handle_t handle) {}
-static void dialog_speaker_set(int64_t obj) {}
-static int64_t dialog_speaker_get(int64_t obj) { return obj; }
+#define COMPANION INT64_C(33)
+static int64_t speaker;
+static void dialog_speaker_set(int64_t obj, int64_t npc) { speaker = obj; }
+static int64_t dialog_speaker_get(int64_t obj) { return speaker ? speaker : obj; }
 static bool player_is_local_pc_obj(int64_t obj) { return obj == PC; }
 static int64_t player_get_local_pc_obj(void) { return PC; }
 static int intgame_mode_get(void) { return mode_stack[mode_depth]; }
@@ -214,6 +216,23 @@ static void inven_ui_notify_object_destroyed(int64_t obj) { notifications++; }
 UI_STUBS = r"""
 static bool dialog_ui_message_filter(TigMessage* msg) { return false; }
 static void dialog_ui_display(DialogUiEntry* entry) {}
+#define dialog_ui_pc_say(...) ((void)0)
+#define tb_remove(...) ((void)0)
+#define sub_413130(state, option) ((state)->field_17E8 = (option))
+#define intgame_dialog_clear() ((void)0)
+#define charedit_open(...) ((void)0)
+#define wmap_ui_open() ((void)0)
+#define schematic_ui_toggle(...) ((void)0)
+#define ui_show_inven_npc_identify(...) ((void)0)
+#define INVEN_UI_MODE_BARTER 1
+#define INVEN_UI_MODE_NPC_REPAIR 2
+static void inven_ui_open(int64_t trader, int64_t npc, int mode) {
+    assert(trader == COMPANION && npc == NPC && mode == INVEN_UI_MODE_BARTER);
+    assert(intgame_mode_set(INTGAME_MODE_BARTER));
+}
+static void dialog_ui_execute_script(DialogUiEntry* entry, int line) {
+    assert(speaker == COMPANION);
+}
 static void dialog_ui_float_line(void) {}
 static void dialog_ui_npc_say(int64_t npc, int64_t pc, int type, int expiry,
                               const char* words, int speech) {}
@@ -276,6 +295,7 @@ int main(int argc, char** argv)
         dialog_files = calloc(1, sizeof(*dialog_files));
         assert(dialog_files != NULL);
         dialog_files_capacity = 1;
+        dialog_speaker_set(COMPANION, NPC);
         dialog_ui_start_dialog(PC, NPC, 1, 0, 0);
         assert(dialog_files[0].refcount == 1);
         DialogUiEntry* entry = sub_567420(PC);
@@ -294,7 +314,8 @@ int main(int argc, char** argv)
         bool replace = strcmp(argv[1], "replace-suspended") == 0;
         bool resume = strcmp(argv[1], "pause-resume-close") == 0;
         if (resume || replace || strcmp(argv[1], "suspended") == 0) {
-            assert(intgame_mode_set(INTGAME_MODE_BARTER));
+            assert(dialog_ui_process_option(entry, 3));
+            assert(speaker == COMPANION);
             assert(!dialog_ui_is_in_dialog(PC));
             assert(!dialog_ui_is_local_pc_in_dialog());
             assert(released == 0 && dialog_files[0].refcount == 1);
@@ -307,6 +328,7 @@ int main(int argc, char** argv)
             if (resume) {
                 assert(intgame_mode_set(INTGAME_MODE_MAIN));
                 assert(intgame_mode_get() == INTGAME_MODE_DIALOG);
+                assert(speaker == COMPANION);
                 assert(dialog_ui_is_in_dialog(PC));
                 assert(dialog_ui_is_local_pc_in_dialog());
                 assert(released == 0 && dialog_files[0].refcount == 1);
@@ -314,9 +336,15 @@ int main(int argc, char** argv)
                 assert(!strcmp(dialog_ui_full_text(state, 2), "old option tail"));
             }
         }
+        bool script = strcmp(argv[1], "script") == 0;
+        if (script) {
+            assert(dialog_ui_process_option(entry, 1));
+            assert(!speaker);
+        }
         if (resume || strcmp(argv[1], "normal") == 0) {
             intgame_dialog_end();
             assert(intgame_mode_get() == INTGAME_MODE_MAIN);
+            assert(!speaker);
             assert(!dialog_ui_is_in_dialog(PC));
             assert(!dialog_ui_is_local_pc_in_dialog());
             assert(released == 1 && dialog_files[0].refcount == 0);
@@ -326,7 +354,7 @@ int main(int argc, char** argv)
             sub_5679C0(entry);
             assert(released == 1 && dialog_files[0].refcount == 0);
         }
-        if (replace || slot_close || resume || strcmp(argv[1], "normal") == 0) {
+        if (replace || slot_close || resume || script || strcmp(argv[1], "normal") == 0) {
             assert(state->dlg == old_dlg);
             assert(!strcmp(state->reply, "same Classic"));
             assert(!strcmp(state->options[1], "same option"));
@@ -386,10 +414,10 @@ def lifecycle_source(sources):
         PREAMBLE, data, UI_STUBS, INTERCEPT,
         functions(intgame, "intgame_dialog_begin", "intgame_dialog_end"),
         functions(ui, "dialog_ui_init", "dialog_ui_exit", "dialog_ui_is_in_dialog",
-                  "sub_567420", "dialog_ui_start_dialog", "dialog_ui_end_dialog", "sub_5679C0",
+                  "sub_567420", "dialog_ui_start_dialog", "dialog_ui_close", "dialog_ui_end_dialog", "sub_5679C0",
                   "dialog_ui_is_local_pc_in_dialog", "dialog_ui_notify_dialog_ended",
                   "dialog_ui_notify_dialog_started", "dialog_ui_notify_object_destroyed",
-                  "dialog_ui_speech_stop", "dialog_ui_release_file"),
+                  "dialog_ui_speech_stop", "dialog_ui_release_file", "dialog_ui_process_option"),
         functions(sources["game/dialog.c"], "dialog_init", "dialog_exit"),
         functions(sources["game/ui.c"], "ui_init", "ui_exit", "sub_4601D0"),
         function(sources["ui/tb_ui.c"], "sub_57CAF0"),
@@ -518,6 +546,9 @@ class DialogShutdown(unittest.TestCase):
 
     def test_new_dialog_same_handle_replaces_suspended_records(self):
         self.check_case("replace-suspended", 2)
+
+    def test_script_continuation_keeps_speaker_until_script_returns(self):
+        self.check_case("script", 1)
 
     def test_notification_after_shutdown_is_ignored(self):
         self.check_case("late-notify", 0)

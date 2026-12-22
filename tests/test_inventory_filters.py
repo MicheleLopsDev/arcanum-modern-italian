@@ -2,6 +2,7 @@
 """Filtered bags preserve native positions and match localized names safely."""
 from pathlib import Path
 import subprocess,os,tempfile,shlex
+from ui_utf8_fixture import SDL_UTF8_STUBS, append_utf8_source
 root=Path(__file__).resolve().parents[1]/'source/src/ui'
 s=(root/'modern_panels.inc').read_text();ui=(root/'modern_ui.c').read_text()
 def fn(text,name):
@@ -45,12 +46,13 @@ static const char* names[]={"","Épée forgée","Armure","Potion","Parchemin","C
 static void object_examine(int64_t o,int64_t pc,char* b){(void)pc;strcpy(b,names[o]);}
 static const char* game_text(const char* s){return s;}
 static void SDL_strlcat(char* d,const char* s,size_t n){strncat(d,s,n-strlen(d)-1);}
-'''+fn(ui,'fold')+fn(s,'inventory_match')+fn(s,'inventory_query_edit')+r'''
+''' + SDL_UTF8_STUBS + append_utf8_source(root) + fn(ui,'fold_search') + fn(ui,'fold_inventory') \
+    + fn(s,'inventory_match') + fn(s,'inventory_query_edit') + r'''
 int main(void){
  char folded[80];
- fold("АрКаНуМ Ёж ЇЄҐ",folded,sizeof(folded));assert(!strcmp(folded,"арканум ёж їєґ"));
- fold("Příliš žluťoučký kůň Łódź",folded,sizeof(folded));assert(!strcmp(folded,"prilis zlutoucky kun lodz"));
- fold("ЯЯ",folded,4);assert(!strcmp(folded,"я"));
+ fold_inventory("АрКаНуМ Ёж ЇЄҐ",folded,sizeof(folded));assert(!strcmp(folded,"арканум ёж їєґ"));
+ fold_inventory("Příliš žluťoučký kůň Łódź",folded,sizeof(folded));assert(!strcmp(folded,"prilis zlutoucky kun lodz"));
+ fold_inventory("ЯЯ",folded,4);assert(!strcmp(folded,"я"));
  assert(!inventory_match(0) && !inventory_match(90));
  inventory_query_edit("epee",false);assert(inventory_match(1) && !inventory_match(2));
  inventory_filter=2;assert(!inventory_match(1));

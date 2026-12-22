@@ -787,7 +787,7 @@ int basic_skill_effectiveness(int64_t obj, int bs, int64_t target_obj)
             value = 5 * level + 25;
             break;
         case BASIC_SKILL_DODGE:
-            value = 5 * level;
+            value = 2 * level;
             break;
         case BASIC_SKILL_MELEE:
             value = 5 * level + 25;
@@ -2449,7 +2449,7 @@ int skill_difficulty_at(SkillInvocation* skill_invocation, int64_t from)
             } else if ((critter_flags & OCF_LIGHT_MEDIUM) != 0) {
                 penalty /= 2;
             } else if ((critter_flags & OCF_LIGHT_SMALL) != 0) {
-                penalty = 2 * penalty / 3;
+                penalty = 3 * penalty / 4;
             }
 
             // Adjust for dark sight.
@@ -2574,6 +2574,8 @@ int skill_difficulty_at(SkillInvocation* skill_invocation, int64_t from)
             && obj_field_int32_get(item_obj, OBJ_F_TYPE) == OBJ_TYPE_GENERIC
             && (obj_field_int32_get(item_obj, OBJ_F_GENERIC_FLAGS) & OGF_IS_HEALING_ITEM) != 0) {
             difficulty -= obj_field_int32_get(item_obj, OBJ_F_GENERIC_USAGE_BONUS);
+        } else {
+            difficulty += 1000000;
         }
         break;
     case SKILL_PICK_LOCKS:

@@ -6,6 +6,12 @@ import tempfile
 
 root=Path(__file__).resolve().parents[1]
 body=(root/'source/src/ui/modern_party_control.inc').read_text()
+ui=(root/'source/src/ui/follower_ui.c').read_text()
+
+def function(signature):
+    start=ui.index(signature+'\n{')
+    return ui[start:ui.index('\n}',start)+2]+'\n'
+
 code=r'''
 #include <assert.h>
 #include <stdbool.h>
@@ -22,7 +28,8 @@ static bool critter_can_command_familiar(int64_t obj){return obj==2 && bound_fam
 static int mode;
 static int intgame_mode_get(void){return mode;}
 static bool intgame_mode_set(int value){mode=value;return true;}
-static void dialog_speaker_set(int64_t value){(void)value;}
+static void object_hover_obj_set(int64_t obj){assert(!obj);}
+static void dialog_speaker_set(int64_t value,int64_t npc){(void)value;(void)npc;}
 #define OBJ_TYPE_NPC 1
 #define OBJ_F_FLAGS 4
 #define OBJ_F_NPC_FLAGS 5
@@ -92,6 +99,26 @@ static void party_stop_following(int64_t obj){if(obj==1)stops++;}
 static int object_dist(int64_t obj,int64_t target){assert(obj==1&&target==2);return distance;}
 static bool anim_goal_follow_obj(int64_t obj,int64_t target){assert(obj==1&&target==2);follows++;return true;}
 ''' + body + r'''
+enum { FOLLOWER_UI_BUTTON_COUNT=3, TIG_WINDOW_HANDLE_INVALID=-1 };
+static bool follower_ui_initialized=true, follower_ui_visible;
+static int follower_ui_top_index, follower_ui_followers_count;
+static int follower_ui_windows[]={0,1,2}, follower_ui_drop_down_menu_window;
+static int hidden, refreshes;
+static void tig_window_hide(int window){hidden|=1<<window;}
+static void follower_ui_drop_down_menu_destroy(void){follower_ui_drop_down_menu_window=TIG_WINDOW_HANDLE_INVALID;}
+static void follower_ui_refresh(void){refreshes++;}
+static char last_event[128];
+static void modern_diagnostic_log_append(const char* path,const char* previous,const char* message){
+    assert(!strcmp(path,"ArcanumModern/follower-events.log"));
+    assert(!strcmp(previous,"ArcanumModern/follower-events.previous.log"));
+    snprintf(last_event,sizeof(last_event),"%s",message);
+}
+void follower_ui_hide(void);
+'''
+for signature in ('static void follower_ui_log_party(const char* event)', 'void follower_ui_reset(void)',
+                  'void follower_ui_hide(void)', 'void follower_ui_show(void)'):
+    code+=function(signature)
+code+=r'''
 int main(void){
  assert(party_control_load());assert(!modern_party_detached(2));
  assert(!modern_party_set_grouped(3,false));
@@ -99,7 +126,23 @@ int main(void){
  assert(modern_party_select(2)&&modern_party_selected()==2&&interruptions==1);
  mode=INTGAME_MODE_SKILL;assert(modern_party_select(0)&&mode==INTGAME_MODE_MAIN);assert(catchups==0);
  assert(modern_party_select(2));
- assert(party_control_save());party_detached_count=0;party_selected=0;
+ // Pause, resume, then save while the portraits are hidden.
+ follower_ui_visible=false;follower_ui_top_index=1;
+ for(int i=0;i<2;i++){
+    follower_ui_hide();
+    assert(modern_party_selected()==2 && modern_party_detached(2));
+    assert(!strcmp(last_event,"time_ms=0 event=panel_hide selected=1 detached=1"));
+    assert(hidden==7 && follower_ui_drop_down_menu_window==TIG_WINDOW_HANDLE_INVALID);
+    if(i==1)assert(party_control_save());
+    follower_ui_show();
+    assert(!strcmp(last_event,"time_ms=0 event=panel_show selected=1 detached=1"));
+    assert(refreshes==i+1 && !follower_ui_visible && follower_ui_top_index==1);
+    assert(modern_party_selected()==2 && !modern_party_follow_target(2,1));
+ }
+ follower_ui_reset();
+ assert(strstr(last_event,"event=party_reset selected=1 detached=1"));
+ assert(!modern_party_selected() && !modern_party_detached(2));
+ assert(follower_ui_visible && follower_ui_top_index==0);
  assert(party_control_load()&&modern_party_detached(2)&&!modern_party_selected());
  assert(modern_party_select(2));combat=true;
  assert(!modern_party_selected()&&!modern_party_set_grouped(2,true));
@@ -117,6 +160,8 @@ int main(void){
  assert(modern_party_selected()==2&&!modern_party_detached(2));
  object_flags=OF_OFF;assert(!modern_party_selected());object_flags=0;assert(modern_party_selected()==2);
  assert(modern_party_follow_target(1,0)==2 && modern_party_follow_target(3,1)==2);
+ follower_ui_hide();follower_ui_show();
+ assert(modern_party_selected()==2 && modern_party_follow_target(1,0)==2);
  assert(modern_party_follow_target(2,1)==0 && modern_party_follow_target(4,5)==5);
  int64_t members[]={2,3};
  paused=true;modern_party_follow_tick(members,2);paused=false;assert(!follows&&!stops);

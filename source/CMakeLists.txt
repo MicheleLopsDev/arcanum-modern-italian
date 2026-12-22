@@ -537,7 +537,14 @@ if(APPLE)
 endif()
 
 if(UNIX AND NOT ANDROID)
-    add_executable(renaissance-launcher-ui "../tools/launcher-ui/main.c")
+    # Embed the same Discord symbol as the Windows launcher, without a new runtime file.
+    set(discord_icon "${CMAKE_CURRENT_SOURCE_DIR}/../tools/launcher/assets/discord.png")
+    set(launcher_data "${CMAKE_CURRENT_BINARY_DIR}/launcher_images.c")
+    add_custom_command(OUTPUT "${launcher_data}"
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../tools/embed-ui.py" "${launcher_data}" "${discord_icon}"
+        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../tools/embed-ui.py" "${discord_icon}"
+        VERBATIM)
+    add_executable(renaissance-launcher-ui "../tools/launcher-ui/main.c" "${launcher_data}")
     target_include_directories(renaissance-launcher-ui PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb")
     target_link_libraries(renaissance-launcher-ui PRIVATE SDL3::SDL3 m)
 endif()

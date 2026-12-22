@@ -76,6 +76,19 @@ with tempfile.TemporaryDirectory(prefix='renaissance-ui-test-') as directory:
 
     picker_state = state.with_suffix('.txt.language')
 
+    picker_state.write_text('1 0\nGame language: English\n\nCancel', encoding='utf-8')
+    for mode in (0, 1, 2):
+        state.write_text(f'100 false true true 0 {mode} 1 0 0\nReady\nVersion 2.6.4\nNews\nPlay\nAutomatic\nNotes\nEmail',
+                         encoding='utf-8')
+        output = subprocess.check_output(
+            [str(args.renderer.resolve()), str(state), str(args.background.resolve()),
+             str(args.font.resolve()), '--check-discord'],
+            env=dict(os.environ, SDL_VIDEO_DRIVER='dummy', SDL_RENDER_DRIVER='software'),
+            text=True,
+        )
+        assert output.splitlines()[:-1] == ['discord', 'discord', 'game-language', 'discord'], output
+    print('PASS: Discord click, keyboard activation, held keys and tab order on all tabs')
+
     def language_caption_frame(label):
         state.write_text('100 false true true 0 0 0 0 0\nReady\nVersion 2.6.2\nNews\nPlay\nAutomatic\nNotes',
                          encoding='utf-8')

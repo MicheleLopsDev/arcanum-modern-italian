@@ -1002,7 +1002,7 @@ void object_hover_obj_set(int64_t obj)
                     dword_5E2E94 = true;
 
                     if (type == OBJ_TYPE_NPC) {
-                        reaction_level = reaction_get(object_hover_obj, pc_obj);
+                        reaction_level = reaction_preview(object_hover_obj, pc_obj);
                         reaction_type = reaction_translate(reaction_level);
                         object_hover_color = object_reaction_colors[reaction_type];
 

@@ -3328,7 +3328,7 @@ void sub_54ED30(TargetDescriptor* td)
     critter_flags = obj_field_int32_get(pc_obj, OBJ_F_CRITTER_FLAGS);
 
     if ((spell_flags & OSF_STONED) != 0
-        && (critter_flags & (OCF_PARALYZED | OCF_STUNNED)) != 0) {
+        || (critter_flags & (OCF_PARALYZED | OCF_STUNNED)) != 0) {
         return;
     }
 
@@ -6584,7 +6584,7 @@ void intgame_examine_critter(int64_t pc_obj, int64_t critter_obj, char* str)
                     mes_file_entry.str,
                     alignment / 10);
             } else {
-                int reaction_value = reaction_get(critter_obj, pc_obj);
+                int reaction_value = reaction_preview(critter_obj, pc_obj);
                 int reaction_level = reaction_translate(reaction_value);
                 const char* reaction_name = reaction_get_name(reaction_level);
 

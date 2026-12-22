@@ -161,6 +161,7 @@ void dialog_ui_exit(void)
 {
     dialog_ui_clear_text();
     dialog_ui_ready = false;
+    dialog_speaker_set(OBJ_HANDLE_NULL, OBJ_HANDLE_NULL);
     dialog_ui_local_pc_dialog_active = false;
     dialog_ui_speech_stop();
 
@@ -194,7 +195,7 @@ static bool dialog_ui_release_file(DialogUiEntry* entry)
 void dialog_ui_reset(void)
 {
     dialog_ui_clear_text();
-    dialog_speaker_set(OBJ_HANDLE_NULL);
+    dialog_speaker_set(OBJ_HANDLE_NULL, OBJ_HANDLE_NULL);
     int index;
 
     if (dialog_ui_local_pc_dialog_active) {
@@ -329,12 +330,9 @@ void dialog_ui_start_dialog(int64_t pc_obj, int64_t npc_obj, int script_num, int
     }
 }
 
-// 0x5678D0
-void dialog_ui_end_dialog(int64_t obj, int a2)
+static void dialog_ui_close(int64_t obj, bool continue_script)
 {
     DialogUiEntry* entry;
-
-    (void)a2;
 
     if (!dialog_ui_ready) {
         return;
@@ -356,6 +354,16 @@ void dialog_ui_end_dialog(int64_t obj, int a2)
         tb_expire_in(entry->state.npc_obj, TB_EXPIRE_DEFAULT);
         sub_413280(&(entry->state));
     }
+    if (!continue_script && player_is_local_pc_obj(obj)) {
+        dialog_speaker_set(OBJ_HANDLE_NULL, OBJ_HANDLE_NULL);
+    }
+}
+
+// 0x5678D0
+void dialog_ui_end_dialog(int64_t obj, int a2)
+{
+    (void)a2;
+    dialog_ui_close(obj, false);
 }
 
 // 0x5679C0
@@ -427,11 +435,11 @@ bool dialog_ui_process_option(DialogUiEntry* entry, int option)
         dialog_ui_display(entry);
         break;
     case 1:
-        dialog_ui_end_dialog(entry->state.pc_obj, 0);
+        dialog_ui_close(entry->state.pc_obj, true);
         dialog_ui_execute_script(entry, 0);
         break;
     case 2:
-        dialog_ui_end_dialog(entry->state.pc_obj, 0);
+        dialog_ui_close(entry->state.pc_obj, true);
         dialog_ui_execute_script(entry, entry->state.field_17EC);
         break;
     case 3:
@@ -481,7 +489,10 @@ bool dialog_ui_process_option(DialogUiEntry* entry, int option)
         break;
     }
 
-    if (!dialog_ui_local_pc_dialog_active) dialog_speaker_set(OBJ_HANDLE_NULL);
+    // Barter and other temporary screens suspend the dialogue but retain its file.
+    if (is_pc && !entry->owns_dialog && !dialog_ui_local_pc_dialog_active) {
+        dialog_speaker_set(OBJ_HANDLE_NULL, OBJ_HANDLE_NULL);
+    }
     return true;
 }
 

@@ -18,6 +18,7 @@ pub use native::show_launcher;
 
 const COUNTDOWN: u64 = 4;
 const TICK_MS: u32 = 100;
+const DISCORD_URL: &str = "https://discord.gg/QNAjr6fHVf";
 
 #[derive(PartialEq, Eq)]
 enum Next {

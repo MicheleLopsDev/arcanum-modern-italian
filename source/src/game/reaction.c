@@ -2,22 +2,25 @@
 
 #include "game/ai.h"
 #include "game/critter.h"
+#include "game/dialog.h"
 #include "game/effect.h"
 #include "game/fate.h"
 #include "game/magictech.h"
 #include "game/mes.h"
 #include "game/obj.h"
+#include "game/player.h"
 #include "game/reputation.h"
 #include "game/stat.h"
 #include "game/ui.h"
+#include "ui/follower_ui.h"
 
-static int sub_4C0D00(int64_t a1, int64_t a2, unsigned int flags);
+static int sub_4C0D00(int64_t npc_obj, int64_t pc_obj, int64_t speaker, unsigned int flags);
 static int sub_4C1290(int64_t a1, int64_t a2);
 static int reaction_get_base(int64_t obj);
 static bool sub_4C12F0(int64_t a1, int64_t a2, bool a3, int* a4);
 static void sub_4C1360(int64_t npc_obj, int64_t pc_obj, int value);
 static void sub_4C1490(int64_t npc_obj, int64_t pc_obj, int level, int index);
-static int sub_4C1500(int64_t npc_obj, int64_t pc_obj, unsigned int flags);
+static int sub_4C1500(int64_t npc_obj, int64_t speaker, unsigned int flags);
 static int sub_4C15A0(int a1);
 
 // 0x5FC88C
@@ -192,17 +195,31 @@ bool reaction_met_before(int64_t npc_obj, int64_t pc_obj)
 // 0x4C0CC0
 int reaction_get(int64_t npc_obj, int64_t pc_obj)
 {
-    return sub_4C0D00(npc_obj, pc_obj, 0);
+    int64_t speaker = dialog_speaker_for_npc(npc_obj);
+    // Scripts pass the hero, whereas barter can pass the companion directly.
+    if (speaker && (player_is_local_pc_obj(pc_obj) || pc_obj == speaker)) {
+        return sub_4C0D00(npc_obj, player_get_local_pc_obj(), speaker, 0);
+    }
+    return sub_4C0D00(npc_obj, pc_obj, pc_obj, 0);
+}
+
+int reaction_preview(int64_t npc_obj, int64_t pc_obj)
+{
+    int64_t selected = modern_party_selected();
+    if (selected && selected != npc_obj && (player_is_local_pc_obj(pc_obj) || pc_obj == selected)) {
+        return sub_4C0D00(npc_obj, player_get_local_pc_obj(), selected, 0);
+    }
+    return reaction_get(npc_obj, pc_obj);
 }
 
 // 0x4C0CE0
 int sub_4C0CE0(int64_t npc_obj, int64_t pc_obj)
 {
-    return sub_4C0D00(npc_obj, pc_obj, 1);
+    return sub_4C0D00(npc_obj, pc_obj, pc_obj, 1);
 }
 
 // 0x4C0D00
-int sub_4C0D00(int64_t npc_obj, int64_t pc_obj, unsigned int flags)
+int sub_4C0D00(int64_t npc_obj, int64_t pc_obj, int64_t speaker, unsigned int flags)
 {
     int value;
     int64_t mind_controlled_by_obj;
@@ -221,8 +238,10 @@ int sub_4C0D00(int64_t npc_obj, int64_t pc_obj, unsigned int flags)
         return 50;
     }
 
-    value = sub_4C1500(npc_obj, pc_obj, flags) + sub_4C1290(npc_obj, pc_obj);
-    value = effect_adjust_reaction(npc_obj, value);
+    // The party keeps its reputation and relationship history when the speaker changes.
+    value = sub_4C1290(npc_obj, pc_obj) + reputation_reaction_adj(pc_obj, npc_obj);
+    value += sub_4C1500(npc_obj, speaker, flags);
+    value = effect_adjust_reaction(speaker, value);
 
     if (value < 50
         && sub_459040(npc_obj, OSF_MIND_CONTROLLED, &mind_controlled_by_obj)
@@ -381,15 +400,22 @@ int64_t sub_4C1110(int64_t npc)
     return obj_arrayfield_handle_get(npc, OBJ_F_NPC_REACTION_PC_IDX, 0);
 }
 
-// TODO: Figure out the math.
-//
+// Barter retains the actual trader handle after the dialogue window closes.
+static int reaction_barter(int64_t merchant, int64_t trader)
+{
+    if (trader && trader == modern_party_selected()) {
+        return sub_4C0D00(merchant, player_get_local_pc_obj(), trader, 0);
+    }
+    return reaction_get(merchant, trader);
+}
+
 // 0x4C1150
 int sub_4C1150(int64_t a1, int64_t a2, int a3)
 {
     int v1;
     int v2;
 
-    v1 = reaction_get(a1, a2);
+    v1 = reaction_barter(a1, a2);
     if (v1 > 100) {
         v1 = 100;
     } else {
@@ -421,7 +447,7 @@ void sub_4C11D0(int64_t a1, int64_t a2, int a3)
             v1 = -30;
         }
     } else if (a3 > 50
-        && reaction_translate(reaction_get(a1, a2)) < REACTION_AMIABLE) {
+        && reaction_translate(reaction_barter(a1, a2)) < REACTION_AMIABLE) {
         if (a3 < 200) {
             v1 = a3 / 40;
         } else if (a3 < 1000) {
@@ -434,7 +460,8 @@ void sub_4C11D0(int64_t a1, int64_t a2, int a3)
     }
 
     if (v1 != 0) {
-        reaction_adj(a1, a2, v1);
+        int64_t owner = a2 && a2 == modern_party_selected() ? player_get_local_pc_obj() : a2;
+        reaction_adj(a1, owner, v1);
     }
 }
 
@@ -542,32 +569,30 @@ void sub_4C1490(int64_t npc_obj, int64_t pc_obj, int level, int index)
 }
 
 // 0x4C1500
-int sub_4C1500(int64_t npc_obj, int64_t pc_obj, unsigned int flags)
+int sub_4C1500(int64_t npc_obj, int64_t speaker, unsigned int flags)
 {
     int v1 = 0;
     int modifier;
     int npc_race;
-    int pc_race;
+    int speaker_race;
 
     if ((obj_field_int32_get(npc_obj, OBJ_F_NPC_FLAGS) & ONF_ALOOF) == 0
         && !critter_is_monstrous(npc_obj)) {
-        modifier = stat_level_get(pc_obj, STAT_REACTION_MODIFIER);
+        modifier = stat_level_get(speaker, STAT_REACTION_MODIFIER);
         npc_race = stat_level_get(npc_obj, STAT_RACE);
-        pc_race = stat_level_get(pc_obj, STAT_RACE);
+        speaker_race = stat_level_get(speaker, STAT_RACE);
 
-        if (pc_race == RACE_DARK_ELF) pc_race = RACE_ELF;
-        else if (pc_race == RACE_OGRE) pc_race = RACE_HALF_OGRE;
-        else if (pc_race == RACE_ORC) pc_race = RACE_HALF_ORC;
-        if (npc_race >= 0 && npc_race < RACE_COUNT && pc_race >= 0 && pc_race < 8)
-            v1 = dword_5B684C[npc_race][pc_race] + modifier;
+        if (speaker_race == RACE_DARK_ELF) speaker_race = RACE_ELF;
+        else if (speaker_race == RACE_OGRE) speaker_race = RACE_HALF_OGRE;
+        else if (speaker_race == RACE_ORC) speaker_race = RACE_HALF_ORC;
+        if (npc_race >= 0 && npc_race < RACE_COUNT && speaker_race >= 0 && speaker_race < 8)
+            v1 = dword_5B684C[npc_race][speaker_race] + modifier;
         if ((flags & 0x1) != 0) {
             if (v1 < -49) {
                 v1 = -49;
             }
         }
     }
-
-    v1 += reputation_reaction_adj(pc_obj, npc_obj);
 
     return v1;
 }
