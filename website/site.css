@@ -101,7 +101,6 @@ kbd{font:inherit;border:1px solid #966d43;padding:0 .27em}
 .languages li:nth-child(3):before{background-position:50% center}
 .languages li:nth-child(4):before{background-position:75% center}
 .languages li:nth-child(5):before{background-position:100% center}
-.languages small{display:block;margin-top:5px;color:var(--gold);line-height:1.2;font-size:clamp(12px,3vw,15px);font-style:italic}
 .languages a{font-size:16px}
 .downloads,.questions{max-width:1040px;margin:auto}
 .downloads{margin-top:38px;border-bottom:1px solid var(--line)}
