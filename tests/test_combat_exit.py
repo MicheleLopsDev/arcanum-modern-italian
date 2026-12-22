@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise world right-click combat exit with an idle controlled companion."""
+"""Exercise combat exit via right-click, shortcut and the turn-based HUD icon."""
 from pathlib import Path
 import os, re, shlex, subprocess, tempfile
 root=Path(__file__).resolve().parents[1]
@@ -10,12 +10,17 @@ end=source.index('                        if (sub_424070',start)
 right_click=source[start:end]+'                    }\n                }\n'
 toggle=re.search(r'^void intgame_combat_mode_toggle\(void\)\n\{.*?^\}',source,re.M|re.S).group()
 action=source.split('void modern_intgame_action(int action)\n{',1)[1].split('    TigMessage message',1)[0]
+tactical=(root/'source/src/ui/modern_combat.inc').read_text().split('static bool tactical_action(int action)\n{',1)[1]
+guards=tactical[tactical.index('    bool command='):tactical.index('    if(action>=1400')]
+icon=tactical[tactical.index('    if(action==1103)'):tactical.index('    if(action==1104)')]
 code=r'''
 #include <assert.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#define INTGAME_MODE_MAIN 0
+#define intgame_mode_set(value) (mode=(value))
 #define INTGAME_MODE_DIALOG 1
 #define OBJ_HANDLE_NULL 0
 #define OBJ_F_SPELL_FLAGS 1
@@ -36,13 +41,18 @@ static bool critter_is_dead(int64_t obj){(void)obj;return false;}
 static bool critter_is_active(int64_t obj){(void)obj;return active;}
 static bool critter_is_prone(int64_t obj){(void)obj;return prone;}
 static bool combat_turn_based_is_active(void){return turn_based;}
-static int mode,logs;
+static int mode,logs,icon_logs;
+static int64_t tactical_actor,tactical_pressed_actor;
 static int64_t input;
 static int intgame_mode_get(void){return mode;}
 static bool player_is_local_pc_obj(int64_t obj){return obj==1;}
 static int64_t combat_input_actor(void){return turn_based?input:1;}
 static bool combat_input_ready(int64_t obj){return obj==input&&!busy;}
 static void combat_log_control(int64_t actor,int64_t current,const char* reason){
+ if(actor==1){
+  assert(current==1 && !strcmp(reason,under_attack?"icon_exit_rejected":"icon_exit"));
+  icon_logs++;return;
+ }
  assert(actor==2 && current==(under_attack?2:1));
  assert(!strcmp(reason,under_attack?"exit_rejected":"companion_exit"));logs++;
 }
@@ -62,7 +72,16 @@ static bool anim_is_current_goal_type(int64_t obj,int goal,void* id){(void)obj;(
 static bool sub_423300(int64_t obj,void* id){(void)obj;(void)id;return busy;}
 static bool critter_is_concealed(int64_t obj){(void)obj;return concealed;}
 static void critter_set_concealed(int64_t obj,bool value){(void)obj;concealed=value;}
-'''+toggle+'\nstatic void shortcut(int action){'+action+'}\nstatic void right_click(int64_t pc_obj){\n'+right_click+'}\n'+r'''
+'''+toggle+'\nstatic void modern_intgame_action(int action){'+action+r'''
+ /* The classic combat button handles the hero's shortcut. */
+ if(action==7)intgame_combat_mode_toggle();
+}
+static bool click_icon(void){
+ int action=1103;
+'''+guards+icon+r'''
+ return false;
+}
+static void right_click(int64_t pc_obj){'''+right_click+'}\n'+r'''
 int main(void){
  for(int actor=1;actor<=3;actor++)for(int drawn=0;drawn<=1;drawn++){
   armed[actor]=drawn;armed[1]=true;turn_based=true;
@@ -83,12 +102,22 @@ int main(void){
  critter_flags=OCF_STUNNED;right_click(2);assert(turn_based);critter_flags=0;
  right_click(2);assert(!turn_based);
  concealed=true;right_click(1);assert(!concealed&&!turn_based&&!activations);
- armed[1]=turn_based=true;input=0;shortcut(7);assert(turn_based&&!logs);
- input=2;busy=true;shortcut(7);assert(turn_based&&!logs);busy=false;
- mode=INTGAME_MODE_DIALOG;shortcut(7);assert(turn_based&&!logs);mode=0;
- shortcut(6);assert(turn_based&&!logs);
- under_attack=true;shortcut(7);assert(turn_based&&logs==1);
- under_attack=false;shortcut(7);assert(!turn_based&&!armed[1]&&logs==2);
+ armed[1]=turn_based=true;input=0;modern_intgame_action(7);assert(turn_based&&!logs);
+ input=2;busy=true;modern_intgame_action(7);assert(turn_based&&!logs);busy=false;
+ mode=INTGAME_MODE_DIALOG;modern_intgame_action(7);assert(turn_based&&!logs);mode=0;
+ modern_intgame_action(6);assert(turn_based&&!logs);
+ under_attack=true;modern_intgame_action(7);assert(turn_based&&logs==1);
+ under_attack=false;modern_intgame_action(7);assert(!turn_based&&!armed[1]&&logs==2);
+ for(int actor=1;actor<=2;actor++){
+  armed[1]=turn_based=true;input=tactical_actor=tactical_pressed_actor=actor;
+  busy=true;assert(click_icon()&&turn_based);busy=false;
+  mode=INTGAME_MODE_DIALOG;assert(click_icon()&&turn_based);mode=0;
+  tactical_pressed_actor=3;assert(click_icon()&&turn_based);tactical_pressed_actor=actor;
+  under_attack=true;assert(click_icon()&&turn_based&&armed[1]);under_attack=false;
+  assert(click_icon()&&!turn_based&&!armed[1]&&!activations);
+ }
+ assert(icon_logs==2&&logs==4);
+ puts("PASS: tactical icon exits for hero and companion, respects threats and ignores stale clicks");
  puts("PASS: exit from idle/drawn companions and hero; hostile, animation and incapacitation guards; ordinary right-click does not start combat");
 }
 '''
