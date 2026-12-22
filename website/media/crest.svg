@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="270" height="52" viewBox="0 0 270 52">
+ <defs>
+ <linearGradient id="gold" x2="0" y2="1"><stop stop-color="#fff4b1"/><stop offset=".18" stop-color="#9d6026"/><stop offset=".42" stop-color="#f6c073"/><stop offset=".62" stop-color="#714015"/><stop offset=".85" stop-color="#e8a94b"/><stop offset="1" stop-color="#62320e"/></linearGradient>
+ <radialGradient id="gem" cx=".35" cy=".25" r=".75"><stop stop-color="#d1fbff"/><stop offset=".26" stop-color="#38c4e7"/><stop offset=".54" stop-color="#05749e"/><stop offset=".85" stop-color="#052738"/><stop offset="1" stop-color="#2ab9d1"/></radialGradient>
+ <g id="wing" fill="url(#gold)" stroke="#220f05" stroke-width=".7">
+ <path d="M0 26 77 23Q87 13 102 20L122 27 122 30C103 32 91 17 81 24L116 30Q96 29 86 31L0 27Z"/>
+ <path d="M125 14C101 42 79 30 88 24C91 22 96 24 93 27C100 28 110 24 115 18Q118 15 125 14M124 37Q100 30 108 17C112 10 101 11 103 16C100 14 106 5 111 11C117 19 99 23 125 32Z"/>
+ <path d="M90 26Q74 37 64 29L53 27Q68 25 74 31Z"/><circle cx="51" cy="26.4" r="3"/>
+ </g></defs>
+ <use href="#wing"/><use href="#wing" transform="translate(270 0) scale(-1 1)"/>
+ <path fill="url(#gold)" stroke="#241402" stroke-width="1.3" d="M135 1Q141 12 158 26Q141 40 135 51Q129 40 112 26Q129 12 135 1Z"/>
+ <circle cx="135" cy="26" r="14" fill="#211109" stroke="url(#gold)" stroke-width="3"/><circle cx="135" cy="26" r="10.5" fill="url(#gem)" stroke="#e5ab4f" stroke-width="1.4"/>
+ <path fill="none" stroke="#a9f7fe" stroke-opacity=".42" d="m125 26 10-10 10 10-10 10zM128 19l14 14m0-14-14 14"/>
+</svg>

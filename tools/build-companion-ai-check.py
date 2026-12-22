@@ -42,7 +42,7 @@ if args.run_expert:
                  "medic-risk-salve", "medic-idle-quest", "medic-idle-bandage",
                  "medic-real-tech", "medic-real-neutral", "medic-real-salve",
                  "medic-classic-risk", "medic-real-risk", "medic-idle-risk",
-                 "rt-melee", "rt-duel", "rt-handoff", "rt-spell", "rt-behind", "rt-hidden",
+                 "rt-melee", "rt-duel", "rt-search-ally", "rt-search-enemy", "rt-handoff", "rt-spell", "rt-behind", "rt-hidden",
                  "rt-gun", "rt-takeover", "rt-vanish", "rt-detect", "rt-heal", "rt-quest", "rt-fire", "rt-trap",
                  "rt-ward", "rt-grenade", "rt-splash", "rt-intercept", "rt-wall"):
         env = {k: v for k, v in os.environ.items() if not k.startswith("ARCANUM_CHECK_")}

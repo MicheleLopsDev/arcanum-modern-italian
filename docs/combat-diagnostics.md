@@ -75,6 +75,22 @@ and the attacker's HP loss afterwards. This does not resolve every symptom in
 
 ## Expert decisions
 
+In real-time combat, Expert AI records repeated passes in
+`ArcanumModern/expert-idle.log` after 2.5 seconds of unpaused simulation time.
+No trace flag is required. Each actor reports at most once every five seconds
+during the same idle period. The file rotates at 1 MiB and retains one
+previous file. Records contain timing, the actor slot, side, visible enemy
+count, candidate tiles, evaluated sequences and the proposed action.
+
+- `action=look_behind` means the actor had no visible enemy and no useful
+  action. It tries a half-turn, then checks sight and hearing again on the
+  next decision. The turn uses the actor’s own facing.
+- `action=pass` means at least one enemy was visible, but the planner
+  still found no useful action. Check the detailed trace for the same slot.
+
+Actors waiting on animations or unable to act can skip planning altogether.
+An empty idle log does not rule out those cases.
+
 Set `ARCANUM_EXPERT_TRACE=1` before starting the game to record decisions in
 `ArcanumModern/expert-ai.log`. At 1 MiB the log rolls over to
 `expert-ai.previous.log`. Turn-based records include the round and remaining
@@ -117,6 +133,8 @@ Run `python3 tests/test_expert_ai.py` for deterministic planning checks and
 paired synthetic duels. With a Linux Ninja build and a disposable installation
 marked by `.map-export-sandbox`, run
 `python3 tools/build-companion-ai-check.py --run-expert /path/to/disposable-game`.
+The `rt-search-ally` and `rt-search-enemy` scenarios move a target behind
+a pursuer, beyond hearing range, and check that the pursuer regains contact.
 The harness writes preferences and a combat save in the disposable copy.
 It reloads that save with Classic AI and compares the first Expert decision
 at 100% and 150% zoom. Screenshots and logs go in `$ARCANUM_BUILD_DIR/expert`

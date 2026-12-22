@@ -43,6 +43,7 @@ struct Store {
     edition: String,
     uap: String,
     hotfix: String,
+    reported_hotfix: Option<String>,
     legacy_marker: bool,
     legacy: bool,
     language_override: Option<String>,
@@ -101,6 +102,7 @@ impl Store {
             edition: String::new(),
             uap: String::new(),
             hotfix: String::new(),
+            reported_hotfix: None,
             legacy_marker: false,
             legacy: false,
             catalogue,
@@ -120,10 +122,17 @@ impl Store {
             }
             s.edition = lang.into();
             s.uap = "2.0.2".into();
-            if marker("hotfix/ready", &format!("1.2.0-{lang}-1\n"))
-                && base.join("hotfix/Arcanum8.dat").exists()
+            if base.join("hotfix/Arcanum8.dat").exists()
                 && base.join("hotfix/Arcanum.PATCH8").exists()
             {
+                let suffix = format!("-{lang}-1\n");
+                s.reported_hotfix = regular(&base.join("hotfix/ready"), 64)
+                    .ok()
+                    .and_then(|bytes| String::from_utf8(bytes).ok())
+                    .and_then(|marker| marker.strip_suffix(&suffix).filter(|v| valid_version(v)).map(str::to_owned));
+                // Reporting an older version does not make it compatible.
+            }
+            if s.reported_hotfix.as_deref() == Some("1.2.0") {
                 s.hotfix = "1.2.0".into();
                 s.legacy_marker = lang == "en" && marker("hotfix/spanish/ready", "v3-1.2.0-es-1\n");
                 let old = root.join(LEGACY);
@@ -137,6 +146,7 @@ impl Store {
             if file.eq_ignore_ascii_case("arcanum5.dat") {
                 s.uap.clear();
                 s.hotfix.clear();
+                s.reported_hotfix = None;
                 s.legacy_marker = false;
                 s.legacy = false;
             }
@@ -166,14 +176,20 @@ impl Store {
             m.maximum
         );
         let has = |lang: &str| m.editions.iter().any(|e| e == lang);
+        let hotfix_mismatch = if !m.hotfix.is_empty() && m.hotfix != self.hotfix {
+            format!(" (installed: {})", self.reported_hotfix.as_deref().unwrap_or("unknown"))
+        } else {
+            String::new()
+        };
         ensure!(
             (has(&self.edition) || (self.edition.is_empty() && has("fr") && has("en")))
                 && (m.uap.is_empty() || m.uap == self.uap)
                 && (m.hotfix.is_empty() || m.hotfix == self.hotfix),
-            "requires {} · UAP {} · Hotfixes {}",
+            "requires {} · UAP {} · Hotfixes {}{}",
             m.editions.join("/"),
             m.uap,
-            m.hotfix
+            m.hotfix,
+            hotfix_mismatch
         );
         Ok(())
     }
@@ -259,6 +275,10 @@ impl Store {
         self.write("selected", format!("{locale}\n").as_bytes())
     }
 
+    fn legacy_spanish_available(&self) -> bool {
+        self.legacy && self.local("es").is_err()
+    }
+
     // A row advertised as installed does not authorize a download if it
     // disappears before the click arrives.
     fn choose_game_language(
@@ -273,7 +293,14 @@ impl Store {
         ensure!(!cancelled(), "cancelled");
         self.checked = None;
         let mut staged = None;
-        if !matches!(locale, "auto" | "off") {
+        if locale == "auto" {
+            // In the picker, auto is only the existing Spanish installation.
+            // Revalidate the advertised local action against the newly opened store.
+            ensure!(
+                !download && self.legacy_spanish_available(),
+                "existing Spanish installation is unavailable"
+            );
+        } else if locale != "off" {
             ensure!(valid_locale(locale), "invalid locale");
             match self.local(locale) {
                 Ok(pack) => self.compatible(&pack.meta)?,

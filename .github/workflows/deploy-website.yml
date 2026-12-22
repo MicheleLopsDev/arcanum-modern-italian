@@ -1,0 +1,68 @@
+name: Deploy website
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'website/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: website-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.repository == 'adraenor/arcanum-modern'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: website-production
+      url: https://arcanum-renaissance.org/
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: /website/
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Check static site and install Wrangler
+        run: |
+          test -s website/index.html
+          test -s website/robots.txt
+          test -s website/sitemap.xml
+          node --check website/site.js
+          npm install --prefix "$RUNNER_TEMP/pages" --ignore-scripts --no-audit --no-fund wrangler@4.176.2
+
+      - name: Deploy website to Cloudflare Pages
+        working-directory: ${{ runner.temp }}/pages
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          PROJECT: arcanum-renaissance
+        shell: bash
+        run: |
+          # Direct Upload projects can use a production branch different from GitHub's.
+          branch=$(curl -fsS --retry 2 -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/$PROJECT" \
+            | jq -er '.result.production_branch | select(length > 0)')
+          ./node_modules/.bin/wrangler pages deploy "$GITHUB_WORKSPACE/website" \
+            --project-name="$PROJECT" --branch="$branch" --commit-hash="$GITHUB_SHA"
+
+      - name: Verify the production homepage
+        run: |
+          for attempt in {1..12}; do
+            if curl -fsS --max-time 10 "https://arcanum-renaissance.org/?deploy=$GITHUB_SHA" | cmp -s website/index.html -; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::The public homepage does not match the deployed commit."
+          exit 1

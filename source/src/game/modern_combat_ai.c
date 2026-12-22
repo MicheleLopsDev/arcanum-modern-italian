@@ -42,6 +42,7 @@ typedef struct AiMemory {
     int upkeep_spell, upkeep_id;
     int round, points, stalls, type, damage;
     bool switched, placed_field;
+    Uint64 idle_since, next_idle_check;
     Uint64 next_decision, weapon_until, field_until, retreat_until, seen_until, active_until, supplies_until;
 } AiMemory;
 
@@ -1009,6 +1010,38 @@ static bool commit(AiWorldSnapshot* s, AiAction a)
     }
 }
 
+/* A pursuer can pass forever once its last sighting expires. Look behind
+ * without consulting the unseen target. Perception runs again next heartbeat. */
+static void check_realtime_idle(AiWorldSnapshot* s, AiPlan* plan)
+{
+    if (!s->realtime) return;
+    AiMemory* m=s->history;
+    if (plan->first.kind!=AI_PASS) {
+        m->next_idle_check=0;
+        return;
+    }
+    if (!m->next_idle_check) {
+        m->idle_since=s->now;
+        m->next_idle_check=s->now+2500;
+        return;
+    }
+    if (s->now<m->next_idle_check) return;
+    if (!s->enemy_count) {
+        // anim_goal_rotate ignores requests while a fidget is playing.
+        if (sub_423300(s->profile.actor,NULL)) return;
+        int facing=tig_art_id_rotation_get(obj_field_int32_get(s->profile.actor,OBJ_F_CURRENT_AID));
+        plan->first=(AiAction){.kind=AI_TURN,.detail=(facing+4)%8};
+    }
+    m->next_idle_check=s->now+5000;
+    char line[192];
+    snprintf(line,sizeof(line),"time_ms=%llu actor_slot=%d side=%s idle_ms=%llu enemies=%d tiles=%d sequences=%d action=%s",
+        (unsigned long long)s->now,(int)(m-memory),s->profile.ally?"ally":"enemy",
+        (unsigned long long)(s->now-m->idle_since),s->enemy_count,s->field.positions,plan->evaluated,
+        s->enemy_count?"pass":"look_behind");
+    modern_diagnostic_log_append("ArcanumModern/expert-idle.log",
+        "ArcanumModern/expert-idle.previous.log",line);
+}
+
 static void trace_decision(const AiWorldSnapshot* s, AiPlan plan, bool accepted, Uint64 planning_ms)
 {
     if (!s->realtime && SDL_getenv("ARCANUM_TACTICAL_TRACE")) {
@@ -1090,6 +1123,7 @@ void expert_ai_act(const AiActorProfile* profile)
     }
     if (s.history->focus!=profile->focus) {
         s.history->focus=profile->focus;
+        s.history->next_idle_check=0;
         s.history->last_seen=0;
     }
     unsigned flags=obj_field_int32_get(actor,OBJ_F_CRITTER_FLAGS);
@@ -1171,6 +1205,7 @@ void expert_ai_act(const AiActorProfile* profile)
                            : ai_search(&s.field,s.points,s.fatigue,s.depth);
     if (!s.enemy_count && s.heard_direction>=0 && (!plan.first.kind || (plan.first.kind==AI_MOVE && !s.regroup_distance)))
         plan.first=(AiAction){.kind=AI_TURN,.detail=s.heard_direction};
+    check_realtime_idle(&s,&plan);
     if (plan.first.kind==AI_HIT || plan.first.kind==AI_THROW || (plan.first.kind==AI_CAST && plan.first.damage)) {
         int64_t target=s.enemies[plan.first.target];
         if (target!=s.history->target) s.history->type=-1;

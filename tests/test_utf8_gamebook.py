@@ -184,7 +184,7 @@ code += '\n' + function(written, 'written_ui_parse_classic_page') + '\n'
 code += r'''
 typedef struct {int cap,rate;} ProgressionRules;
 static int text_scale,button_scale;
-static bool follow_camera,skip_map_generation,settings_loaded;
+static bool follow_camera,skip_map_generation,settings_loaded,inventory_compare,memos_visible,journal_favorites_default;
 static char configured_encoding[GAME_TEXT_ENCODING_NAME_CAPACITY];
 static const char* encoding_source;
 static void modern_progression_set_rules(ProgressionRules rules,bool save) {(void)rules;(void)save;}

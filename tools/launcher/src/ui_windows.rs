@@ -293,7 +293,7 @@ impl Window {
                 } else {
                     0
                 };
-                let title = wide(&choice.title.replace('&', "&&"));
+                let title = wide(&choice.native_menu_caption().replace('&', "&&"));
                 AppendMenuW(menu, MF_STRING | flag, index + 1, title.as_ptr());
             }
             let mut r: RECT = zeroed();
