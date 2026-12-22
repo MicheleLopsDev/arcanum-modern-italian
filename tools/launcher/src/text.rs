@@ -20,7 +20,6 @@ pub fn set_labels(locale: &str, base: &str, entries: HashMap<String, String>) {
     });
 }
 
-#[cfg(not(windows))]
 pub(crate) fn pack_labels<const N: usize>(language: &str, keys: [&str; N]) -> [Option<String>; N] {
     let labels = LABELS.read().unwrap();
     let pack = labels.as_ref().filter(|l| l.locale == language);

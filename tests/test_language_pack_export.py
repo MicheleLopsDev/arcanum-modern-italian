@@ -44,8 +44,8 @@ assert {'Unavailable', 'Changes unavailable', 'List changed. Please select again
         'Already installed', 'Selected', 'Original edition', 'Download',
         'The installed pack is invalid or incompatible. See Manage languages.'} <= launcher
 # SDL-only static captions are looked up as a group rather than via tr().
-unix = (root/'tools/launcher/src/ui_unix.rs').read_text(encoding='utf-8')
-chrome = re.search(r'const CHROME_LABELS: \[&str; 8\] = \[(.*?)\];', unix, re.S)
+sdl = (root/'tools/launcher/src/ui_sdl.rs').read_text(encoding='utf-8')
+chrome = re.search(r'const CHROME_LABELS: \[&str; 8\] = \[(.*?)\];', sdl, re.S)
 assert chrome is not None
 chrome_keys = {json.loads(label) for label in re.findall(literal, chrome.group(1))}
 assert len(chrome_keys) == 8 and chrome_keys <= keys

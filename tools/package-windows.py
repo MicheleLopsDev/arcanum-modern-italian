@@ -273,7 +273,7 @@ def package(exe, build_dir, output, include_game=None):
              'ArcanumModern/licenses/aid.txt': (ROOT/'resources/aid/LICENSE.txt').read_bytes()}
     files.update(movie_files(build_dir, 'windows'))
     files.update(uap_files('windows'))
-    files.update(launcher_files())
+    files.update(launcher_files(build_dir=build_dir))
     files.update(house_files())
     files.update(tutorial_files())
     files.update(cinematic_files())

@@ -13,7 +13,14 @@ to start the game after the countdown. The launcher remembers your choice for
 this installation. Checking the release service has a six-second timeout. Loading release history has a separate
 six-second timeout. The game has no separate update notification.
 
-The News tab shows the five latest stable releases, grouped by version. The notes remain available offline after loading once. Use “Older releases on GitHub” below the notes to open the complete release history.
+The News tab shows the five latest stable releases, grouped by version.
+Drag a window edge or corner to enlarge the launcher at its original 45:31
+aspect ratio. The panel fits more text across and shows more lines without
+enlarging the font.
+Scroll with the wheel, arrow keys, Page Up, Page Down or the scrollbar.
+The launcher formats Markdown headings, lists, emphasis, strikethrough and code.
+Links show their destination as text. No external images or HTML are loaded.
+The notes remain available offline after loading once. Use “Older releases on GitHub” below the notes to open the complete release history.
 
 ## UAP and Hotfix preparation
 
@@ -68,7 +75,9 @@ distributed file is removed only if it still matches its previous package hash.
 A journal and complete file backups support rollback and recovery after an
 interrupted installation. Executables remain present until their replacements
 are ready. Windows runs a private cached copy of the launcher so it can replace
-the installed launcher. Unix replacements preserve executable permissions.
+the installed launcher. It also runs the SDL renderer from a temporary
+directory so the updater can replace both executables while the window is open.
+Unix replacements preserve executable permissions.
 Installation is not cancellable during replacement; downloading can be skipped.
 A recovery failure stops game startup instead of opening an inconsistent install.
 
@@ -77,7 +86,7 @@ The launcher stores its language and automatic-start preference in
 `ArcanumModern/launcher-release.json` and `ArcanumModern/launcher-history.json`, and diagnostics in
 `ArcanumModern/launcher.log`. This log records update restarts and retains
 one previous segment of up to 1 MiB. These files are local to the installation.
-On Linux and macOS, renderer startup, stderr and exit timing are recorded in
+On all three platforms, renderer startup, stderr and exit timing are recorded in
 `ArcanumModern/launcher-ui.log`, with one rotated `.previous.log` segment
 (up to 1 MiB each). On Linux, a renderer crash triggers one software/X11 retry
 unless `SDL_RENDER_DRIVER` was explicitly selected. Set
@@ -103,10 +112,12 @@ are collected by this feature.
 ## Building and verification
 
 `tools/build-launcher.py --target windows|linux|macos --output PATH` uses Rust 1.85+
-and the shared Cargo lockfile. Linux and macOS also include the small
-`renaissance-launcher-ui` CMake target, linked with SDL, and the launcher artwork.
-Windows uses native Win32 controls. No browser, Python installation or separate
-SDL installation is required by players.
+and the shared Cargo lockfile. All three desktop packages include the
+`renaissance-launcher-ui` CMake target linked with SDL, the launcher background
+and the Book font. The renderer lives under `ArcanumModern/launcher/` and
+uses the `.exe` extension on Windows. The Rust launcher handles updates,
+preferences and game startup. The SDL child process only handles presentation
+and input. Players need no separate SDL installation.
 
 Run `cargo test --locked -p renaissance-launcher` at the repository root. Tests cover verified downloads, corrupt
 archives, personal-file preservation, rollback, interrupted recovery and Unix

@@ -24,8 +24,6 @@ use validation::*;
 #[path = "pack_menu.rs"]
 mod menu;
 pub use menu::PackPage;
-#[cfg(windows)]
-pub use menu::LanguageChoice;
 #[cfg(test)]
 #[path = "pack_tests.rs"]
 mod tests;

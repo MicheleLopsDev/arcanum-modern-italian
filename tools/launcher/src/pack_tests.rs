@@ -1363,7 +1363,7 @@ fn game_language_returns_to_legacy_spanish_offline() -> Result<()> {
 }
 
 #[test]
-fn game_language_native_menu_keeps_action_before_a_long_name() -> Result<()> {
+fn game_language_picker_keeps_action_separate_from_a_long_name() -> Result<()> {
     let (_root, mut store) = fixture("en", false);
     store.engine = "2.6.3".into();
     let name = "W".repeat(98);
@@ -1372,7 +1372,7 @@ fn game_language_native_menu_keeps_action_before_a_long_name() -> Result<()> {
     page.update_picker(&store, true);
     let row = page.picker_choices.iter().find(|row| row.id == "es").unwrap();
     assert_eq!(row.title, name);
-    assert_eq!(row.native_menu_caption(), format!("Download · {name}"));
+    assert_eq!(row.state, "Download");
     store.language_override = Some("es".into());
     page.language = "es".into();
     page.update_picker(&store, true);

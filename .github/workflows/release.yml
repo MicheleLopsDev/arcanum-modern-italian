@@ -327,6 +327,11 @@ jobs:
           Expand-Archive ./dist/ArcanumModern-windows-x64.zip "$env:RUNNER_TEMP/movie-runtime"
           $process = Start-Process "$env:RUNNER_TEMP/movie-runtime/arcanum-modern.exe" -ArgumentList '--check-movies' -Wait -PassThru
           if ($process.ExitCode -ne 0) { throw "Movie decoder runtime failed: $($process.ExitCode)" }
+      - name: Test packaged SDL launcher on Windows
+        shell: pwsh
+        run: |
+          $runtime = "$env:RUNNER_TEMP/movie-runtime"
+          python -X utf8 tests/test_launcher_ui.py "$runtime/ArcanumModern/launcher/renaissance-launcher-ui.exe" --font "$runtime/modern-ui/Book.ttf" --background "$runtime/ArcanumModern/launcher/background.png"
       - name: Verify launcher updates, recovery and game startup
         shell: pwsh
         run: |

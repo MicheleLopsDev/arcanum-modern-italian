@@ -135,7 +135,9 @@ You can keep your existing game installation, saves and settings.
 The Windows setup and all platform ZIPs include the Renaissance launcher.
 Desktop shortcuts, the macOS application and the Play scripts open it. It downloads
 and installs newer stable releases before starting the game. Release notes are
-displayed in a scrollable panel in their published language.
+displayed in a scrollable panel in their published language. The **News** tab
+preserves Markdown formatting. Drag a window edge or corner to enlarge the
+launcher. The panel shows more lines at the same text size.
 
 By default, the launcher waits for you to press **Play**. Check **Launch the game
 automatically** to start after the countdown. The launcher remembers your choice.

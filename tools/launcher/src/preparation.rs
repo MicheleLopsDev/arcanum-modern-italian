@@ -89,14 +89,14 @@ impl View {
             }
             return localized(language,"La préparation de l'UAP ou des Hotfixes n'a pas abouti. Aucun patch partiel n'est activé. Vous pouvez lancer le jeu avec les données déjà installées.\r\n\r\nConsultez ArcanumModern/launcher.log et le journal preparation.log dans modern-ui/uap-en, modern-ui/uap-fr ou modern-ui/uap-hotfix. Le contrôle initial est dans modern-ui/uap-probe.log.","UAP or Hotfix preparation did not finish. No partial patch is activated. You can play using the data already installed.\r\n\r\nSee ArcanumModern/launcher.log and preparation.log under modern-ui/uap-en, modern-ui/uap-fr or modern-ui/uap-hotfix. The initial check is logged in modern-ui/uap-probe.log.");
         }
-        if self.notes.is_empty() {
+        if self.notes.text.is_empty() {
             return localized(
                 language,
                 "Les notes de la dernière release s’afficheront ici.",
                 "The latest release notes will appear here.",
             );
         }
-        self.notes.to_string()
+        self.notes.text.clone()
     }
 }
 

@@ -21,11 +21,12 @@ def files(target="windows", build_dir=None, *, macos_arch="arm64"):
         name = 'renaissance-launcher.exe' if target == 'windows' else 'renaissance-launcher'
         binary = build(Path(directory)/name, target, macos_arch=macos_arch)
         result = {name: binary.read_bytes()}
-        if target != 'windows':
-            ui = build_dir/'renaissance-launcher-ui'
-            if not ui.is_file(): ui = build_dir/'Release/renaissance-launcher-ui'
-            result['ArcanumModern/launcher/renaissance-launcher-ui'] = ui.read_bytes()
-            result['ArcanumModern/launcher/background.png'] = (ROOT/'tools/launcher/assets/background.png').read_bytes()
+        renderer = 'renaissance-launcher-ui.exe' if target == 'windows' else 'renaissance-launcher-ui'
+        ui = build_dir/renderer
+        if not ui.is_file():
+            ui = build_dir/'Release'/renderer
+        result['ArcanumModern/launcher/'+renderer] = ui.read_bytes()
+        result['ArcanumModern/launcher/background.png'] = (ROOT/'tools/launcher/assets/background.png').read_bytes()
         return result
 
 

@@ -459,6 +459,18 @@ fn restart_only_after_verified_commit() -> Result<()> {
     Ok(())
 }
 
+#[cfg(windows)]
+fn install_test_renderer(root: &Path, binary: &std::ffi::OsStr) -> Result<()> {
+    for name in [
+        "ArcanumModern/launcher/renaissance-launcher-ui.exe",
+        "ArcanumModern/launcher/background.png",
+        "modern-ui/Book.ttf",
+    ] {
+        put(root, name, fs::read(Path::new(binary).parent().unwrap().join(name))?);
+    }
+    Ok(())
+}
+
 #[test]
 fn native_restart() -> Result<()> {
     if let Some(path) = std::env::var_os("RENAISSANCE_TEST_UPDATE_ZIP") {
@@ -502,7 +514,20 @@ fn native_restart() -> Result<()> {
         fs::set_permissions(root.join(renderer), fs::Permissions::from_mode(0o755))?;
         b"#!/bin/sh\nprintf '%s\\n' \"$@\" > game-started.json\n".to_vec()
     };
-    let payload = archive(&[(LAUNCHER, &fs::read(binary)?), (GAME, &game)], |_| {})?;
+    let launcher = fs::read(&binary)?;
+    let files = vec![(LAUNCHER, launcher), (GAME, game)];
+    #[cfg(windows)]
+    let files = {
+        let mut files = files;
+        install_test_renderer(&root, &binary)?;
+        for name in ["ArcanumModern/launcher/renaissance-launcher-ui.exe",
+                     "ArcanumModern/launcher/background.png", "modern-ui/Book.ttf"] {
+            files.push((name, fs::read(root.join(name))?));
+        }
+        files
+    };
+    let entries: Vec<_> = files.iter().map(|(name, data)| (*name, data.as_slice())).collect();
+    let payload = archive(&entries, |_| {})?;
     let zip = temp.path().join("upgrade.zip");
     fs::write(&zip, payload)?;
     let mut child = Command::new(exe)
@@ -566,6 +591,7 @@ fn native_bootstrap() -> Result<()> {
     );
     let exe = root.join(LAUNCHER);
     fs::copy(&binary, &exe)?;
+    install_test_renderer(root, &binary)?;
     fs::copy(std::env::current_exe()?, root.join(GAME))?;
     put(root, "arcanum1.dat", "test");
     preparation::tests::fixture_helper(root, 0, false)?;

@@ -7,6 +7,8 @@ use renaissance_desktop::{
 };
 
 mod install;
+mod notes;
+use notes::{history_text, release_text, Notes};
 mod packs;
 mod platform;
 mod preparation;
@@ -165,7 +167,7 @@ struct View {
     phase: Phase,
     percent: i32,
     tag: String,
-    notes: Arc<str>,
+    notes: Arc<Notes>,
     installed: String,
     ready: bool,
     stage: String,
@@ -210,7 +212,7 @@ impl App {
             v.tag = "v2.2.1".into();
             v.notes = history_text(&[
                 Release::preview(&v.tag, "Feedbacks et historique des cinq dernières versions.".into()),
-                Release::preview("v2.2.0", release_text("## Arcanum Renaissance\n\n### Character creation\n- Import a custom portrait, crop it and convert it in game.\n- Create backgrounds with native effects and advanced editing.\n\n### Improvements\n- Various bug fixes not covered by UAP.\n\nRelease notes are displayed in their published language.\n\n### Compatibility\nYour saves, settings and custom content are preserved.\n\n### Installation\nBoth the setup and the ZIP include the Renaissance launcher.\n\n### Credits\nBased on Arcanum Community Edition."))
+                Release::preview("v2.2.0", "## Arcanum Renaissance\n\n### Character creation\n- Import a custom portrait, crop it and convert it in game.\n- Create backgrounds with native effects and advanced editing.\n\n### Improvements\n- Various bug fixes not covered by UAP.\n\nRelease notes are displayed in their published language.\n\n### Compatibility\nYour saves, settings and custom content are preserved.\n\n### Installation\nBoth the setup and the ZIP include the Renaissance launcher.\n\n### Credits\nBased on Arcanum Community Edition.".into())
             ]).into();
         } else {
             if let Some(version) = installed_version(&root) {

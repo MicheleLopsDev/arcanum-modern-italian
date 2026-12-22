@@ -15,17 +15,6 @@ pub struct LanguageChoice {
 }
 
 impl LanguageChoice {
-    #[cfg(any(windows, test))]
-    pub fn native_menu_caption(&self) -> String {
-        if self.state.is_empty() {
-            self.title.clone()
-        } else {
-            // Reserve the first visible part of a narrow native menu for the
-            // action, not the user-controlled name. Escape accelerators in Win32.
-            format!("{} · {}", self.state, self.title)
-        }
-    }
-
     pub fn command(&self) -> String {
         if self.id.is_empty() {
             "language".into()

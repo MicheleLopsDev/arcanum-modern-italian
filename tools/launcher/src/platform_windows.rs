@@ -22,7 +22,15 @@ pub(super) fn message(text: &str) {
         );
     }
 }
-pub(crate) fn wide(s: &str) -> Vec<u16> {
+pub(crate) fn open_url(url: &str) {
+    use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
+    unsafe {
+        ShellExecuteW(std::ptr::null_mut(), wide("open").as_ptr(), wide(url).as_ptr(),
+            null(), null(), SW_SHOWNORMAL);
+    }
+}
+
+fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().filter(|n| *n != 0).chain([0]).collect()
 }
 pub fn system_language() -> String {

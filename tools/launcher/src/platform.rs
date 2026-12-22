@@ -96,10 +96,10 @@ pub fn run_game(root: &Path, args: &[String]) -> Result<()> {
     native::execute(root, game_command(root, args))
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 pub(crate) use native::software;
 #[cfg(windows)]
-pub(crate) use native::wide;
+pub(crate) use native::open_url;
 
 #[cfg(test)]
 mod tests {

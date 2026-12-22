@@ -146,42 +146,6 @@ fn recent(items: impl IntoIterator<Item = Release>) -> Vec<Release> {
     by_version.into_values().rev().take(5).collect()
 }
 
-pub fn release_text(raw: &str) -> String {
-    static LINKS: LazyLock<regex::Regex> =
-        LazyLock::new(|| regex::Regex::new(r"\[([^\]]+)\]\(([^)]+)\)").unwrap());
-    LINKS
-        .replace_all(&raw.replace('\r', ""), "$1 ($2)")
-        .split('\n')
-        .map(|s| {
-            let line = s
-                .trim_start_matches('#')
-                .trim()
-                .replace("**", "")
-                .replace('`', "");
-            if let Some(item) = line.strip_prefix("- ") {
-                format!("• {item}")
-            } else {
-                line
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("\r\n")
-}
-pub fn history_text(items: &[Release]) -> String {
-    items
-        .iter()
-        .map(|r| {
-            let notes = release_text(r.body.trim());
-            if !notes.is_empty() && !notes.contains('\n') && notes.chars().count() <= 80 {
-                format!("{} · {notes}", r.tag_name)
-            } else {
-                format!("{}\r\n{}\r\n{notes}", r.tag_name, "—".repeat(24))
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("\r\n\r\n")
-}
-
 pub fn installed_version(root: &Path) -> Option<String> {
     read_manifest(root)
         .ok()
@@ -716,8 +680,8 @@ mod tests {
             Release::preview("v2.6.1", "**Game language** menu.\n".into()),
             Release::preview("v2.6.0", "## Expert AI\n\nDetails".into()),
         ]);
-        assert_eq!(history.lines().next(), Some("v2.6.1 · Game language menu."));
-        assert_eq!(history.lines().nth(4), Some("Expert AI"));
+        assert_eq!(history.text.lines().next(), Some("v2.6.1 · Game language menu."));
+        assert_eq!(history.text.lines().nth(3), Some("Expert AI"));
     }
 
     #[test]
@@ -729,7 +693,7 @@ mod tests {
         let cached = json!({"tag_name":"v2.0.7","body":"old","assets":null,"published_at":"today","prerelease":false,"draft":false});
         fs::write(data.join("launcher-release.json"), cached.to_string())?;
         let mut app = App::new(root.into(), vec![], false);
-        assert_eq!(app.snapshot().notes.as_ref(), "old");
+        assert_eq!(app.snapshot().notes.text, "old");
         let responses = &mut Arc::get_mut(&mut app).unwrap().responses;
         let drafts =
             vec![json!({"tag_name":"v9.0.0","published_at":"today","prerelease":true}); 30];
@@ -743,13 +707,13 @@ mod tests {
         assert_eq!(items.len(), 5);
         assert_eq!(items[0].tag_name, "v2.0.6");
         assert_eq!(items[4].tag_name, "v2.0.2");
-        assert_eq!(history_text(&items).matches("Changes").count(), 5);
+        assert_eq!(history_text(&items).text.matches("Changes").count(), 5);
         fs::write(
             data.join("launcher-history.json"),
             serde_json::to_vec(&items)?,
         )?;
         let app = App::new(root.into(), vec![], false);
-        assert_eq!(app.snapshot().notes.as_ref(), history_text(&items));
+        assert_eq!(app.snapshot().notes.as_ref(), &history_text(&items));
         let mut fresh = items[0].clone();
         fresh.body = "revised".into();
         assert_eq!(
@@ -757,8 +721,8 @@ mod tests {
             "revised"
         );
         assert_eq!(
-            release_text("# Changes\n\n- **Portraits** and [details](https://example.com)"),
-            "Changes\r\n\r\n• Portraits and details (https://example.com)"
+            release_text("# Changes\n\n- **Portraits** and [details](https://example.com)").text,
+            "Changes\n\n• Portraits and details (https://example.com)"
         );
         Ok(())
     }

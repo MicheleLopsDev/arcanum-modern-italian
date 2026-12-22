@@ -16,6 +16,7 @@ with zipfile.ZipFile(archive) as z:
     full=metadata.get('includes_game_data',False)
     names=z.namelist();assert len(names)==len(set(names))
     expected={'arcanum-modern.exe','renaissance-launcher.exe','Play Arcanum Renaissance.bat'}|{'modern-ui/'+s for s in p.ASSETS}|set(p.MOVIE_LIBRARIES['windows'])
+    expected |= {'ArcanumModern/launcher/renaissance-launcher-ui.exe', 'ArcanumModern/launcher/background.png'}
     expected |= {'ArcanumModern/uap/uap-helper.exe', 'ArcanumModern/uap/7z.exe', 'ArcanumModern/uap/7z.dll'}
     p.validate_pe_dependencies({name:z.read(name) for name in names if name.lower().endswith(('.exe','.dll'))})
     for name in names:
