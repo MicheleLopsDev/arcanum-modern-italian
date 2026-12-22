@@ -68,7 +68,7 @@ static bool check_dialog(int condition,int value,int pc,int leader){
     struct { int pc_obj, npc_obj; } state={pc,leader}, *a1=&state;
     ObjectList followers;
     ObjectNode *node;
-    int gold;
+    int64_t gold;
     switch(condition){
 """
 for key in ('GOLD', 'FO', 'LE'):
@@ -80,24 +80,34 @@ code += """
 }
 """
 
-# The first follower alone can cover this purchase.
+# A missing gold stack does not debit the sender in item_gold_transfer.
 action = function('game/dialog.c', 'sub_415BA0')
 code += r"""
 #undef item_gold_get
 #undef object_list_followers
 enum { DIALOG_ACTION_GOLD };
 static ObjectNode payers[] = {{1, &payers[1]}, {2, NULL}};
-static int gold_by_actor[] = {0, 100, 100, 0};
+static int gold_by_actor[] = {0, 100, 100, 0, 0};
 #define object_list_followers(obj,p) ((p)->head=payers)
 #define item_gold_get(obj) gold_by_actor[obj]
-static void item_gold_transfer(int from, int to, int amount, int unused) {
-    if (gold_by_actor[from] >= amount) {
-        gold_by_actor[from] -= amount;
-        gold_by_actor[to] += amount;
-    }
-}
+#define item_gold_obj(obj) (gold_by_actor[obj] ? (obj) : 0)
+#define tig_net_is_active() false
+#define tig_net_is_host() true
+#define object_script_execute(...) ((void)0)
+#define object_destroy(obj) (gold_by_actor[obj]=0)
+#undef obj_field_int32_get
+#define obj_field_int32_get(obj,field) gold_by_actor[obj]
+#define obj_field_int32_set(obj,field,n) (gold_by_actor[obj]=(n))
+#define obj_field_int64_get(obj,field) 0
+#define item_gold_create(qty,loc) ((void)(loc),(qty))
+#define item_transfer(qty,obj) (gold_by_actor[obj]=(qty))
+#define sub_4605D0() ((void)0)
+"""
+code += function('game/item.c', 'item_gold_transfer')
+code += r"""
+#undef object_script_execute
 static void purchase(int value) {
-    struct {int pc_obj, npc_obj;} state={0,3}, *a1=&state;
+    struct {int pc_obj, npc_obj;} state={4,3}, *a1=&state;
     ObjectList followers;
     ObjectNode* node;
     switch (DIALOG_ACTION_GOLD) {
@@ -167,6 +177,7 @@ code += r"""
 #define ai_shitlist_has(npc,pc) false
 #define sub_4C1500(npc,pc,flags) 50
 #define sub_4C1290(npc,pc) 0
+#define reputation_reaction_adj(pc,npc) 0
 #define effect_adjust_reaction(obj,value) ((value)+((obj)==1 ? 10 : 0))
 #define sub_459040(obj,flag,p) (*(p)=0,false)
 """
@@ -255,6 +266,18 @@ int main(void){
     check("first payer", gold_by_actor[1], 40);
     check("second payer", gold_by_actor[2], 100);
     check("payment received once", gold_by_actor[3], 60);
+    gold_by_actor[4] = 20;
+    gold_by_actor[1] = 15;
+    purchase(-60);
+    check("hero contribution", gold_by_actor[4], 0);
+    check("first follower contribution", gold_by_actor[1], 0);
+    check("last follower covers remainder", gold_by_actor[2], 75);
+    check("split payment received once", gold_by_actor[3], 120);
+    purchase(-76);
+    check("insufficient funds stay in the party", gold_by_actor[2], 75);
+    check("no partial payment", gold_by_actor[3], 120);
+    purchase(10);
+    check("script reward still goes to hero", gold_by_actor[4], 10);
     removal_error = ITEM_CANNOT_NOT_DROPPABLE;
     check("blocked transfer", sub_461CA0(3, 2, -1), false);
     check("reason shown to owner", shown_error, removal_error);
@@ -289,7 +312,7 @@ int main(void){
         sub_4507D0(1, 0);
         check("mastery charge", charged, expected[cost]);
     }
-    check("reaction bonus on PC", sub_4C0D00(2, 1, 0), 60);
+    check("reaction bonus on PC", sub_4C0D00(2, 1, 1, 0), 60);
     item_wield_best(10, ITEM_INV_LOC_WEAPON, 0);
     check("physical damage score", equipped, 1);
     item_wield_best(10, ITEM_INV_LOC_WEAPON, 11);

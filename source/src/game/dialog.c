@@ -30,10 +30,12 @@
 #include "ui/modern_ui.h"
 
 static int64_t dialog_speaker;
+static int64_t dialog_partner;
 
-void dialog_speaker_set(int64_t obj)
+void dialog_speaker_set(int64_t obj, int64_t npc_obj)
 {
     dialog_speaker = obj;
+    dialog_partner = npc_obj;
 }
 
 int64_t dialog_speaker_get(int64_t pc_obj)
@@ -42,6 +44,18 @@ int64_t dialog_speaker_get(int64_t pc_obj)
         && obj_handle_is_valid(dialog_speaker) && critter_is_active(dialog_speaker)
         && critter_pc_leader_get(dialog_speaker) == pc_obj) return dialog_speaker;
     return pc_obj;
+}
+
+// Dialogue scripts can query other NPCs. Only the current partner sees the speaker.
+int64_t dialog_speaker_for_npc(int64_t npc_obj)
+{
+    if (!dialog_speaker || npc_obj != dialog_partner || npc_obj == dialog_speaker) {
+        return OBJ_HANDLE_NULL;
+    }
+
+    int64_t pc_obj = player_get_local_pc_obj();
+    int64_t speaker = dialog_speaker_get(pc_obj);
+    return speaker != pc_obj ? speaker : OBJ_HANDLE_NULL;
 }
 
 typedef enum GeneratedDialog {
@@ -1398,7 +1412,7 @@ bool sub_4150D0(DialogState* a1, char* a2)
     int value;
     ObjectList followers;
     ObjectNode* node;
-    int gold;
+    int64_t gold;
     int training;
     int level;
     int v39;
@@ -1938,30 +1952,30 @@ bool sub_415BA0(DialogState* a1, char* a2, int a3)
             if (value > 0) {
                 item_gold_transfer(OBJ_HANDLE_NULL, a1->pc_obj, value, OBJ_HANDLE_NULL);
             } else if (value < 0) {
-                int total_gold;
-
-                value = -value;
-
-                total_gold = item_gold_get(a1->pc_obj);
-                item_gold_transfer(a1->pc_obj, a1->npc_obj, value, OBJ_HANDLE_NULL);
-
-                value -= total_gold;
-                if (value > 0) {
-                    object_list_followers(a1->pc_obj, &followers);
-                    node = followers.head;
-                    while (node != NULL) {
-                        if (value <= 0) {
-                            break;
-                        }
-
-                        total_gold = item_gold_get(node->obj);
-                        item_gold_transfer(node->obj, a1->npc_obj, value, OBJ_HANDLE_NULL);
-                        value -= total_gold;
-
-                        node = node->next;
-                    }
-                    object_list_destroy(&followers);
+                int64_t due = -(int64_t)value;
+                int64_t available = item_gold_get(a1->pc_obj);
+                if (available >= due) {
+                    item_gold_transfer(a1->pc_obj, a1->npc_obj, (int)due, OBJ_HANDLE_NULL);
+                    break;
                 }
+
+                // Check the whole price before drawing from multiple purses.
+                object_list_followers(a1->pc_obj, &followers);
+                for (node = followers.head; node != NULL && available < due; node = node->next) {
+                    available += item_gold_get(node->obj);
+                }
+                if (available >= due) {
+                    ObjectNode leader = { a1->pc_obj, followers.head };
+                    for (node = &leader; node != NULL && due > 0; node = node->next) {
+                        // Transferring from a missing gold stack would create coins.
+                        int balance = item_gold_get(node->obj);
+                        int payment = (int)SDL_min(due, balance);
+                        if (payment > 0 && item_gold_transfer(node->obj, a1->npc_obj, payment, OBJ_HANDLE_NULL)) {
+                            due -= payment;
+                        }
+                    }
+                }
+                object_list_destroy(&followers);
             }
             break;
         case DIALOG_ACTION_RE: {

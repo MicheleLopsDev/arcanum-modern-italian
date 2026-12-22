@@ -28,7 +28,8 @@ static bool critter_can_command_familiar(int64_t obj){return obj==2 && bound_fam
 static int mode;
 static int intgame_mode_get(void){return mode;}
 static bool intgame_mode_set(int value){mode=value;return true;}
-static void dialog_speaker_set(int64_t value){(void)value;}
+static void object_hover_obj_set(int64_t obj){assert(!obj);}
+static void dialog_speaker_set(int64_t value,int64_t npc){(void)value;(void)npc;}
 #define OBJ_TYPE_NPC 1
 #define OBJ_F_FLAGS 4
 #define OBJ_F_NPC_FLAGS 5

@@ -27,7 +27,8 @@ typedef struct DialogState {
     /* 1844 */ unsigned int seed;
 } DialogState;
 
-void dialog_speaker_set(int64_t obj);
+void dialog_speaker_set(int64_t obj, int64_t npc_obj);
+int64_t dialog_speaker_for_npc(int64_t npc_obj);
 int64_t dialog_speaker_get(int64_t pc_obj);
 
 bool dialog_init(GameInitInfo* init_info);

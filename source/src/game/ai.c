@@ -3333,7 +3333,9 @@ int ai_check_follow(int64_t npc_obj, int64_t pc_obj, bool ignore_charisma_limits
         }
     }
 
-    if (basic_skill_training_get(pc_obj, BASIC_SKILL_PERSUATION) >= TRAINING_MASTER) {
+    // The speaker makes the pitch. The leader still owns the party and its capacity.
+    int64_t speaker = player_is_local_pc_obj(pc_obj) ? dialog_speaker_for_npc(npc_obj) : OBJ_HANDLE_NULL;
+    if (basic_skill_training_get(speaker ? speaker : pc_obj, BASIC_SKILL_PERSUATION) >= TRAINING_MASTER) {
         goto check_charisma;
     }
 

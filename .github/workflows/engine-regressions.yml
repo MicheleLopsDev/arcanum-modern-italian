@@ -44,6 +44,8 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           python3 tests/test_ce_gameplay_parity.py
+          python3 tests/test_party_reaction.py
+          python3 tests/test_follower_limit.py
           python3 tests/test_ce_combat_parity.py
           python3 tests/test_combat_resources.py
       - name: Check Expert turn-based and real-time planning
@@ -143,6 +145,7 @@ jobs:
         run: |
           python3 tests/test_save_menu.py
           python3 tests/test_party_grouping.py
+          python3 tests/test_follower_references.py
           python3 tests/test_party_distance.py
           python3 tests/test_party_combat.py
           python3 tests/test_combat_defaults.py
