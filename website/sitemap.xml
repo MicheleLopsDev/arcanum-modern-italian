@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
+  <url>
+    <loc>https://arcanum-renaissance.org/</loc>
+    <image:image><image:loc>https://arcanum-renaissance.org/media/streets.webp</image:loc></image:image>
+    <image:image><image:loc>https://arcanum-renaissance.org/media/inventory.webp</image:loc></image:image>
+    <image:image><image:loc>https://arcanum-renaissance.org/media/journal.webp</image:loc></image:image>
+    <image:image><image:loc>https://arcanum-renaissance.org/media/combat.webp</image:loc></image:image>
+    <image:image><image:loc>https://arcanum-renaissance.org/media/map.webp</image:loc></image:image>
+    <image:image><image:loc>https://arcanum-renaissance.org/media/character.webp</image:loc></image:image>
+  </url>
+</urlset>

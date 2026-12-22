@@ -1,0 +1,19 @@
+# Arcanum Renaissance
+
+> An unofficial, free gameplay and interface mod for Arcanum: Of Steamworks and Magick Obscura, based on Arcanum Community Edition. Requires the original game version 1.0.7.4. The game is sold separately.
+
+## Player resources
+
+- [Features](https://arcanum-renaissance.org/#features): turn-based combat with shared turns, individual action points and manual companion control, gamepad support, inventory search, maps and journal.
+- [Download and installation](https://arcanum-renaissance.org/#install): Windows x64, macOS Apple Silicon, experimental macOS Intel and Linux x64.
+- [Steam Deck guide](https://arcanum-renaissance.org/#steam-deck): native Linux setup on SteamOS and gamepad controls.
+- [Trailer](https://www.youtube.com/watch?v=O50LVRPCGFI)
+- [Latest stable release](https://github.com/adraenor/arcanum-modern/releases/latest): current binaries, release notes and checksums.
+- [Player guide](https://github.com/adraenor/arcanum-modern#readme): requirements, controls, optional language packs, patches and troubleshooting.
+- [FAQ](https://arcanum-renaissance.org/#faq): saves, languages (Italian is planned for the next patch), offline updates and generating optional HD maps locally.
+
+## Project
+
+- [Source code and credits](https://github.com/adraenor/arcanum-modern)
+- [Bug reports](https://github.com/adraenor/arcanum-modern/issues)
+- [Community Discord](https://discord.gg/QNAjr6fHVf)
