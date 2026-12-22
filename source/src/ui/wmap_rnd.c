@@ -18,6 +18,8 @@
 #include "ui/sleep_ui.h"
 #include "ui/wmap_ui.h"
 
+#include <limits.h>
+
 /**
  * World map terrain types used by the random encounter system.
  */
@@ -449,8 +451,6 @@ bool wmap_rnd_mod_load(void)
             return true;
         }
 
-        mes_file_entry.num = 50000 + 100 * table_idx;
-
         table->num_entries = num_entries;
         table->entries = (WmapRndEncounterTableEntry*)MALLOC(sizeof(WmapRndEncounterTableEntry) * num_entries);
         wmap_rnd_num_encounter_tables++;
@@ -459,6 +459,7 @@ bool wmap_rnd_mod_load(void)
             entry = &(table->entries[entry_idx]);
             wmap_rnd_encounter_table_entry_init(entry);
 
+            mes_file_entry.num = 50000 + 100 * table_idx + entry_idx;
             if (!mes_search(wmap_rnd_mes_file, &mes_file_entry)) {
                 tig_debug_printf("Error:  Random encounter table is discontinuous at line %d.\n", mes_file_entry.num);
                 tig_debug_println("Disabling random encounters because of bad message file.");
@@ -506,8 +507,7 @@ bool wmap_rnd_mod_load(void)
             }
 
             // Maximum player level required for this entry to be eligible.
-            // TODO: Check, probably should be "MaxLevel:".
-            if (tig_str_parse_named_value(&str, "MinLevel:", &value)) {
+            if (tig_str_parse_named_value(&str, "MaxLevel:", &value)) {
                 if (value < 0 || value > 32000) {
                     tig_debug_printf("WmapRnd: Init: ERROR: MaxLevel Value Wrong: Line: %d.\n", mes_file_entry.num);
                     tig_debug_println("Disabling random encounters because of bad message file.");
@@ -675,12 +675,16 @@ bool wmap_rnd_load(GameLoadInfo* load_info)
                 table = &(wmap_rnd_encounter_tables[table_idx]);
                 for (entry_idx = 0; entry_idx < table->num_entries; entry_idx++) {
                     entry = &(table->entries[entry_idx]);
+                    // Older CE saves used the first key for every row in a table.
+                    // All those counts belong to the same encounter.
+                    int64_t triggers = 0;
                     for (save_info_idx = 0; save_info_idx < num_entries; save_info_idx++) {
-                        if (entry->message_num == save_info[save_info_idx].message_num) {
-                            entry->trigger_cnt = save_info[save_info_idx].trigger_cnt;
-                            break;
+                        if (entry->message_num == save_info[save_info_idx].message_num
+                            && save_info[save_info_idx].trigger_cnt > 0) {
+                            triggers += save_info[save_info_idx].trigger_cnt;
                         }
                     }
+                    entry->trigger_cnt = triggers > INT_MAX ? INT_MAX : (int)triggers;
                 }
             }
         }
@@ -1167,7 +1171,9 @@ bool wmap_rnd_encounter_check(void)
         index = last_eligible;
     }
 
-    table->entries[index].trigger_cnt++;
+    if (table->entries[index].trigger_cnt < INT_MAX) {
+        table->entries[index].trigger_cnt++;
+    }
 
     if (wmap_rnd_encounter_entry_total_monsters(&(table->entries[index])) == 0) {
         tig_debug_println("WmapRnd: Total monsters is zero.");

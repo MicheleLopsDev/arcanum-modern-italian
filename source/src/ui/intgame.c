@@ -3328,7 +3328,7 @@ void sub_54ED30(TargetDescriptor* td)
     critter_flags = obj_field_int32_get(pc_obj, OBJ_F_CRITTER_FLAGS);
 
     if ((spell_flags & OSF_STONED) != 0
-        && (critter_flags & (OCF_PARALYZED | OCF_STUNNED)) != 0) {
+        || (critter_flags & (OCF_PARALYZED | OCF_STUNNED)) != 0) {
         return;
     }
 

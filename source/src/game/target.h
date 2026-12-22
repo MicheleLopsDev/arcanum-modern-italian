@@ -53,8 +53,7 @@ typedef struct TargetListEntry {
 } TargetListEntry;
 
 /**
- * A list of collected targeting results. Holds up to 256 entries, although this
- * limit is never validated in the code.
+ * A list of collected targeting results. Holds up to 256 entries.
  */
 typedef struct TargetList {
     /* 0000 */ int cnt;

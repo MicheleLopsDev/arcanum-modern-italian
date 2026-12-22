@@ -7044,7 +7044,7 @@ bool sub_4294F0(int64_t source_obj, int64_t target_obj)
     ASSERT(target_obj != OBJ_HANDLE_NULL); // 6748, "targetObj != OBJ_HANDLE_NULL"
 
     if (source_obj == OBJ_HANDLE_NULL
-        || source_obj == OBJ_HANDLE_NULL
+        || target_obj == OBJ_HANDLE_NULL
         || !critter_is_active(source_obj)
         || (obj_field_int32_get(target_obj, OBJ_F_FLAGS) & (OF_DESTROYED | OF_OFF)) != 0) {
         return false;
@@ -7868,18 +7868,19 @@ bool AGapplyFireDmg(AnimRunInfo* run_info)
             combat.dam[DAMAGE_TYPE_FIRE] = dam;
         }
 
-        if ((parent_obj == OBJ_HANDLE_NULL || parent_obj != node->obj)
-            && critter_pc_leader_get(node->obj) != parent_obj) {
-            ai_attack(parent_obj, node->obj, LOUDNESS_NORMAL, 0);
+        if (parent_obj != OBJ_HANDLE_NULL
+            && (parent_obj == node->obj || critter_pc_leader_get(node->obj) == parent_obj)) {
+            node = node->next;
+            continue;
+        }
 
-            if (combat_turn_based_is_active()
-                && run_info->cur_stack_data->params[AGDATA_SCRATCH_VAL6].data != combat_turn_based_turn_get()) {
-                update_turn = true;
-                combat.dam[DAMAGE_TYPE_NORMAL] *= 2;
-                combat.dam[DAMAGE_TYPE_FIRE] *= 2;
-                combat_dmg(&combat);
-            }
-        } else {
+        ai_attack(parent_obj, node->obj, LOUDNESS_NORMAL, 0);
+        if (!combat_turn_based_is_active()) {
+            combat_dmg(&combat);
+        } else if (run_info->cur_stack_data->params[AGDATA_SCRATCH_VAL6].data != combat_turn_based_turn_get()) {
+            update_turn = true;
+            combat.dam[DAMAGE_TYPE_NORMAL] *= 2;
+            combat.dam[DAMAGE_TYPE_FIRE] *= 2;
             combat_dmg(&combat);
         }
 
@@ -10333,7 +10334,7 @@ bool AGbeginGetUpAnim(AnimRunInfo* run_info)
     }
 
     if (combat_turn_based_is_active()
-        && (combat_turn_based_whos_turn_get() == obj || !combat_consume_action_points(obj, 5))) {
+        && (combat_turn_based_whos_turn_get() != obj || !combat_consume_action_points(obj, 5))) {
         return false;
     }
 
@@ -11147,37 +11148,27 @@ bool sub_42FD70(AnimRunInfo* run_info, int64_t obj, AnimPath* path, int64_t from
     ObjectNode* node;
 
     if ((path->flags & 0x01) != 0) {
-        if (!location_in_dir(from, path->baseRot, &to)) {
-            return false;
-        }
+        return true;
+    }
 
-        if (path->curr > path->max - 2) {
-            object_list_location(to, OBJ_TM_CRITTER, &objects);
-            node = objects.head;
-            while (node != NULL) {
-                if (!critter_is_dead(node->obj)) {
-                    break;
-                }
-                node = node->next;
-            }
-            object_list_destroy(&objects);
+    if (!location_in_dir(from, path->baseRot, &to)) {
+        return false;
+    }
 
-            if (node != NULL) {
+    if (path->curr > path->max - 2) {
+        object_list_location(to, OBJ_TM_CRITTER, &objects);
+        for (node = objects.head; node != NULL; node = node->next) {
+            if (!critter_is_dead(node->obj)) {
                 run_info->cur_stack_data->params[AGDATA_SCRATCH_OBJ].obj = node->obj;
+                object_list_destroy(&objects);
                 return true;
             }
         }
-
-        // FIXME: Useless.
-        obj_field_int32_get(obj, OBJ_F_SPELL_FLAGS);
-
-        if (!tile_is_blocking(to, false)
-            && !object_traversal_is_blocked(obj, from, path->baseRot, 0x03, NULL)) {
-            return false;
-        }
+        object_list_destroy(&objects);
     }
 
-    return true;
+    return tile_is_blocking(to, false)
+        || object_traversal_is_blocked(obj, from, path->baseRot, 0x03, NULL);
 }
 
 // 0x42FEA0
@@ -12904,7 +12895,7 @@ bool AGbeginAnimAttack(AnimRunInfo* run_info)
     run_info->pause_time.milliseconds = delay;
 
     if ((obj_field_int32_get(source_obj, OBJ_F_SPELL_FLAGS) & OSF_INVISIBLE) != 0
-        && player_is_local_pc_obj(source_obj)) {
+        && !player_is_local_pc_obj(source_obj)) {
         object_flags_unset(source_obj, OF_INVISIBLE);
     }
 

@@ -76,6 +76,19 @@ with tempfile.TemporaryDirectory(prefix='renaissance-ui-test-') as directory:
 
     picker_state = state.with_suffix('.txt.language')
 
+    picker_state.write_text('1 0\nGame language: English\n\nCancel', encoding='utf-8')
+    for mode in (0, 1, 2):
+        state.write_text(f'100 false true true 0 {mode} 1 0 0\nReady\nVersion 2.6.4\nNews\nPlay\nAutomatic\nNotes\nEmail',
+                         encoding='utf-8')
+        output = subprocess.check_output(
+            [str(args.renderer.resolve()), str(state), str(args.background.resolve()),
+             str(args.font.resolve()), '--check-discord'],
+            env=dict(os.environ, SDL_VIDEO_DRIVER='dummy', SDL_RENDER_DRIVER='software'),
+            text=True,
+        )
+        assert output.splitlines()[:-1] == ['discord', 'discord', 'game-language', 'discord'], output
+    print('PASS: Discord click, keyboard activation, held keys and tab order on all tabs')
+
     def language_caption_frame(label):
         state.write_text('100 false true true 0 0 0 0 0\nReady\nVersion 2.6.2\nNews\nPlay\nAutomatic\nNotes',
                          encoding='utf-8')
@@ -118,6 +131,25 @@ with tempfile.TemporaryDirectory(prefix='renaissance-ui-test-') as directory:
     )
     assert output.splitlines()[1:] == ['game-language', 'pick:local:uk', 'pick:download:ru', 'pick:info:fr', 'close-picker', 'cancel-picker'], output
     print('PASS: game language dropdown keyboard choice, pointer choice, dismissal and held activation')
+
+    state.write_text(
+        '100 false true true 0 3 0 0 0\nReady\nVersion 2.6.4\nChoose game language\nPlay\nLaunch automatically\n'
+        'pick:local:off\tEnglish\tOriginal edition\npick:info:ru\tРусский\tUnavailable\n'
+        'pick:download:es\tEspañol\tDownload\npick:local:auto\t* Spanish (existing installation)\tSelected\n'
+        'pick:info:fr\tFrançais\tUnavailable\nlanguage\tManage languages…\t',
+        encoding='utf-8',
+    )
+    state.with_suffix('.txt.language').write_text('1 0\nGame language: Español\n\nCancel', encoding='utf-8')
+    output = subprocess.check_output(
+        [str(args.renderer.resolve()), str(state), str(args.background.resolve()),
+         str(args.font.resolve()), '--check-picker'],
+        env=dict(os.environ, SDL_VIDEO_DRIVER='dummy', SDL_RENDER_DRIVER='software'),
+        text=True,
+    )
+    assert output.splitlines()[1:] == [
+        'game-language', 'pick:local:auto', 'pick:download:es', 'pick:info:fr', 'close-picker', 'cancel-picker',
+    ], output
+    print('PASS: local legacy Spanish and managed download send distinct commands')
 
     def picker_row_pixels(name, status):
         assert len(name.encode('utf-8')) <= 100

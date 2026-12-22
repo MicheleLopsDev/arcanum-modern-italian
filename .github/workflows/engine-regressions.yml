@@ -40,6 +40,12 @@ jobs:
             /tools/language-packs/
             /tools/launcher/src/
             /tests/
+      - name: Check gameplay and combat parity with Arcanum 1.0.7.4
+        if: ${{ !cancelled() }}
+        run: |
+          python3 tests/test_ce_gameplay_parity.py
+          python3 tests/test_ce_combat_parity.py
+          python3 tests/test_combat_resources.py
       - name: Check Expert turn-based and real-time planning
         run: python3 tests/test_expert_ai.py
       - name: Check controller steering, keyboard handoff and HUD visibility
