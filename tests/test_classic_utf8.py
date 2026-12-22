@@ -340,7 +340,15 @@ static bool modern_ui_start(void){return false;}
 #define OF_TEXT 1
 #define TEXT_BUBBLE_IN_USE 1
 #define TB_POS_INVALID (-1)
-#define STRDUP strdup
+/* strdup is not declared by every libc under -std=c17. */
+static char* copy_text(const char* text)
+{
+    size_t size=strlen(text)+1;
+    char* copy=malloc(size);
+    assert(copy);
+    return memcpy(copy,text,size);
+}
+#define STRDUP copy_text
 #define TEXT_CONVERSATION_HOR_PADDING 6
 #define TEXT_CONVERSATION_VERT_SPACING 3
 typedef struct { unsigned flags;int64_t obj;unsigned timestamp,duration;TigVideoBuffer* video_buffer;
