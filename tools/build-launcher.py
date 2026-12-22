@@ -25,7 +25,8 @@ def files(target="windows", build_dir=None, *, macos_arch="arm64"):
         ui = build_dir/renderer
         if not ui.is_file():
             ui = build_dir/'Release'/renderer
-        result['ArcanumModern/launcher/'+renderer] = ui.read_bytes()
+        # Go launchers 2.3.3–2.5.0 accept only this renderer path on every platform.
+        result['ArcanumModern/launcher/renaissance-launcher-ui'] = ui.read_bytes()
         result['ArcanumModern/launcher/background.png'] = (ROOT/'tools/launcher/assets/background.png').read_bytes()
         return result
 

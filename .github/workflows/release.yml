@@ -331,7 +331,9 @@ jobs:
         shell: pwsh
         run: |
           $runtime = "$env:RUNNER_TEMP/movie-runtime"
-          python -X utf8 tests/test_launcher_ui.py "$runtime/ArcanumModern/launcher/renaissance-launcher-ui.exe" --font "$runtime/modern-ui/Book.ttf" --background "$runtime/ArcanumModern/launcher/background.png"
+          $renderer = "$env:RUNNER_TEMP/renaissance-launcher-ui.exe"
+          Copy-Item -ErrorAction Stop "$runtime/ArcanumModern/launcher/renaissance-launcher-ui" $renderer
+          python -X utf8 tests/test_launcher_ui.py $renderer --font "$runtime/modern-ui/Book.ttf" --background "$runtime/ArcanumModern/launcher/background.png"
       - name: Verify launcher updates, recovery and game startup
         shell: pwsh
         run: |

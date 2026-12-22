@@ -466,7 +466,7 @@ fn restart_only_after_verified_commit() -> Result<()> {
 #[cfg(windows)]
 fn install_test_renderer(root: &Path, binary: &std::ffi::OsStr) -> Result<()> {
     for name in [
-        "ArcanumModern/launcher/renaissance-launcher-ui.exe",
+        "ArcanumModern/launcher/renaissance-launcher-ui",
         "ArcanumModern/launcher/background.png",
         "modern-ui/Book.ttf",
     ] {
@@ -524,7 +524,7 @@ fn native_restart() -> Result<()> {
     let files = {
         let mut files = files;
         install_test_renderer(&root, &binary)?;
-        for name in ["ArcanumModern/launcher/renaissance-launcher-ui.exe",
+        for name in ["ArcanumModern/launcher/renaissance-launcher-ui",
                      "ArcanumModern/launcher/background.png", "modern-ui/Book.ttf"] {
             files.push((name, fs::read(root.join(name))?));
         }

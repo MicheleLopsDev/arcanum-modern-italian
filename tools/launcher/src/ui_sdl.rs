@@ -13,11 +13,7 @@ use std::{
     time::Duration,
 };
 
-const RENDERER: &str = if cfg!(windows) {
-    "ArcanumModern/launcher/renaissance-launcher-ui.exe"
-} else {
-    "ArcanumModern/launcher/renaissance-launcher-ui"
-};
+const RENDERER: &str = "ArcanumModern/launcher/renaissance-launcher-ui";
 
 // Only the captions still drawn from C defaults, in tools/launcher-ui/main.c order.
 const CHROME_LABELS: [&str; 8] = [

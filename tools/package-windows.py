@@ -13,6 +13,7 @@ import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
+RENDERER = 'ArcanumModern/launcher/renaissance-launcher-ui'
 ASSETS = ('Book.ttf', 'Heading.ttf', 'FONT-LICENSE.txt', 'menu-background.png', 'main-menu.png', 'single-player.png',
           'death-background.png', 'inventory-actions.png', 'skill-icons.png', 'hud-atlas.png', 'top-bar.png', 'bottom-bar.png', 'play-panel.png',
           'control-icons.png', 'splash/splash1.png', 'splash/splash2.png', 'splash/splash3.png')
@@ -148,7 +149,7 @@ def cinematic_files():
 def validate_pe_dependencies(files):
     bundled = {Path(name).name.lower() for name in files if name.lower().endswith('.dll')}
     for name, data in files.items():
-        if not name.lower().endswith(('.exe', '.dll')):
+        if name != RENDERER and not name.lower().endswith(('.exe', '.dll')):
             continue
         imports = pe_imports(data)
         missing = sorted(n for n in imports if n not in SYSTEM_DLLS | bundled

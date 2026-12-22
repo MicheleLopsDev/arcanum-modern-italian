@@ -115,8 +115,9 @@ are collected by this feature.
 `tools/build-launcher.py --target windows|linux|macos --output PATH` uses Rust 1.85+
 and the shared Cargo lockfile. All three desktop packages include the
 `renaissance-launcher-ui` CMake target linked with SDL, the launcher background
-and the Book font. The renderer lives under `ArcanumModern/launcher/` and
-uses the `.exe` extension on Windows. The Rust launcher handles updates,
+and the Book font. All platforms package the renderer as
+`ArcanumModern/launcher/renaissance-launcher-ui` for compatibility with older
+updaters. Windows adds `.exe` to the temporary copy it runs. The Rust launcher handles updates,
 preferences and game startup. The SDL child process only handles presentation
 and input. Players need no separate SDL installation.
 

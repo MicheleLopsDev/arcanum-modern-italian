@@ -5,6 +5,12 @@ import hashlib, importlib.util, json, sys, zipfile
 root=Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location('packager',root/'tools/package-windows.py')
 p=importlib.util.module_from_spec(spec);spec.loader.exec_module(p)
+renderer = 'ArcanumModern/launcher/renaissance-launcher-ui'
+try:
+    p.validate_pe_dependencies({renderer: b'not a PE file'})
+    raise AssertionError('Skipped the extensionless Windows renderer')
+except ValueError:
+    pass
 try:
     p.pe_imports(b'\x7fELF'+b'\0'*100)
     raise AssertionError('Accepted a Linux executable')
@@ -16,9 +22,10 @@ with zipfile.ZipFile(archive) as z:
     full=metadata.get('includes_game_data',False)
     names=z.namelist();assert len(names)==len(set(names))
     expected={'arcanum-modern.exe','renaissance-launcher.exe','Play Arcanum Renaissance.bat'}|{'modern-ui/'+s for s in p.ASSETS}|set(p.MOVIE_LIBRARIES['windows'])
-    expected |= {'ArcanumModern/launcher/renaissance-launcher-ui.exe', 'ArcanumModern/launcher/background.png'}
+    expected |= {renderer, 'ArcanumModern/launcher/background.png'}
     expected |= {'ArcanumModern/uap/uap-helper.exe', 'ArcanumModern/uap/7z.exe', 'ArcanumModern/uap/7z.dll'}
-    p.validate_pe_dependencies({name:z.read(name) for name in names if name.lower().endswith(('.exe','.dll'))})
+    assert renderer+'.exe' not in names
+    p.validate_pe_dependencies({name:z.read(name) for name in names if name == renderer or name.lower().endswith(('.exe','.dll'))})
     for name in names:
         assert full or name in expected or name.startswith('ArcanumModern/'),name
         assert not name.startswith('/') and '..' not in Path(name).parts
