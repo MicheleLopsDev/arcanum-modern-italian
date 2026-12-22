@@ -512,7 +512,7 @@ int script_local_counter_get(int64_t obj, int index, int counter)
 
     obj_arrayfield_script_get(obj, OBJ_F_SCRIPTS_IDX, index, &scr);
 
-    return scr.num != 0 ? (scr.hdr.counters >> (8 * counter)) : 0;
+    return scr.num != 0 ? (scr.hdr.counters >> (8 * counter)) & 0xFFu : 0;
 }
 
 // 0x445020
@@ -523,8 +523,8 @@ void script_local_counter_set(int64_t obj, int index, int counter, int value)
     obj_arrayfield_script_get(obj, OBJ_F_SCRIPTS_IDX, index, &scr);
 
     if (scr.num) {
-        scr.hdr.counters &= ~(0xFF << (8 * counter));
-        scr.hdr.counters |= value << (8 * counter);
+        scr.hdr.counters &= ~(0xFFu << (8 * counter));
+        scr.hdr.counters |= (value & 0xFFu) << (8 * counter);
 
         obj_arrayfield_script_set(obj, OBJ_F_SCRIPTS_IDX, index, &scr);
     }
@@ -2524,6 +2524,7 @@ int script_execute_action(ScriptAction* action, int line, ScriptState* state)
         DateTime datetime = sub_45A7C0();
         int hours = datetime_get_hour_since_reference_date(&datetime);
         script_set_value(action->op_type[0], action->op_value[0], state, hours);
+        return NEXT;
     }
     case SAT_TOGGLE_SECTOR_BLOCKED: {
         int x = script_get_value(action->op_type[0], action->op_value[0], state);
