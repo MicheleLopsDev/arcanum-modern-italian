@@ -1020,14 +1020,55 @@ static void wrap_text(const char* input,int style,bool is_entry)
     if(is_entry) add_line("",style,false);
 }
 
-static void fold(const char* src,char* dst,size_t size)
+static void fold_search(const char* src, char* dst, size_t size, bool journal_utf8)
 {
+    /* Letters of the journal font by combining mark, for canonically equivalent
+     * decomposed text. Accents that search ignores give the bare Latin letter. */
+    static const struct {int mark;const char* letters;} latin_marks[] = {
+        {0x300,"aeiou"}, {0x301,"aceilnorsuyz"}, {0x302,"aceghijosuwy"},
+        {0x303,"aiou"}, {0x304,"aeiou"}, {0x306,"aegiou"}, {0x307,"cegz"},
+        {0x308,"aeiouy"}, {0x30A,"au"}, {0x30B,"ou"}, {0x30C,"cdelnrstz"},
+        {0x327,"cgklnrst"}, {0x328,"aeiu"}};
+    static const struct {int letter,mark,composed;} composed_letters[] = {
+        {'I',0x307,'i'}, {'n',0x303,0xF1},
+        {0x0435,0x300,0x0450}, {0x0435,0x308,0x0451}, {0x0433,0x301,0x0453},
+        {0x0456,0x308,0x0457}, {0x043A,0x301,0x045C}, {0x0438,0x300,0x045D},
+        {0x0443,0x306,0x045E}, {0x0438,0x306,0x0439}};
     if (!size) return;
-    size_t n=0;
-    while(*src && n+1<size) {
-        int c=codepoint(&src);
+    size_t remaining = journal_utf8 ? strlen(src) : 0;
+    while (*src && size > 1) {
+        // Journal matching uses Unicode text, not the glyph atlas's '?' fallback.
+        // SDL replaces malformed UTF-8 with U+FFFD rather than a question mark.
+        int c = journal_utf8 ? (int)SDL_StepUTF8(&src, &remaining) : codepoint(&src);
+        if (journal_utf8) {
+            switch (c) {
+            case 0x2018: case 0x2019: c = '\''; break;
+            case 0x201C: case 0x201D: c = '"'; break;
+            case 0x2013: case 0x2014: c = '-'; break;
+            case 0x2026: c = '.'; break;
+            }
+        }
+        // Look ahead only for combining marks in U+0300..U+037F.
+        if (journal_utf8 && remaining
+            && ((unsigned char)*src == 0xCC || (unsigned char)*src == 0xCD)) {
+            const char* next = src;
+            size_t after_mark = remaining;
+            int mark = (int)SDL_StepUTF8(&next, &after_mark), lower = c, composed = 0;
+            if (mark == 0x0340) mark = 0x0300; // Canonical grave accent.
+            if (mark == 0x0341) mark = 0x0301; // Canonical acute accent.
+            if((c>='A' && c<='Z') || (c>=0x0410 && c<=0x042F)) lower+=32;
+            else if(c==0x0406) lower=0x0456;
+            for(size_t i=0;i<sizeof(composed_letters)/sizeof(*composed_letters);i++)
+                if(composed_letters[i].mark==mark
+                    && (composed_letters[i].letter==c || composed_letters[i].letter==lower))
+                    composed=composed_letters[i].composed;
+            for(size_t i=0;i<sizeof(latin_marks)/sizeof(*latin_marks);i++)
+                if(latin_marks[i].mark==mark && lower>='a' && lower<='z'
+                    && strchr(latin_marks[i].letters,lower)) composed=lower;
+            if (composed) { c = composed; src = next; remaining = after_mark; }
+        }
         if(c>='A' && c<='Z') c+=32;
-        if(c>=0xC0 && c<=0xDF) c+=32;
+        if(c>=0xC0 && c<=0xDF && (!journal_utf8 || c!=0xD7)) c+=32;
         if(c>=0xE0 && c<=0xE5) c='a';
         if(c>=0xE8 && c<=0xEB) c='e';
         if(c>=0xEC && c<=0xEF) c='i';
@@ -1042,20 +1083,33 @@ static void fold(const char* src,char* dst,size_t size)
                 "gggghhhhiiiiiiiiiiiijjkkklllllll" // U+0120
                 "lllnnnnnn?nnoooooooorrrrrrssssss" // U+0140
                 "ssttttttuuuuuuuuuuuuwwyyyzzzzzzs"; // U+0160
-            c = latin[c - 0x0100];
+            int base = latin[c - 0x0100];
+            if (!journal_utf8 || base != '?') c = base;
         }
         if (c >= 0x0410 && c <= 0x042F) c += 32;
         else if (c >= 0x0400 && c <= 0x040F) c += 80;
         else if (c == 0x0490) c++;
-        if (c >= CYRILLIC_FIRST && c < CYRILLIC_FIRST + CYRILLIC_COUNT) {
-            if (n + 2 >= size) break;
-            dst[n++] = (char)(192 | (c >> 6));
-            dst[n++] = (char)(128 | (c & 63));
-        } else {
-            dst[n++] = c < 128 ? (char)c : '?';
+        // Inventory retains its original atlas-based search behavior.
+        if (!journal_utf8 && c >= 0x80
+            && (c < CYRILLIC_FIRST || c >= CYRILLIC_FIRST + CYRILLIC_COUNT)) c = '?';
+        if (c < 0x80) {
+            *dst++ = (char)c;
+            size--;
+        } else if (!append_utf8(&dst, &size, (Uint32)c)) {
+            break;
         }
     }
-    dst[n]=0;
+    *dst = 0;
+}
+
+static void fold_journal(const char* src, char* dst, size_t size)
+{
+    fold_search(src, dst, size, true);
+}
+
+static void fold_inventory(const char* src, char* dst, size_t size)
+{
+    fold_search(src, dst, size, false);
 }
 
 static bool quest_filter_matches(int filter,int state)
@@ -1081,7 +1135,7 @@ static void rebuild_book(void)
     char profile_title[96],profile_story[1024];
     bool personal_background=chapter==5 && background_profile_read(player_get_local_pc_obj(),profile_title,sizeof(profile_title),profile_story,sizeof(profile_story));
     if(personal_background && entry_count==0)entry_count=1;
-    fold(search,needle,sizeof(needle));
+    fold_journal(search,needle,sizeof(needle));
     for(int i=0;i<entry_count;i++) {
         int style=chapter==7?0:modern_logbook_entry(i,raw,sizeof(raw));
         current_entry=chapter==7?-1:modern_logbook_id(i);
@@ -1090,7 +1144,7 @@ static void rebuild_book(void)
         if(chapter==7)companion_journal_entry(i,utf8,sizeof(utf8));
         else from_game(raw,utf8,sizeof(utf8));
         if(personal_background)snprintf(utf8,sizeof(utf8),"%s\n%s",profile_title,profile_story);
-        fold(utf8,haystack,sizeof(haystack));
+        fold_journal(utf8,haystack,sizeof(haystack));
         if(*needle && !strstr(haystack,needle)) continue;
         if(!*utf8) continue;
         matched_count++;
@@ -4299,7 +4353,7 @@ static void verify_text_layout(void)
     char encoded[128];
     to_game(sample_text, encoded, sizeof(encoded));
     from_game(encoded, converted, sizeof(converted));
-    fold(converted, normalized, sizeof(normalized));
+    fold_journal(converted, normalized, sizeof(normalized));
     if (strcmp(converted, sample_text) || strcmp(normalized, expected)) {
         tig_debug_printf("MODERN UI TEST FAILED: encoding/search\n");
         exit(EXIT_FAILURE);

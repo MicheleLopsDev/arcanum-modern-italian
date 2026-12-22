@@ -787,7 +787,7 @@ int basic_skill_effectiveness(int64_t obj, int bs, int64_t target_obj)
             value = 5 * level + 25;
             break;
         case BASIC_SKILL_DODGE:
-            value = 5 * level;
+            value = 2 * level;
             break;
         case BASIC_SKILL_MELEE:
             value = 5 * level + 25;
