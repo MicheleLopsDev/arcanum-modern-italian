@@ -201,6 +201,8 @@ static void check_expert_combat(int64_t pc)
     if(!strncmp(mode,"medic-",6)){check_party_healer(pc,allies[0],mode);return;}
     bool realtime=!strncmp(mode,"rt-",3);
     if(realtime)mode+=3;
+    bool search_ally=!strcmp(mode,"search-ally");
+    bool search=search_ally || !strcmp(mode,"search-enemy");
     bool duel=!strcmp(mode,"duel");
     bool handoff=!strcmp(mode,"handoff");
     bool intercept=!strcmp(mode,"intercept");
@@ -211,7 +213,7 @@ static void check_expert_combat(int64_t pc)
     bool detect=!strcmp(mode,"detect");
     bool resume=!strcmp(mode,"resume");
     bool gun=takeover || detect || vanish || resume || !strcmp(mode,"gun");
-    bool ally=duel || handoff || grenade || gun || !strcmp(mode,"ally") || !strcmp(mode,"trap") || !strcmp(mode,"quest");
+    bool ally=search_ally || duel || handoff || grenade || gun || !strcmp(mode,"ally") || !strcmp(mode,"trap") || !strcmp(mode,"quest");
     bool heal=!strcmp(mode,"heal") || !strcmp(mode,"quest");
     bool hidden=!strcmp(mode,"hidden");
     bool fire=!strcmp(mode,"fire");
@@ -320,10 +322,24 @@ static void check_expert_combat(int64_t pc)
         int64_t holder=0;
         Uint64 changed_at=0;
         int remaining=0;
-        while(SDL_GetTicks()-began<3800){
+        int reverse=(object_rot(actor,victim)+4)%8;
+        while(SDL_GetTicks()-began<(search?9500:3800)){
             modern_ui_tick();tig_ping();gamelib_ping();SDL_Delay(16);
             int64_t current=obj_field_int64_get(actor,OBJ_F_LOCATION);
             if(hazard)assert(current!=hazard);
+            if(search){
+                if(!changed_at && current!=start){
+                    /* Cross behind the pursuer during its first move. It will
+                     * finish nine tiles away, beyond hearing but within sight. */
+                    int64_t behind=start;
+                    for(int i=0;i<(search_ally?7:6);i++)assert(location_in_dir(behind,reverse,&behind));
+                    sub_43E770(victim,behind,0,0);
+                    changed_at=SDL_GetTicks();
+                }
+                if(changed_at && ai_can_see(actor,victim)!=0 && ai_can_hear(actor,victim,1)!=0)crossed=true;
+                if(crossed && object_dist(actor,victim)<=1)break;
+                continue;
+            }
             if(duel){
                 if(object_hp_damage_get(actor)>0 || object_hp_damage_get(enemy)>0)break;
                 continue;
@@ -373,7 +389,8 @@ static void check_expert_combat(int64_t pc)
         printf("Expert RT %s distance %lld, hp %d, fatigue %d -> %d, elapsed %llu ms\n",mode,
             (long long)object_dist(actor,victim),object_hp_current(victim),fatigue_before,
             critter_fatigue_current(actor),(unsigned long long)(SDL_GetTicks()-began));
-        if(duel)assert(object_hp_damage_get(actor)>0 || object_hp_damage_get(enemy)>0);
+        if(search)assert(crossed && object_dist(actor,victim)<=1);
+        else if(duel)assert(object_hp_damage_get(actor)>0 || object_hp_damage_get(enemy)>0);
         else if(cast)assert(critter_fatigue_current(actor)<fatigue_before && object_hp_damage_get(victim)>0);
         else if(intercept)assert(crossed && !anim_is_current_goal_type(actor,AG_THROW_ITEM,NULL));
         else if(splash)assert(obj_handle_is_valid(gift) && item_parent(gift,&holder) && holder==actor);
