@@ -990,7 +990,9 @@ fn game_language_choice_uses_offline_local_or_verified_catalogue() -> Result<()>
         s.choose_game_language("off", false, &|| false, || true)?;
         assert_eq!(s.choice(), "off");
         assert!(s.local("es").is_ok());
-        s.choose_game_language("auto", false, &|| false, || true)?;
+        assert!(s.choose_game_language("auto", false, &|| false, || true).is_err());
+        assert_eq!(s.choice(), "off");
+        s.select("auto")?;
         assert_eq!(s.choice(), "auto");
         s.language_override = Some("es".into());
         assert!(s.choose_game_language("off", false, &|| false, || true).is_err());
@@ -1132,7 +1134,7 @@ fn game_language_label_reports_effective_fallback_not_saved_unavailable_pack() -
         page.update_picker(&store, true);
         assert!(page.picker_title.contains(effective), "{failure}: {}", page.picker_title);
         assert!(!page.picker_title.contains(&meta.name));
-        assert_eq!(page.picker_selected, if legacy { "" } else { "off" });
+        assert_eq!(page.picker_selected, if legacy { "auto" } else { "off" });
         assert_eq!(page.picker_status, format!("{requested}: Saved language unavailable"));
         assert_eq!(store.choice(), requested);
     }
@@ -1264,7 +1266,11 @@ fn active_legacy_spanish_does_not_mark_a_managed_download_as_selected() -> Resul
     };
     page.update_picker(&store, true);
     assert_eq!(page.picker_title, "Game language: Español");
-    assert!(page.picker_selected.is_empty());
+    assert_eq!(page.picker_selected, "auto");
+    let local = page.picker_choices.iter().find(|row| row.id == "auto").unwrap();
+    assert_eq!(local.title, "Spanish (existing installation)");
+    assert_eq!(local.state, "Selected");
+    assert_eq!(local.command(), "pick:local:auto");
     let mut rows = page.picker_choices.iter().filter(|row| row.id == "es");
     let row = rows.next().unwrap();
     assert!(rows.next().is_none());
@@ -1283,6 +1289,76 @@ fn active_legacy_spanish_does_not_mark_a_managed_download_as_selected() -> Resul
     assert_eq!(store.choice(), "auto");
     assert_eq!(store.active(), "legacy");
     assert!(!store.dir.join("es").exists());
+
+    // A real managed install supersedes the older overlay, even if a stale
+    // local action was previously visible. It must not be used by that action.
+    let mut store = Store::open(root.path(), &store.engine)?;
+    store.write_selected("off")?;
+    let managed = spanish(&mut store, true);
+    store.install(&managed, None)?;
+    let mut page = PackPage::default();
+    page.update_picker(&store, true);
+    assert!(!page.picker_choices.iter().any(|row| row.id == "auto"));
+    assert!(page.picker_choices.iter().any(|row| row.command() == "pick:local:es"));
+    let mut store = Store::open(root.path(), &store.engine)?;
+    assert!(store.choose_game_language("auto", false, &|| false, || true).is_err());
+    assert_eq!(store.choice(), "off");
+    Ok(())
+}
+
+#[test]
+fn game_language_returns_to_legacy_spanish_offline() -> Result<()> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let _labels = TEST_LABELS.lock().unwrap();
+    let (root, store) = fixture("en", true);
+    assert_eq!(store.active(), "legacy");
+    assert!(!store.dir.join("es").exists());
+
+    let downloads = Arc::new(AtomicUsize::new(0));
+    let app = App::new(root.path().to_owned(), Vec::new(), false);
+    app.set(|v| {
+        v.ready = true;
+        v.installed = store.engine.clone();
+        v.pack.language = "en".into();
+    });
+    let click = |command: &str| {
+        let requests = downloads.clone();
+        app.game_language_command_with_store(command, move |root, engine| {
+            let mut store = Store::open(root, engine)?;
+            // This transport never contacts the network, even if a regression
+            // attempts to download the managed pack from a local menu item.
+            store.fetch = Box::new(move |_, _, _, _| {
+                requests.fetch_add(1, Ordering::Relaxed);
+                anyhow::bail!("offline");
+            });
+            Ok(store)
+        });
+        let start = Instant::now();
+        while app.snapshot().pack.working {
+            assert!(start.elapsed() < Duration::from_secs(10), "timeout: {command}");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        app.snapshot().pack
+    };
+    assert!(click("game-language").picker_open);
+    assert!(!click("pick:local:off").picker_open);
+    let english = Store::open(root.path(), &store.engine)?;
+    assert_eq!(english.choice(), "off");
+    assert_eq!(english.active(), "");
+
+    let page = click("game-language");
+    let commands = page.picker_choices.iter().map(|row| row.command()).collect::<Vec<_>>();
+    assert!(commands.iter().any(|cmd| cmd == "pick:local:auto"));
+    assert!(commands.iter().any(|cmd| cmd == "pick:download:es"));
+    let selected = click("pick:local:auto");
+    assert!(!selected.picker_open);
+    let fresh = Store::open(root.path(), &store.engine)?;
+    assert_eq!(fresh.choice(), "auto");
+    assert_eq!(fresh.active(), "legacy");
+    assert!(!fresh.dir.join("es").exists());
+    assert_eq!(click("game-language").picker_selected, "auto");
+    assert_eq!(downloads.load(Ordering::Relaxed), 0);
     Ok(())
 }
 

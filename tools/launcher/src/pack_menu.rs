@@ -333,6 +333,7 @@ impl PackPage {
             ),
         };
         let override_active = store.language_override.is_some();
+        let local_spanish = !override_active && store.legacy_spanish_available();
         let saved_unavailable = !matches!(requested.as_str(), "auto" | "off")
             && active != requested;
         self.picker_selected = if override_active {
@@ -342,9 +343,9 @@ impl PackPage {
             // original edition (not Automatic's legacy-Spanish fallback).
             match active.as_str() {
                 "" => "off".into(),
-                // The header shows the active legacy Spanish data, but its
-                // catalogue row installs a managed pack rather than selecting
-                // what is already active. Advertise the real action there.
+                // The local Spanish choice uses the existing "auto" token,
+                // never the managed catalogue row's "es" token.
+                "legacy" if local_spanish => "auto".into(),
                 "legacy" => String::new(),
                 id => id.to_owned(),
             }
@@ -379,6 +380,18 @@ impl PackPage {
                 },
                 ..Default::default()
             });
+            if local_spanish {
+                self.picker_choices.push(LanguageChoice {
+                    id: "auto".into(),
+                    title: tr("Espagnol (installation existante)", "Spanish (existing installation)"),
+                    state: if self.picker_selected == "auto" {
+                        tr("Sélectionné", "Selected")
+                    } else {
+                        tr("Installé", "Installed")
+                    },
+                    ..Default::default()
+                });
+            }
             for option in store.options() {
                 if option.command == "import"
                     || (option.id == store.edition
@@ -434,6 +447,14 @@ impl App {
     }
 
     pub fn game_language_command(self: &Arc<Self>, command: &str) {
+        self.game_language_command_with_store(command, Store::open);
+    }
+
+    pub(super) fn game_language_command_with_store(
+        self: &Arc<Self>,
+        command: &str,
+        open_store: impl FnOnce(&Path, &str) -> Result<Store> + Send + 'static,
+    ) {
         let mut start = None;
         let choice = command.strip_prefix("pick:").and_then(|s| s.split_once(':'));
         self.set(|v| {
@@ -498,7 +519,7 @@ impl App {
         let choice = choice.map(|(kind, id)| (kind == "download", id.to_owned()));
         let opening = choice.is_none();
         std::thread::spawn(move || {
-            match Store::open(&app.root, &engine) {
+            match open_store(&app.root, &engine) {
                 Ok(mut store) => {
                     let cancelled = || app.game_language_cancelled();
                     let result = choice.map(|(download, id)| {

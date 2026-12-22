@@ -58,6 +58,7 @@ fn picker_fallback(language: &str, en: &str) -> Option<&'static str> {
     let labels = match en {
         "Selected" => ["Выбран", "Вибрано"],
         "Original edition" => ["Язык оригинала", "Мова оригіналу"],
+        "Spanish (existing installation)" => ["Испанский (прежняя установка)", "Іспанська (попередня інсталяція)"],
         "Download" => ["Скачать", "Завантажити"],
         "Installed" => ["Установлен", "Встановлено"],
         "Unavailable" => ["Недоступен", "Недоступно"],
@@ -94,6 +95,7 @@ fn spanish(en: &str) -> &str {
         "Download" => "Descargar",
         "Selected" => "Seleccionado",
         "Original edition" => "Edición original",
+        "Spanish (existing installation)" => "Español (instalación existente)",
         "Already installed" => "Ya está instalado",
         "The installed pack is invalid or incompatible. See Manage languages." => {
             "El paquete instalado no es válido o es incompatible. Consulta Gestionar idiomas."

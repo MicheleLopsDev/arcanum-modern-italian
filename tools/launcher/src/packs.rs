@@ -275,6 +275,10 @@ impl Store {
         self.write("selected", format!("{locale}\n").as_bytes())
     }
 
+    fn legacy_spanish_available(&self) -> bool {
+        self.legacy && self.local("es").is_err()
+    }
+
     // A row advertised as installed does not authorize a download if it
     // disappears before the click arrives.
     fn choose_game_language(
@@ -289,7 +293,14 @@ impl Store {
         ensure!(!cancelled(), "cancelled");
         self.checked = None;
         let mut staged = None;
-        if !matches!(locale, "auto" | "off") {
+        if locale == "auto" {
+            // In the picker, auto is only the existing Spanish installation.
+            // Revalidate the advertised local action against the newly opened store.
+            ensure!(
+                !download && self.legacy_spanish_available(),
+                "existing Spanish installation is unavailable"
+            );
+        } else if locale != "off" {
             ensure!(valid_locale(locale), "invalid locale");
             match self.local(locale) {
                 Ok(pack) => self.compatible(&pack.meta)?,

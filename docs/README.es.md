@@ -17,8 +17,8 @@ Para instalar la traducción necesitas una copia **en inglés de Arcanum 1.0.7.4
 ## Jugar en español
 
 1. Instala el UAP 2.0.2 de Renaissance en inglés con las correcciones 1.2.0 de Dergash. El UAP puede cambiar misiones de una partida en curso. El instalador hace una copia de seguridad antes de activarlo.
-2. Abre **Game language** y elige **Español · Download & select**. Si no aparece, selecciona **Manage languages… → Refresh**. Se conservan las voces originales.
-3. En **Idioma del juego**, elige **Desactivado** para volver al inglés sin borrar el paquete. También puedes elegir [francés](README.fr.md), [ruso](README.ru.md) o [ucraniano](README.uk.md).
+2. Abre **Idioma del juego** y elige **Español**. La opción **Descargar** instala y selecciona el paquete. Si no aparece, abre **Gestionar idiomas… → Actualizar lista**. Se conservan las voces originales.
+3. En **Idioma del juego**, elige **English** con la etiqueta **Edición original** para volver al inglés sin borrar el paquete. Si ya tienes la traducción antigua y no has instalado el paquete nuevo, **Español (instalación existente)** permite volver al español sin descargar nada. También puedes elegir [francés](README.fr.md), [ruso](README.ru.md) o [ucraniano](README.uk.md).
 
 La traducción original es de Clan DLAN y la adaptación V3 de L@Zar0. Los colaboradores de Renaissance la adaptaron al UAP y a las correcciones de Dergash y tradujeron el contenido nuevo. [Instalación sin conexión y recuperación](uap-es.md).
 
