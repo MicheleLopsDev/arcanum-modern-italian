@@ -413,6 +413,18 @@ static void draw_combat_mode_button(SDL_FRect content,bool turn_based)
     tactical_button(mode,1112,label,false,!tig_net_is_active() && intgame_mode_get()!=INTGAME_MODE_DIALOG);
 }
 
+static const char* tactical_log_button_text(void)
+{
+    const char* label=game_text(modern_intgame_text(1004));
+    const char* locale=SDL_getenv("ARCANUM_UI_LANGUAGE");
+    /* Only abbreviate the stock English caption in this compact control.
+     * "off" means use the installed edition, not necessarily English. */
+    if((!locale || !strcmp(locale,"off") || !strcmp(locale,"en"))
+        && !strcmp(modern_intgame_text(0),"Level") && !strcmp(label,"Log Book"))
+        return "Log";
+    return label;
+}
+
 static void draw_tactical_bottom_content(int64_t actor,bool ready,SDL_FRect content)
 {
     /* Inspection occupies only the upper part: turn controls never disappear. */
@@ -448,7 +460,7 @@ static void draw_tactical_bottom_content(int64_t actor,bool ready,SDL_FRect cont
     bool automatic=combat_companion_ai_get();char label[128];
     snprintf(label,sizeof(label),"%s%s",automatic?tr("Alliés auto","Auto allies"):tr("Alliés manuels","Manual allies"),combat_companion_ai_pending()?" *":"");
     tactical_button(ai,1109,label,automatic,!tig_net_is_active());
-    tactical_button(log,1106,game_text(modern_intgame_text(1004)),tactical_log_open,true);
+    tactical_button(log,1106,tactical_log_button_text(),tactical_log_open,true);
     snprintf(label,sizeof(label),"%s [%s]",tactical_text(TC_END),key_name(KB_END));
     tactical_button(end,1100,label,false,ready);
     if(ready)outline((SDL_FRect){end.x+2,end.y+2,end.w-4,end.h-4},GOLD);
