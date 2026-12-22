@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Saving/loading with a follower on another map must retain its identity."""
 from pathlib import Path
-import os,re,subprocess,tempfile
+import os,re,shlex,subprocess,tempfile
 source=(Path(__file__).resolve().parents[1]/'source/src/game/obj.c').read_text()
 def function(name):
     match=re.search(r'^(?:static )?\w[^\n]*\b'+name+r'\([^;\n]*\)\n\{',source,re.M)
@@ -43,14 +43,14 @@ for name in ['convert_follower_id_to_handle','convert_handle_to_id','convert_id_
 code+=r'''
 int main(void){
  ObjectID saved={OID_TYPE_PERMANENT,{.id=1234}};reference=saved;
- assert(convert_follower_id_to_handle(&reference,0)&&!memcmp(&reference,&saved,sizeof(saved)));
+ assert(convert_follower_id_to_handle(&reference,0)&&reference.type==saved.type&&reference.d.id==saved.d.id);
  assert(!obj_arrayfield_handle_get(1,1,0));
  /* Autosave again before the player joins the separated follower. */
- assert(convert_handle_to_id(&reference,0)&&!memcmp(&reference,&saved,sizeof(saved)));
+ assert(convert_handle_to_id(&reference,0)&&reference.type==saved.type&&reference.d.id==saved.d.id);
  present=true;assert(obj_arrayfield_handle_get(1,1,0)==7);
  assert(!obj_arrayfield_handle_get(1,2,0)); /* Other field behavior is unchanged. */
  assert(convert_follower_id_to_handle(&reference,0)&&reference.type==OID_TYPE_HANDLE&&reference.d.h==7);
- assert(convert_handle_to_id(&reference,0)&&!memcmp(&reference,&saved,sizeof(saved)));
+ assert(convert_handle_to_id(&reference,0)&&reference.type==saved.type&&reference.d.id==saved.d.id);
  present=false;assert(convert_id_to_handle(&reference,0)&&reference.type==OID_TYPE_NULL);
  reference=(ObjectID){OID_TYPE_HANDLE,{.h=7}};flags=OF_DESTROYED|OF_EXTINCT;
  assert(convert_handle_to_id(&reference,0)&&reference.type==OID_TYPE_PERMANENT);
@@ -61,5 +61,5 @@ int main(void){
 '''
 with tempfile.TemporaryDirectory(prefix='arcanum-follower-refs-') as directory:
     p=Path(directory);(p/'test.c').write_text(code)
-    subprocess.run([os.environ.get('CC','cc'),'-std=c17','-Wall','-Wextra','-Werror',str(p/'test.c'),'-o',str(p/'test')],check=True)
+    subprocess.run([*shlex.split(os.environ.get('CC','cc')),'-std=c17','-Wall','-Wextra','-Werror',str(p/'test.c'),'-o',str(p/'test')],check=True)
     subprocess.run([str(p/'test')],check=True)

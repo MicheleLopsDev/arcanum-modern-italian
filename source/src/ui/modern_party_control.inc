@@ -83,7 +83,10 @@ bool modern_party_select(int64_t obj)
     bool realtime=combat_realtime_active();
     if(obj && obj!=previous && !realtime && !modern_party_detached(obj) && !sub_424070(obj,3,0,0))return false;
     if(obj!=party_selected && (intgame_mode_get()==INTGAME_MODE_SKILL || intgame_mode_get()==INTGAME_MODE_SPELL || intgame_mode_get()==INTGAME_MODE_ITEM))intgame_mode_set(INTGAME_MODE_MAIN);
-    if(obj!=party_selected)dialog_speaker_set(OBJ_HANDLE_NULL);
+    if(obj!=party_selected){
+        dialog_speaker_set(OBJ_HANDLE_NULL, OBJ_HANDLE_NULL);
+        object_hover_obj_set(OBJ_HANDLE_NULL);
+    }
     party_selected=obj;
     if(!realtime && previous && previous!=obj && !modern_party_detached(previous))ai_follower_release(previous,party_selected);
     return modern_party_selected()==obj;

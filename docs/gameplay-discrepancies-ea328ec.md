@@ -14,7 +14,7 @@ The [Dodge scaling fix](https://github.com/adraenor/arcanum-modern/commit/0a76d3
 | 4 | [Speaker level in dialogue](https://github.com/adraenor/arcanum-modern/blob/ea328eceac83d271b6418f85b775f14cb0b5ca49/source/src/game/dialog.c#L1685) | CE negated the speaker’s level. At level 18, the speaker now meets the minimum in `le18` and exceeds the maximum in `le-17`. | `0x4156F4` |
 | 5 | [Follower dialogue](https://github.com/adraenor/arcanum-modern/blob/ea328eceac83d271b6418f85b775f14cb0b5ca49/source/src/game/dialog.c#L1674) | CE reversed the two follower checks. `fo 1` now requires the NPC to follow the player, while `fo 0` matches when the NPC does not follow the player. | `0x4156C3` |
 | 6 | [Payments from party funds](https://github.com/adraenor/arcanum-modern/blob/ea328eceac83d271b6418f85b775f14cb0b5ca49/source/src/game/dialog.c#L1959) | CE could ask several followers to cover the same balance. The payment loop now reduces the amount due after each follower and stops once the balance is covered. | `0x415D79` |
-| 7 | [NPC reactions](https://github.com/adraenor/arcanum-modern/blob/ea328eceac83d271b6418f85b775f14cb0b5ca49/source/src/game/reaction.c#L225) | CE read reaction modifiers from the NPC. The reaction calculation now uses the player character’s modifiers, so a reaction bonus worn by the player affects the encounter. | `0x4C0D8B` |
+| 7 | [NPC reactions](https://github.com/adraenor/arcanum-modern/blob/ea328eceac83d271b6418f85b775f14cb0b5ca49/source/src/game/reaction.c#L225) | CE applied the NPC’s equipment effects to the reaction score. This commit switched those effects to the player character. See [companion dialogue](#companion-dialogue-in-renaissance) for the Renaissance rules. | `0x4C0D8B` |
 
 ## Progression, scripts and skills
 
@@ -75,6 +75,15 @@ The [Dodge scaling fix](https://github.com/adraenor/arcanum-modern/commit/0a76d3
 | 45 | [Stack weight](https://github.com/adraenor/arcanum-modern/blob/ea328eceac83d271b6418f85b775f14cb0b5ca49/source/src/game/item.c#L385) | CE divided the quantity by four before multiplying, so small stacks could weigh nothing. The engine now multiplies unit weight by quantity first. Three units weighing 5 each contribute 3 under this rule. | `0x4613ED` |
 | 46 | [Inventory transfers](https://github.com/adraenor/arcanum-modern/blob/ea328eceac83d271b6418f85b775f14cb0b5ca49/source/src/game/item.c#L792) | CE could move an item without checking whether its owner could remove it. Transfers now enforce removal restrictions before insertion and report the reason to the affected player. | `0x461D31` |
 | 47 | [NPC food consumption](https://github.com/adraenor/arcanum-modern/blob/ea328eceac83d271b6418f85b775f14cb0b5ca49/source/src/game/item.c#L1530) | Only player characters consumed the food item after use. NPCs now consume it too, while the on-screen message remains exclusive to the player. | `0x462F53` |
+
+## Companion dialogue in Renaissance
+
+The following adaptations build on the original-game fixes in `ea328ec`. Selecting a companion lets that character speak for the party while the hero remains its leader.
+
+- **NPC reactions (7).** The [reaction calculation](../source/src/game/reaction.c) uses the speaker’s equipment effects, Beauty-based reaction modifier and race. The hero’s bonuses do not stack with the companion’s. The NPC’s race and the original exceptions for aloof and monstrous NPCs still apply. The hero retains the party’s reputation, hostility and relationship history.
+- **Dialogue and barter (4, 7).** Hovering over or examining an NPC previews the selected character’s reaction. The [dialogue](../source/src/ui/dialog_ui.c) keeps the same speaker through script continuations and trips to the barter screen. The merchant uses that character’s reaction for purchase prices and that character’s Haggle skill for purchases and sales. Selecting a companion does not change unrelated NPCs’ script checks.
+- **Party payments (3, 6).** [Dialogue payments](../source/src/game/dialog.c) draw from the hero first, then from each follower up to the amount still due. Empty purses contribute nothing. If the party cannot cover the full price, nobody pays.
+- **Recruitment (5, 41).** The [recruitment check](../source/src/game/ai.c) uses the speaker’s Master Persuasion. The hero’s Charisma still determines party capacity unless a script or the unlimited followers option waives the limit. Joining NPCs follow the hero.
 
 ## Compatibility and scope
 

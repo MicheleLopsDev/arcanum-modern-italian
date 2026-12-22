@@ -29,6 +29,7 @@
 #include "game/timeevent.h"
 #include "game/trap.h"
 #include "game/ui.h"
+#include "ui/follower_ui.h"
 
 #define FIRST_AMMUNITION_TYPE_ID 0
 #define FIRST_ARMOR_COVERAGE_TYPE_ID (FIRST_AMMUNITION_TYPE_ID + TIG_ART_AMMO_TYPE_COUNT)
@@ -894,7 +895,7 @@ int item_cost(int64_t item_obj, int64_t seller_obj, int64_t buyer_obj, bool a4)
     }
 
     worth = item_worth(item_obj);
-    if (player_is_pc_obj(seller_obj)) {
+    if (player_is_pc_obj(seller_obj) || (seller_obj && seller_obj == modern_party_selected())) {
         if (!a4) {
             if (!item_check_sell(item_obj, seller_obj, buyer_obj)) {
                 return 0;

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the production recruitment checks with the optional capacity rule."""
 from pathlib import Path
-import os,re,subprocess,tempfile
+import os,re,shlex,subprocess,tempfile
 root=Path(__file__).resolve().parents[1]/'source/src/game'
 def function(file,name):
  s=(root/file).read_text();m=re.search(r'^\w[^\n]*\b'+name+r'\([^;\n]*\)\n\{',s,re.M);assert m,name
@@ -23,7 +23,8 @@ enum { STAT_CHARISMA,STAT_ALIGNMENT,STAT_LEVEL,STAT_MAX_FOLLOWERS };
 enum { AI_FOLLOW_OK,AI_FOLLOW_ALREADY_IN_GROUP,AI_FOLLOW_DISLIKE,AI_FOLLOW_TOO_GOOD,AI_FOLLOW_TOO_BAD,AI_FOLLOW_LOW_LEVEL,AI_FOLLOW_NOT_ALLOWED,AI_FOLLOW_LIMIT_REACHED };
 typedef struct { int field_14,field_18,field_1C,field_20; } AiParams;
 static int settings,option,maximum=1,count=1,reaction=50,npc_alignment,pc_alignment,npc_level=1,pc_level=5;
-static int training,flags;
+static int training,flags,speaker,speaker_training;
+static int64_t dialog_speaker_for_npc(int64_t npc){return npc==2?speaker:0;}
 static bool network;
 static int settings_get_value(int* s,const char* key){(void)s;(void)key;return option;}
 static bool tig_net_is_active(void){return network;}
@@ -34,7 +35,7 @@ static int obj_field_int32_get(int64_t obj,int field){(void)obj;return field==OB
 static bool sub_459040(int64_t obj,int flag,int64_t* source){(void)obj;(void)flag;(void)source;return false;}
 static int64_t critter_pc_leader_get(int64_t obj){(void)obj;return 0;}
 static int64_t critter_leader_get(int64_t obj){(void)obj;return 0;}
-static int basic_skill_training_get(int64_t obj,int skill){(void)obj;(void)skill;return training;}
+static int basic_skill_training_get(int64_t obj,int skill){(void)skill;return obj==4?speaker_training:training;}
 static void ai_copy_params(int64_t obj,AiParams* p){(void)obj;*p=(AiParams){0,50,50,5};}
 static int reaction_get(int64_t npc,int64_t pc){(void)npc;(void)pc;return reaction;}
 '''+function('critter.c','critter_followers_unlimited')+function('critter.c','critter_follower_limit_reached')+function('ai.c','ai_check_follow')+r'''
@@ -51,9 +52,22 @@ int main(void){
  network=true;assert(!critter_followers_unlimited(1));assert(ai_check_follow(2,1,false)==AI_FOLLOW_LIMIT_REACHED);network=false;
  option=0;assert(count==100);assert(critter_follower_limit_reached(1));assert(ai_check_follow(2,1,false)==AI_FOLLOW_LIMIT_REACHED);
  assert(ai_check_follow(2,1,true)==AI_FOLLOW_OK);
- training=TRAINING_MASTER;assert(ai_check_follow(2,1,false)==AI_FOLLOW_OK);training=0;
+ training=TRAINING_MASTER;reaction=-1;
+ assert(ai_check_follow(2,1,false)==AI_FOLLOW_LIMIT_REACHED);
+ assert(ai_check_follow(2,1,true)==AI_FOLLOW_OK);
+ option=1;assert(ai_check_follow(2,1,false)==AI_FOLLOW_OK);
+ network=true;assert(ai_check_follow(2,1,false)==AI_FOLLOW_LIMIT_REACHED);
+ network=false;option=0;count=0;assert(ai_check_follow(2,1,false)==AI_FOLLOW_OK);
+ speaker=4;assert(ai_check_follow(2,1,false)==AI_FOLLOW_DISLIKE);
+ training=0;speaker_training=TRAINING_MASTER;
+ assert(ai_check_follow(2,1,false)==AI_FOLLOW_OK);
+ assert(ai_check_follow(5,1,false)==AI_FOLLOW_DISLIKE);
+ assert(ai_check_follow(2,3,false)==AI_FOLLOW_DISLIKE);
+ count=100;assert(ai_check_follow(2,1,false)==AI_FOLLOW_LIMIT_REACHED);
+ option=1;assert(ai_check_follow(2,1,false)==AI_FOLLOW_OK);
+ option=0;speaker=0;reaction=50;
  flags=ONF_FORCED_FOLLOWER;assert(ai_check_follow(2,1,false)==AI_FOLLOW_OK);
- puts("PASS: default/re-enabled limits, unlimited party capacity, recruitment conditions, script capacity policy, forced/master exceptions and network isolation");
+ puts("PASS: default/re-enabled limits, unlimited party capacity, recruitment conditions, script capacity policy, forced followers, Master Persuasion and network isolation");
 }
 '''
 # The script opcode must use the same capacity policy, not a second stat comparison.
@@ -62,5 +76,5 @@ assert 'critter_follower_limit_reached(objs[index])' in script
 assert 'STAT_MAX_FOLLOWERS' not in script
 with tempfile.TemporaryDirectory(prefix='arcanum-capacity-') as directory:
  p=Path(directory);(p/'test.c').write_text(code)
- subprocess.run([os.environ.get('CC','cc'),'-std=c17','-Wall','-Wextra',str(p/'test.c'),'-o',str(p/'test')],check=True)
+ subprocess.run([*shlex.split(os.environ.get('CC','cc')),'-std=c17','-Wall','-Wextra',str(p/'test.c'),'-o',str(p/'test')],check=True)
  subprocess.run([str(p/'test')],check=True)
