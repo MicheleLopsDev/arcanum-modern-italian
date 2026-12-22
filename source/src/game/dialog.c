@@ -1540,7 +1540,7 @@ bool sub_4150D0(DialogState* a1, char* a2)
             }
             object_list_destroy(&followers);
             if (value < 0) {
-                if (gold > value) {
+                if (gold > -(int64_t)value) {
                     return false;
                 }
             } else {
@@ -1671,22 +1671,22 @@ bool sub_4150D0(DialogState* a1, char* a2)
             break;
         case DIALOG_COND_FO:
             if (value == 0) {
-                if (critter_leader_get(a1->npc_obj) != a1->pc_obj) {
+                if (critter_leader_get(a1->npc_obj) == a1->pc_obj) {
                     return false;
                 }
             } else if (value == 1) {
-                if (critter_leader_get(a1->npc_obj) == a1->pc_obj) {
+                if (critter_leader_get(a1->npc_obj) != a1->pc_obj) {
                     return false;
                 }
             }
             break;
         case DIALOG_COND_LE:
             if (value < 0) {
-                if (-stat_level_get(dialog_speaker_get(a1->pc_obj), STAT_LEVEL) > -value) {
+                if (stat_level_get(dialog_speaker_get(a1->pc_obj), STAT_LEVEL) > -(int64_t)value) {
                     return false;
                 }
             } else {
-                if (-stat_level_get(dialog_speaker_get(a1->pc_obj), STAT_LEVEL) < value) {
+                if (stat_level_get(dialog_speaker_get(a1->pc_obj), STAT_LEVEL) < value) {
                     return false;
                 }
             }
@@ -1956,6 +1956,7 @@ bool sub_415BA0(DialogState* a1, char* a2, int a3)
 
                         total_gold = item_gold_get(node->obj);
                         item_gold_transfer(node->obj, a1->npc_obj, value, OBJ_HANDLE_NULL);
+                        value -= total_gold;
 
                         node = node->next;
                     }

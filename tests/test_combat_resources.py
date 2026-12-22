@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Execute production spell quotes and sound loading without mutating a game."""
 from pathlib import Path
-import os, re, subprocess, tempfile
+import os, re, shlex, subprocess, tempfile
 
 root = Path(__file__).resolve().parents[1] / 'source/src'
 def extract(path, name):
@@ -63,7 +63,12 @@ int main(void){
  assert(!modern_spell_resources(1,80,&cost));
  fatigue=-10;assert(!modern_spell_resources(1,0,&cost));
  fatigue=-9;assert(modern_spell_resources(1,0,&cost));
- fatigue=30;mastery=0;magictech_spells[0].cost=7;
+ fatigue=30;mastery=0;
+ for(int i=1;i<=8;i++){
+     magictech_spells[0].cost=i;
+     assert(modern_spell_resources(1,0,&cost)&&cost==(i+1)/2);
+ }
+ magictech_spells[0].cost=7;
  assert(modern_spell_resources(1,0,&cost)&&cost==4); /* original odd rounding */
  race=RACE_DWARF;assert(modern_spell_resources(1,0,&cost)&&cost==8);
  flags=OCF_FATIGUE_LIMITING;assert(modern_spell_resources(1,0,&cost)&&cost==4);
@@ -82,5 +87,5 @@ int main(void){
 with tempfile.TemporaryDirectory(prefix='arcanum-resources-') as directory:
     p = Path(directory)
     (p/'test.c').write_text(code)
-    subprocess.run([os.environ.get('CC','cc'), '-std=c17', '-Wall', '-Wextra', str(p/'test.c'), '-o', str(p/'test')], check=True)
+    subprocess.run([*shlex.split(os.environ.get('CC','cc')), '-std=c17', '-Wall', '-Wextra', str(p/'test.c'), '-o', str(p/'test')], check=True)
     subprocess.run([str(p/'test')], check=True)

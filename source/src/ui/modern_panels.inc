@@ -42,7 +42,7 @@ static bool inventory_match(int64_t obj)
     if(inventory_filter && inventory_filter!=category)return false;
     if(*inventory_query){
         char raw[2048],name[4096],needle[256];object_examine(obj,player_get_local_pc_obj(),raw);
-        fold(game_text(raw),name,sizeof(name));fold(inventory_query,needle,sizeof(needle));
+        fold_inventory(game_text(raw),name,sizeof(name));fold_inventory(inventory_query,needle,sizeof(needle));
         if(!strstr(name,needle))return false;
     }
     return true;

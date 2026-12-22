@@ -1072,6 +1072,10 @@ void target_list_add_obj_unless_off(TargetList* list, int64_t obj)
 {
     int idx;
 
+    if (list->cnt >= (int)SDL_arraysize(list->entries)) {
+        return;
+    }
+
     // Reject null handles.
     if (obj == OBJ_HANDLE_NULL) {
         return;
@@ -1111,6 +1115,10 @@ void target_list_add_obj_unless_destroyed(TargetList* list, int64_t obj)
 {
     int idx;
 
+    if (list->cnt >= (int)SDL_arraysize(list->entries)) {
+        return;
+    }
+
     // Reject null handles.
     if (obj == OBJ_HANDLE_NULL) {
         return;
@@ -1142,6 +1150,10 @@ void target_list_add_obj_unless_destroyed(TargetList* list, int64_t obj)
 void target_list_add_loc(TargetList* list, int64_t loc)
 {
     int idx;
+
+    if (list->cnt >= (int)SDL_arraysize(list->entries)) {
+        return;
+    }
 
     // Check if this location is already on the list.
     for (idx = 0; idx < list->cnt; idx++) {
@@ -1362,7 +1374,7 @@ void target_context_build_list(TargetContext* ctx)
             sy = -1;
             break;
         case 2:
-            sx = 0;
+            sx = -1;
             sy = -1;
             break;
         case 3:
@@ -1395,7 +1407,11 @@ void target_context_build_list(TargetContext* ctx)
         dy1 = 0;
         dx2 = 0;
         dy2 = 0;
-        for (range = 0; range < target_params->radius; range++) {
+        for (range = 0; range <= target_params->radius; range++) {
+            if (targets->cnt >= (int)SDL_arraysize(targets->entries)) {
+                break;
+            }
+
             tmp_target_ctx.target_loc = location_make(location_get_x(origin) + dx1, location_get_y(origin) + dy1);
             if (target_context_evaluate(&tmp_target_ctx)) {
                 target_list_add_loc(targets, tmp_target_ctx.target_loc);

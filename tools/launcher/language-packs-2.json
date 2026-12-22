@@ -89,6 +89,28 @@
       "repo": "ginkokun/arcanum-renaissance-ukrainian-pack",
       "asset": "arcanum-uk-1.0.4.zip",
       "sha256": "a2d93241341b18de72a8ac62187cc222819518c12627bc7e4905338f487dfb37"
+    },
+    {
+      "format": 1,
+      "locale": "it",
+      "name": "Italiano",
+      "author": "Sololuminoso (fan-made Italian translation for Arcanum Renaissance)",
+      "license": "GPL-3.0-or-later; AID descriptions under MIT (see notices/gpl3.txt, notices/credits.txt and notices/aid-mit.txt)",
+      "version": "1.0.2",
+      "minimum": "2.6.0",
+      "maximum": "2.99.99",
+      "editions": [
+        "en"
+      ],
+      "uap": "2.0.2",
+      "hotfix": "1.2.0",
+      "modules": [
+        "Arcanum"
+      ],
+      "encoding": "utf-8",
+      "repo": "MicheleLopsDev/arcanum-renaissance-italian-pack",
+      "asset": "arcanum-it-1.0.2.zip",
+      "sha256": "96d45add6eb0ff9802ac5c1089dd3e5c7ac83148096066eae463e2dd1b712df6"
     }
   ]
 }

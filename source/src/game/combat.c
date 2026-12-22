@@ -1796,12 +1796,13 @@ static void combat_dmg_impl(CombatContext* combat)
         if ((combat->flags & CF_CRITICAL) != 0) {
             int inventory_location;
             int64_t item_obj;
+            int event = (combat->flags & CF_HIT) != 0 ? SAP_CRITICAL_HIT : SAP_CRITICAL_MISS;
 
             for (inventory_location = FIRST_WEAR_INV_LOC; inventory_location <= LAST_WEAR_INV_LOC; inventory_location++) {
                 item_obj = item_wield_get(combat->target_obj, inventory_location);
                 if (item_obj != OBJ_HANDLE_NULL
                     && obj_field_int32_get(item_obj, OBJ_F_TYPE) == OBJ_TYPE_ARMOR) {
-                    object_script_execute(combat->attacker_obj, item_obj, combat->target_obj, SAP_TAKING_DAMAGE, 0);
+                    object_script_execute(combat->attacker_obj, item_obj, combat->target_obj, event, 0);
                 }
             }
         }
@@ -1938,7 +1939,7 @@ static void combat_dmg_impl(CombatContext* combat)
             int64_t shield_obj = item_wield_get(combat->target_obj, ITEM_INV_LOC_SHIELD);
             if (shield_obj != OBJ_HANDLE_NULL
                 && sub_464D20(shield_obj, ITEM_INV_LOC_SHIELD, combat->target_obj)) {
-                item_drop_nearby(weapon_obj);
+                item_drop_nearby(shield_obj);
 
                 mes_file_entry.num = 20; // "Item dropped"
                 mes_get_msg(combat_mes_file, &mes_file_entry);
@@ -2102,6 +2103,7 @@ static void combat_dmg_impl(CombatContext* combat)
                     combat->dam[DAMAGE_TYPE_FATIGUE],
                     mes_file_entry.str);
 
+                combat->dam_flags |= CDF_HAVE_DAMAGE;
                 critter_fatigue_damage_set(combat->target_obj,
                     critter_fatigue_damage_get(combat->target_obj) + combat->dam[DAMAGE_TYPE_FATIGUE]);
             }
@@ -2518,7 +2520,7 @@ void combat_heal(CombatContext* combat)
         }
         if ((combat->dam_flags & CDF_CRIPPLE_LEG) != 0
             && (critter_flags & OCF_CRIPPLED_LEGS_BOTH) != 0) {
-            critter_flags &= ~OCF_BLINDED;
+            critter_flags &= ~OCF_CRIPPLED_LEGS_BOTH;
             obj_field_int32_set(combat->target_obj, OBJ_F_CRITTER_FLAGS, critter_flags);
         }
     }
@@ -2624,7 +2626,7 @@ void combat_process_crit_hit(CombatContext* combat)
     int attacker_obj_type;
     bool npc_attacks_pc;
     CritHitType crit_hit_type;
-    int chance;
+    int chance = 0;
     CritBodyType crit_body_type;
     unsigned int critter_flags;
     int64_t helmet_obj;
@@ -2662,7 +2664,6 @@ void combat_process_crit_hit(CombatContext* combat)
         }
     } else {
         crit_hit_type = CRIT_HIT_TYPE_CRUSHING;
-        chance = 0;
     }
 
     chance = effect_adjust_crit_hit_effect(combat->attacker_obj, chance);
@@ -2703,7 +2704,7 @@ void combat_process_crit_hit(CombatContext* combat)
 
                 if (target_obj_type != OBJ_TYPE_PC
                     && (critter_flags & OCF_FATIGUE_IMMUNE) == 0
-                    && random_between(1, 100) < difficulty
+                    && random_between(1, 100) <= difficulty
                     && !critter_check_stat(combat->target_obj, STAT_CONSTITUTION, -5)) {
                     combat->dam_flags |= CDF_KNOCKOUT;
                 }
@@ -2734,8 +2735,8 @@ void combat_process_crit_hit(CombatContext* combat)
                         if (helmet_obj != OBJ_HANDLE_NULL
                             && random_between(1, 100) <= chance + 5) {
                             combat->dam_flags |= CDF_DROP_HELMET;
-                            break;
                         }
+                        break;
                     }
 
                     if (!npc_attacks_pc
@@ -4050,7 +4051,7 @@ void sort_combat_list(void)
             if (obj_field_int32_get(node->obj, OBJ_F_TYPE) != OBJ_TYPE_PC) {
                 leader_obj = critter_pc_leader_get(node->obj);
                 if (leader_obj == OBJ_HANDLE_NULL
-                    || (obj_field_int32_get(node->obj, OBJ_F_TYPE) != OBJ_TYPE_PC)) {
+                    || (obj_field_int32_get(leader_obj, OBJ_F_TYPE) != OBJ_TYPE_PC)) {
                     process = false;
                 }
             }

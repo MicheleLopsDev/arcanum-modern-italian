@@ -1708,10 +1708,7 @@ bool sub_4507D0(int64_t obj, int magictech)
     cost = magictech_spells[magictech].cost;
     if (magictech >= 0 && magictech < MT_80
         && spell_mastery_get(obj) == COLLEGE_FROM_SPELL(magictech)) {
-        cost /= 2;
-        if ((cost & 1) != 0) {
-            cost++;
-        }
+        cost = cost / 2 + (cost & 1);
     }
 
     if (magictech_cheat_mode) {
@@ -2438,6 +2435,7 @@ void magictech_component_dispel_internal(int mt_id, int64_t obj)
         if ((flags & OSF_STONED) != 0) {
             flags &= ~OSF_STONED;
             obj_field_int32_set(obj, OBJ_F_SPELL_FLAGS, flags);
+            object_flags_unset(obj, OF_STONED);
         }
         if ((flags & OSF_SUMMONED) != 0) {
             object_destroy(obj);
@@ -2919,7 +2917,7 @@ void magictech_component_trait(int64_t obj, MagicTechComponentTrait* trait, int 
                 }
             }
 
-            weapon = tig_art_critter_id_weapon_get(art_id);
+            weapon = tig_art_critter_id_weapon_get(art_id) != 0;
             anim = tig_art_id_anim_get(art_id);
             rot = tig_art_id_rotation_get(art_id);
 
@@ -4298,7 +4296,7 @@ bool sub_4551C0(int64_t a1, int64_t a2, int64_t a3)
             return false;
         }
 
-        if (lock_difficulty >= 0 && magictech_cur_run_info->parent_obj.aptitude < lock_difficulty) {
+        if (lock_difficulty >= 20 && magictech_cur_run_info->parent_obj.aptitude < lock_difficulty) {
             return false;
         }
     }
@@ -4556,6 +4554,10 @@ bool sub_455820(MagicTechRunInfo* run_info)
     }
 
     if (!sub_444020(&(run_info->parent_obj.obj), &(run_info->parent_obj.field_8))) {
+        success = false;
+    }
+
+    if (!sub_444020(&(run_info->target_obj.obj), &(run_info->target_obj.field_8))) {
         success = false;
     }
 
@@ -7141,8 +7143,7 @@ bool modern_spell_resources(int64_t actor, int spell, int* fatigue_cost)
     int check = magictech_spells[spell].cost;
     int charge = check;
     if (spell_mastery_get(actor) == COLLEGE_FROM_SPELL(spell)) {
-        charge /= 2;
-        if (charge & 1) charge++;
+        charge = charge / 2 + (charge & 1);
     }
     if (magictech_cheat_mode) check = charge = 1;
     if (stat_level_get(actor, STAT_RACE) == RACE_DWARF) { check *= 2; charge *= 2; }
