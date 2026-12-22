@@ -3,7 +3,8 @@ typedef struct JournalMark { int chapter,id; } JournalMark;
 typedef struct MapMemo { int mode,map,townmap,x,y; char text[192]; int west,south; bool precise; } MapMemo;
 static JournalMark journal_marks[128],journal_targets[64];
 static int journal_mark_count,journal_target_count,tracked_quest=-1;
-static bool journal_favorites;
+// Opening a tracked quest can temporarily bypass the saved filter.
+static bool journal_favorites, journal_favorites_default;
 static int current_entry=-1,journal_jump=-1;
 static MapMemo map_memos[64];
 static int map_memo_count,memo_edit=-1;
@@ -98,7 +99,12 @@ static int journal_mark_index(int tab,int id)
 }
 static void notebook_action(int action)
 {
-    if(action==2300){journal_favorites=!journal_favorites;dirty=true;spread=0;return;}
+    if(action==2300){
+        journal_favorites=!journal_favorites;
+        journal_favorites_default=journal_favorites;
+        save_settings();
+        dirty=true;spread=0;return;
+    }
     if(action==2301){modern_intgame_action(0);chapter=1;search[0]=0;quest_filter=0;journal_favorites=false;journal_jump=tracked_quest;dirty=true;return;}
     int index=(action-2000)/2;if(index<0 || index>=journal_target_count)return;
     JournalMark mark=journal_targets[index];

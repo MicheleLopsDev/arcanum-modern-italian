@@ -283,6 +283,11 @@ to open the on-screen keyboard.
 
 ## Preferences and saves
 
+The game remembers **Compare equipment** in the inventory, **Show notes** on
+the map and the journal’s **Favorites** filter across characters and restarts.
+Your notes and favorite entries stay separate for each character. Opening a
+tracked quest temporarily shows all quests until you reopen the journal.
+
 In **Options → Graphics**, set **Camera mode** to **Follow Camera** to keep
 your character centered or **Free** to pan manually. In turn-based combat,
 the camera follows the active character.

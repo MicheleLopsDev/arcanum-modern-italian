@@ -785,7 +785,11 @@ static bool memo_action(int action)
 {
     if(action==2199){memo_menu_open=!memo_menu_open;memo_placing=false;return true;}
     if(action==2190){memo_menu_open=false;memo_placing=!memo_placing;return true;}
-    if(action==2191){memos_visible=!memos_visible;return true;}
+    if(action==2191){
+        memos_visible=!memos_visible;
+        save_settings();
+        return true;
+    }
     if(action>=2200 && action<2200+map_memo_count){
         if(map_memo_matches(&map_memos[action-2200],&memo_map_state)){
             memo_draft=map_memos[action-2200];memo_focus(action-2200);
@@ -1381,7 +1385,11 @@ static bool panels_action(int action)
     }
     if(p==2 && action>=2400 && action<=2406){
         if(action==2400)inventory_search_focus(!inventory_searching);
-        else if(action==2406){inventory_compare=!inventory_compare;inventory_compare_scroll=0;}
+        else if(action==2406){
+            inventory_compare=!inventory_compare;
+            inventory_compare_scroll=0;
+            save_settings();
+        }
         else inventory_filter=action-2401;
         return true;
     }
