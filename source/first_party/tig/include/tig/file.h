@@ -38,7 +38,8 @@ typedef struct TigFileSource {
 
 /* By-value provenance of the current open. Zero id means no known mount. */
 TigFileSource tig_file_source(const TigFile* stream);
-/* Only ordinary marked directories qualify. Callback is terminal input access
+/* Only loose files supplied by a marked pack directory (new or overriding a
+ * DAT entry) qualify. Callback is terminal input access
  * to this private read-only stream; the caller closes it exactly once. */
 bool tig_file_check_raw_utf8_pack(TigFile* stream, bool (*check)(FILE*));
 

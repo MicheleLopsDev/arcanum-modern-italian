@@ -14,7 +14,7 @@ tig_header = (root / "source/first_party/tig/include/tig/file.h").read_text()
 
 
 def function(source, name):
-    start = re.search(rf"^\w+ {name}\([^;\n]*\)\n\{{", source, re.M).start()
+    start = re.search(rf"^(?:static )?\w+ {name}\([^;\n]*\)\n\{{", source, re.M).start()
     return source[start:source.index("\n}", start) + 2]
 
 
@@ -77,7 +77,9 @@ static bool SDL_CreateDirectory(const char* path)
 #define tig_file_ignored(path) ((void)(path), 0u)
 #define tig_database_get_entry(database, path, entry) ((void)(database), (void)(path), (void)(entry), false)
 #define tig_database_fopen_entry(database, entry, mode) ((void)(database), (void)(entry), (void)(mode), NULL)
-""" + function(tig, "tig_file_mkdir_ex_native") + "\n" + function(tig, "tig_file_open_internal_native") + r"""
+""" + "\n".join(function(tig, name) for name in (
+    "tig_file_mkdir_ex_native", "tig_file_from_marked_root", "tig_file_open_internal_native",
+)) + r"""
 
 static bool tig_file_mkdir(const char* path)
 {

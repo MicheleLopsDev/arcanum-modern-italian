@@ -7,6 +7,8 @@ import shlex
 import subprocess
 import tempfile
 
+from dialog_archive_fixture import archive_source, write_inputs
+
 root = Path(__file__).resolve().parents[1]
 src = root / 'source/src'
 game = (src / 'game/dialog.c').read_text()
@@ -45,9 +47,7 @@ code = r'''
 #define SDL_isspace(v) isspace((unsigned char)(v))
 #define SDL_strncasecmp strncasecmp
 #define SDL_strcasecmp strcasecmp
-typedef FILE TigFile;
 typedef int64_t DateTime;
-typedef struct { bool utf8_text; } TigFileSource;
 typedef struct { int dlg; int64_t pc_obj, npc_obj; char reply[1000], options[5][1000]; } DialogState;
 typedef struct { bool owns_dialog; DialogState state; } DialogUiEntry;
 static DialogUiEntry stru_66DAB8[MAX_ENTRIES];
@@ -60,7 +60,14 @@ static size_t SDL_strlcpy(char* dst,const char* src,size_t cap)
 static unsigned expansion_cuts;
 static void tig_debug_printf(const char* format,...)
 {if(!strcmp(format,"DLG Modern expansion truncated at UTF-8 limit.\n"))++expansion_cuts;}
-static bool marked=true, global_utf8=true;
+static bool global_utf8=true;
+static bool modern_ui_game_text_is_utf8(void){return global_utf8;}
+#ifdef ARCHIVE_FIXTURE
+#include "archive-io.inc"
+#else
+typedef FILE TigFile;
+typedef struct { bool utf8_text; } TigFileSource;
+static bool marked=true;
 static unsigned opens, closes, gates;
 static TigFile* opened;
 static TigFile* dialog_file_fopen(const char* path,const char* mode)
@@ -68,10 +75,10 @@ static TigFile* dialog_file_fopen(const char* path,const char* mode)
 static void dialog_file_fclose(TigFile* file){assert(file==opened);++closes;fclose(file);opened=NULL;}
 static int dialog_file_fgetc(TigFile* file){assert(file==opened);return fgetc(file);}
 static TigFileSource tig_file_source(TigFile* file){assert(file==opened);return (TigFileSource){marked};}
-static bool modern_ui_game_text_is_utf8(void){return global_utf8;}
 static bool dialog_utf8_validate_plain_file(TigFile* file){return dialog_utf8_validate_raw_file(file);}
 static bool tig_file_check_raw_utf8_pack(TigFile* file,bool(*check)(TigFile*))
 {assert(file==opened);++gates;return check(file);}
+#endif
 static const char* name_value="Юрій";
 static int64_t name_viewer;
 static unsigned name_lookups;
@@ -96,6 +103,9 @@ static void dialog_entry_free(DialogFileEntry*);
     'dialog_entry_copy','dialog_entry_free','sub_416B00','dialog_prose_append','dialog_expand_prose','dialog_publish_prose'
 ]) + r'''
 
+#ifdef ARCHIVE_FIXTURE
+#include "dialog_archive_driver.inc"
+#else
 static void repeat(FILE* out,int n,int value){while(n-- > 0)fputc(value,out);}
 static void fixture(const char* path,bool invalid)
 {
@@ -202,6 +212,7 @@ int main(int argc,char** argv)
     marked=true;fixture(argv[1],true);load(argv[1],false);assert(gates==2);unload();
     puts("PASS: confirmed same stream, full source/expansion limits, Classic UTF-8 prefix, option and slot lifetime");
 }
+#endif
 '''
 
 with tempfile.TemporaryDirectory(prefix='arcanum-dlg-two-views-') as folder:
@@ -218,3 +229,10 @@ with tempfile.TemporaryDirectory(prefix='arcanum-dlg-two-views-') as folder:
                         *flags, '-I', str(src), str(probe), '-o', str(binary)], check=True)
         subprocess.run([str(binary)], check=True)
     print('PASS: whole raw stream (invalid/NUL/oversize) and strict mount manifest probes')
+
+    (temp / 'archive-io.inc').write_text(archive_source(root, function))
+    write_inputs(temp)
+    subprocess.run([*shlex.split(os.environ.get('CC', 'cc')), '-std=c17', '-Wall', '-Wextra', '-Werror',
+                    *flags, '-DARCHIVE_FIXTURE', '-I', str(src), '-I', str(root / 'tests'),
+                    str(temp / 'test.c'), '-lz', '-o', str(temp / 'archive-test')], check=True)
+    subprocess.run([str(temp / 'archive-test')], cwd=temp, check=True)

@@ -23,6 +23,9 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /source/src/
+            /source/first_party/tig/src/database.c
+            /source/first_party/tig/include/tig/database.h
+            /source/first_party/tig/src/compat.c
             /source/first_party/tig/src/file.c
             /source/first_party/tig/src/font.c
             /source/first_party/tig/src/core.c

@@ -1801,6 +1801,16 @@ bool tig_file_close_internal(TigFile* stream)
     return success;
 }
 
+/* A loose file can win either through a DAT entry or the ordinary directory
+ * search. Trust the declaration of its actual winning mount, not the DAT or
+ * the requested spelling: per-file resolution can select a case-folded sibling. */
+static bool tig_file_from_marked_root(const TigFileRepository* repo, const char* resolved)
+{
+    if (!repo->utf8_text || repo->identity == 0) return false;
+    size_t n = strlen(repo->path);
+    return strncmp(resolved, repo->path, n) == 0 && resolved[n] == PATH_SEPARATOR;
+}
+
 // 0x530C70
 int tig_file_open_internal_native(const char* path, const char* mode, TigFile* stream)
 {
@@ -1840,7 +1850,9 @@ int tig_file_open_internal_native(const char* path, const char* mode, TigFile* s
                             stream->impl.plain_file_stream = compat_fopen(mutable_path, mode);
                             if (stream->impl.plain_file_stream != NULL) {
                                 stream->flags |= TIG_FILE_PLAIN;
-                                stream->source = (TigFileSource){ TIG_FILE_SOURCE_CHANGED_ENTRY, writeable_repo->identity, false };
+                                bool marked_read = mode[0] == 'r' && strchr(mode, '+') == NULL
+                                    && tig_file_from_marked_root(writeable_repo, mutable_path);
+                                stream->source = (TigFileSource){ TIG_FILE_SOURCE_CHANGED_ENTRY, writeable_repo->identity, marked_read };
                                 database_entry->flags &= ~TIG_DATABASE_ENTRY_0x100;
                                 database_entry->flags |= TIG_DATABASE_ENTRY_0x200;
                                 break;
@@ -1874,15 +1886,8 @@ int tig_file_open_internal_native(const char* path, const char* mode, TigFile* s
                     stream->impl.plain_file_stream = compat_fopen(mutable_path, mode);
                     if (stream->impl.plain_file_stream != NULL) {
                         stream->flags |= TIG_FILE_PLAIN;
-                        bool same_root = false;
-                        if (repo->utf8_text && repo->identity != 0) {
-                            /* Existing per-file resolution can select a differently
-                             * spelled sibling. Keep the stream, but withhold its mark. */
-                            size_t root_length = strlen(repo->path);
-                            same_root = strncmp(mutable_path, repo->path, root_length) == 0
-                                && mutable_path[root_length] == PATH_SEPARATOR;
-                        }
-                        stream->source = (TigFileSource) { TIG_FILE_SOURCE_DIRECTORY, repo->identity, same_root };
+                        stream->source = (TigFileSource){ TIG_FILE_SOURCE_DIRECTORY, repo->identity,
+                            tig_file_from_marked_root(repo, mutable_path) };
                         break;
                     }
                 }
@@ -2364,7 +2369,7 @@ TigFileSource tig_file_source(const TigFile* stream)
 bool tig_file_check_raw_utf8_pack(TigFile* stream, bool (*check)(FILE*))
 {
     return stream != NULL && check != NULL && stream->source.utf8_text
-        && stream->source.kind == TIG_FILE_SOURCE_DIRECTORY
+        && (stream->source.kind == TIG_FILE_SOURCE_DIRECTORY || stream->source.kind == TIG_FILE_SOURCE_CHANGED_ENTRY)
         && (stream->flags & (TIG_FILE_DATABASE | TIG_FILE_PLAIN)) == TIG_FILE_PLAIN
         && check(stream->impl.plain_file_stream);
 }
