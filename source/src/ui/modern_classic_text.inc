@@ -224,10 +224,15 @@ static bool classic_write(TigVideoBuffer* buffer, const TigFont* font,
     int ascent, descent, gap;
     stbtt_GetFontVMetrics(&floating_font, &ascent, &descent, &gap);
     int row = 0;
+    /* Like the bitmap font, report the laid-out text and not the whole area:
+     * speech bubbles and dialogue options size and place themselves by it. */
+    int64_t ink_left = (int64_t)rect->x + rect->width, ink_right = rect->x;
     const char* p = text;
     while (p < end && row <= rect->height - height) {
         ClassicLine line = classic_text_line(p, end, SDL_max(0, rect->width - shadow), scale);
         int64_t left = (int64_t)rect->x + ((font->flags & TIG_FONT_CENTERED) ? (rect->width - line.width - shadow) / 2 : 0);
+        ink_left = SDL_min(ink_left, left);
+        ink_right = SDL_max(ink_right, left + line.width + shadow);
         int64_t baseline = (int64_t)rect->y + row + (int)ceilf(ascent * scale);
         TigRect clip = *rect;
         clip.y = (int)((int64_t)rect->y + row);
@@ -240,6 +245,10 @@ static bool classic_write(TigVideoBuffer* buffer, const TigFont* font,
                 int code = floating_text_step(&q);
                 if (code != ' ' && code != '\t' && code != '\r' && code != 0xFEFF) {
                     ClassicGlyph* glyph = classic_cached_glyph(code, height, scale);
+                    if (glyph->w) {
+                        ink_left = SDL_min(ink_left, pen + glyph->x + offset);
+                        ink_right = SDL_max(ink_right, pen + glyph->x + glyph->w + offset);
+                    }
                     for (int y = 0; y < glyph->h; y++) {
                         for (int x = 0; x < glyph->w; x++) {
                             if (glyph->mask[y * glyph->w + x] >= 128)
@@ -264,7 +273,11 @@ static bool classic_write(TigVideoBuffer* buffer, const TigFont* font,
     }
     tig_video_buffer_unlock(buffer);
     if (dirty != NULL) {
+        ink_left = SDL_max(ink_left, rect->x);
+        ink_right = SDL_min(ink_right, (int64_t)rect->x + rect->width);
         *dirty = *rect;
+        dirty->x = (int)ink_left;
+        dirty->width = (int)SDL_max(0, ink_right - ink_left);
         dirty->height = row ? row + SDL_min(shadow, rect->height - row) : 0;
     }
     *result = TIG_OK;
@@ -272,6 +285,22 @@ static bool classic_write(TigVideoBuffer* buffer, const TigFont* font,
 }
 
 static const TigFontTextBackend classic_text_backend = { classic_measure, classic_write };
+
+/* Classic without the Modern interface, chosen at startup or left after Modern
+ * failed to start. Only UTF-8 text needs the face; legacy text never loads it. */
+static void classic_text_start(void)
+{
+    if (floating_text_encoding() != GAME_TEXT_UTF8) return;
+    if (!book_font_data) book_font_data = SDL_LoadFile("modern-ui/Book.ttf", &book_font_size);
+    if (!floating_font_ready()) {
+        SDL_Log("classic text backend: standalone face_loaded=0, bitmap font kept");
+        SDL_free(book_font_data);
+        book_font_data = NULL;
+        return;
+    }
+    tig_font_set_text_backend(&classic_text_backend);
+    SDL_Log("classic text backend: standalone face_loaded=1");
+}
 
 static void classic_text_exit(void)
 {

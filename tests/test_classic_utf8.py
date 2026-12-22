@@ -111,6 +111,7 @@ static int tig_video_buffer_data(TigVideoBuffer* b,TigVideoBufferData* d)
 static Uint32 SDL_StepUTF8(const char** s,size_t* n){(void)n;return (unsigned char)*(*s)++;}
 static char* SDL_UCS4ToUTF8(Uint32 c,char* d){*d++=(char)c;return d;}
 static const char* SDL_getenv(const char* name){(void)name;return NULL;}
+static void* SDL_LoadFile(const char* path,size_t* size){(void)path;(void)size;return NULL;}
 static void SDL_Log(const char* format,...){(void)format;}
 static const unsigned tig_color_red_mask=0xFF0000u, tig_color_green_mask=0x00FF00u;
 static const unsigned tig_color_blue_mask=0x0000FFu, tig_color_alpha_mask=0xFF000000u;
@@ -297,12 +298,175 @@ int main(void)
 }
 '''
 
-def run(work, engine, baseline):
+def function(path, signature):
+    text = path.read_text(encoding='utf-8')
+    start = text.index(signature + '\n{')
+    return text[start:text.index('\n}', start) + 2] + '\n'
+
+
+# Classic started directly (ARCANUM_LEGACY_UI) or left after Modern failed: the
+# real modern_ui_init, speech bubble and dialogue option code over the real
+# renderer. Only the Modern start itself and the game around them are stubs.
+direct_shim = shim
+for old, new in (
+    ('static void* SDL_LoadFile(const char* path,size_t* size){(void)path;(void)size;return NULL;}\n', ''),
+    ('static const char* SDL_getenv(const char* name){(void)name;return NULL;}',
+     '''static const char* encoding_name;
+static const char* SDL_getenv(const char* name)
+{
+    return strcmp(name,"ARCANUM_GAME_ENCODING")==0 ? encoding_name : NULL;
+}
+static int font_loads;
+static bool font_missing;
+static void* SDL_LoadFile(const char* path,size_t* size)
+{
+    assert(strcmp(path,"modern-ui/Book.ttf")==0);
+    font_loads++;
+    FILE* f=font_missing?NULL:fopen(FONT_PATH,"rb");
+    if(!f) return NULL;
+    assert(fseek(f,0,SEEK_END)==0);long n=ftell(f);assert(n>0);assert(fseek(f,0,SEEK_SET)==0);
+    void* data=malloc((size_t)n);assert(data && fread(data,1,(size_t)n,f)==(size_t)n);fclose(f);
+    *size=(size_t)n;return data;
+}'''),
+    ('static bool settings_loaded=true;', 'static bool settings_loaded=false;'),
+):
+    assert direct_shim.count(old) == 1
+    direct_shim = direct_shim.replace(old, new)
+
+game = root / 'source/src/game'
+screens = r'''
+static bool modern_ui_start(void){return false;}
+''' + function(ui / 'modern_ui.c', 'bool modern_ui_init(void)') + r'''
+#define OF_TEXT 1
+#define TEXT_BUBBLE_IN_USE 1
+#define TB_POS_INVALID (-1)
+#define STRDUP strdup
+#define TEXT_CONVERSATION_HOR_PADDING 6
+#define TEXT_CONVERSATION_VERT_SPACING 3
+typedef struct { unsigned flags;int64_t obj;unsigned timestamp,duration;TigVideoBuffer* video_buffer;
+    TigRect rect;int pos;char* text;int type; } TextBubble;
+typedef struct { int x,y; } TigMouseState;
+static uint32_t screen[640*200];
+static TigVideoBuffer screen_buffer={640,200,640*4,32,0,screen};
+static TextBubble bubble={.video_buffer=&screen_buffer};
+static TigRect tb_content_rect={0,0,200,200};
+static tig_color_t tb_background_color=0xFF0000FFu;
+static tig_font_handle_t tb_fonts[1];
+static unsigned gamelib_ping_time,tb_text_duration;
+static TextBubble* find_free_text_bubble(int64_t obj){(void)obj;return &bubble;}
+static void object_flags_set(int64_t obj,unsigned flags){(void)obj;(void)flags;}
+static void tb_get_rect(TextBubble* tb,TigRect* rect){*rect=tb->rect;}
+static void tb_iso_window_invalidate_rect(TigRect* rect){(void)rect;}
+static bool tc_editor,dword_5FF544,tc_active;
+static const char* tc_options[5];
+static int tc_line_height=16,tc_highlighted_idx=-1;
+static TigRect tc_content_rect,tc_iso_window_rect={0,0,640,480};
+static TigRect tc_intermediate_video_buffer_rect={0,0,640,100};
+static TigVideoBuffer* tc_scratch_video_buffer=&screen_buffer;
+static tig_font_handle_t tc_white_font,tc_yellow_font,tc_red_font;
+static int tig_mouse_get_state(TigMouseState* m){(void)m;return TIG_ERR_GENERIC;}
+static void tc_iso_window_invalidate_rect(TigRect* rect){(void)rect;}
+''' + function(game / 'tb.c', 'void tb_add(int64_t obj, int type, const char* str)') \
+    + function(game / 'tc.c', 'void tc_set_option(int index, const char* str)')
+
+direct_probe = r'''
+typedef struct { TigRect bubble;int option;uint32_t hash; } Shown;
+
+static uint32_t digest(void)
+{
+    uint32_t hash=2166136261u;
+    for(size_t i=0;i<sizeof(screen)/sizeof(*screen);i++) hash=(hash^screen[i])*16777619u;
+    return hash;
+}
+/* The reported area must hold every drawn pixel and no more than its text. */
+static void check_extent(TigRect area,TigRect reported,tig_color_t background)
+{
+    int left=INT_MAX,right=-1;
+    for(int y=area.y;y<area.y+area.height;y++) for(int x=area.x;x<area.x+area.width;x++)
+        if(screen[y*640+x]!=background) {left=SDL_min(left,x);right=SDL_max(right,x);}
+    assert(right>=0 && reported.x<=left && reported.x+reported.width>right);
+    assert(left-reported.x<=8 && reported.x+reported.width-right<=8);
+}
+static Shown show(const char* text)
+{
+    Shown shown;
+    memset(screen,0,sizeof(screen));
+    free(bubble.text);bubble.text=NULL;
+    tb_add(1,0,text);
+    check_extent(tb_content_rect,bubble.rect,tb_background_color);
+    shown.bubble=bubble.rect;
+    shown.hash=digest();
+    memset(screen,0,sizeof(screen));
+    tc_content_rect=(TigRect){320,0,0,100};
+    tc_set_option(1,text);
+    shown.option=tc_content_rect.width;
+    assert(tc_content_rect.x==(640-shown.option)/2);
+    shown.hash=shown.hash*31u+digest();
+    return shown;
+}
+static bool same(Shown a,Shown b)
+{
+    return memcmp(&a.bubble,&b.bubble,sizeof(a.bubble))==0 && a.option==b.option && a.hash==b.hash;
+}
+static void start(const char* encoding)
+{
+    classic_text_exit();
+    free(book_font_data);book_font_data=NULL;floating_font_source=NULL;floating_encoding_read=false;
+    encoding_name=encoding;font_loads=0;
+    assert(!modern_ui_init());
+}
+int main(void)
+{
+    static const char* const utf8[]={"Open the door","¿Dónde está el cañón?","Déjà vu, garçon"};
+    static const char* const legacy[]={"Open the door",("\xbf" "D\xf3nde est\xe1 el ca\xf1\xf3n?"),"D\xe9j\xe0 vu, gar\xe7on"};
+    static const char* const cyrillic[]={"Журнал","Їжак ґречно"};
+    assert(tig_font_init(NULL)==TIG_OK);
+    TigFont font={.flags=TIG_FONT_CENTERED|TIG_FONT_SHADOW,.color=0xffdddd99};
+    tig_font_create(&font,&tb_fonts[0]);
+    font.flags=TIG_FONT_SHADOW;
+    tig_font_create(&font,&tc_white_font);
+    Shown stock[3],bytes[2];
+    for(int i=0;i<3;i++) stock[i]=show(legacy[i]);
+    for(int i=0;i<2;i++) bytes[i]=show(cyrillic[i]);
+
+    /* Legacy text keeps the stock result and never loads the face. */
+    start("windows-1252");
+    assert(font_loads==0 && text_backend==NULL);
+    for(int i=0;i<3;i++) assert(same(stock[i],show(legacy[i])));
+
+    /* UTF-8 Latin draws exactly what the legacy bytes draw. */
+    start("utf-8");
+    assert(font_loads==1 && text_backend==&classic_text_backend);
+    for(int i=0;i<3;i++) assert(same(stock[i],show(utf8[i])));
+    for(int i=0;i<2;i++) {
+        Shown shown=show(cyrillic[i]);
+        assert(shown.hash!=bytes[i].hash);
+        assert(shown.bubble.x>0 && shown.bubble.width<tb_content_rect.width);
+        assert(shown.option<320);
+    }
+
+    /* Without a usable face Classic keeps the bitmap font. */
+    font_missing=true;
+    start("utf-8");
+    assert(font_loads==1 && text_backend==NULL && book_font_data==NULL);
+    for(int i=0;i<2;i++) assert(same(bytes[i],show(cyrillic[i])));
+    classic_text_exit();
+    free(bubble.text);
+    tig_font_destroy(tb_fonts[0]);tig_font_destroy(tc_white_font);
+    tig_font_exit();
+    return 0;
+}
+'''
+
+
+def run(work, engine, baseline, direct=False):
     source = '\n'.join(l for l in engine.splitlines() if not l.startswith('#include "tig/'))
     modern = '' if baseline else color_add + '\n' + encoding + '\n' + floating + '\n' + classic
-    stem = 'baseline' if baseline else 'candidate'
+    stem = 'direct' if direct else 'baseline' if baseline else 'candidate'
     test = work / (stem + '.c')
-    test.write_text('\n'.join((shim, header, source, modern, probe)), encoding='utf-8')
+    test.write_text('\n'.join(
+        (direct_shim, header, source, modern, screens, direct_probe) if direct
+        else (shim, header, source, modern, probe)), encoding='utf-8')
     exe = work / stem
     compiler = shlex.split(os.environ.get('CC', 'cc'))
     flags = shlex.split(os.environ.get('CFLAGS', ''))
@@ -316,8 +480,9 @@ with tempfile.TemporaryDirectory(prefix='arcanum-classic-text-') as name:
     (work / 'stb.c').write_text('#define STB_TRUETYPE_IMPLEMENTATION\n#include "stb_truetype.h"\n')
     candidate = run(work, (tig / 'src/font.c').read_text(), False)
     assert len(candidate.splitlines()) == 40
+    run(work, (tig / 'src/font.c').read_text(), False, direct=True)
     if opts.baseline_ref:
         baseline = subprocess.check_output(['git', 'show', opts.baseline_ref + ':source/first_party/tig/src/font.c'],
                                            cwd=root, text=True)
         assert candidate == run(work, baseline, True), 'bitmap output differs from unmodified baseline'
-    print('PASS: production TIG font routing, legacy bitmap equivalence and UTF-8 Classic rendering')
+    print('PASS: production TIG font routing, legacy bitmap equivalence, UTF-8 Classic rendering and direct Classic start')

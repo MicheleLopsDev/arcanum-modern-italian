@@ -3685,7 +3685,7 @@ static SDL_Texture* make_material(bool paper)
     return rgba_texture(256,256,pixels);
 }
 
-bool modern_ui_init(void)
+static bool modern_ui_start(void)
 {
     modern_health_reset();
     if(SDL_getenv("ARCANUM_LEGACY_UI")) return false;
@@ -3774,6 +3774,13 @@ bool modern_ui_init(void)
     tig_debug_printf("Arcanum Modern: native interface initialized.\n");
     tig_font_set_text_backend(&classic_text_backend);
     return true;
+}
+
+bool modern_ui_init(void)
+{
+    if(modern_ui_start()) return true;
+    classic_text_start();
+    return false;
 }
 
 bool modern_ui_enabled(void) {return enabled;}
