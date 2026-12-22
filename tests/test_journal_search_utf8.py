@@ -11,12 +11,13 @@ import unicodedata
 root = Path(__file__).resolve().parents[1]
 ui = root / 'source/src/ui'
 source = (ui / 'modern_ui.c').read_text(encoding='utf-8')
+panels = (ui / 'modern_panels.inc').read_text(encoding='utf-8')
 encoding = (ui / 'modern_encoding.h').read_text(encoding='utf-8').replace('#include <SDL3/SDL.h>', '')
 
 
-def function(name):
-    match = re.search(r'^static .+\b' + name + r'\([^;\n]+\n\{', source, re.M)
-    return source[match.start():source.index('\n}', match.start()) + 2]
+def function(name, contents=source):
+    match = re.search(r'^static .+\b' + name + r'\([^;\n]+\n\{', contents, re.M)
+    return contents[match.start():contents.index('\n}', match.start()) + 2]
 
 
 def between(start, end):
@@ -63,6 +64,18 @@ cases = [
     (ENTRY_ASCII, 'ñ', False), (ENTRY_ASCII, 'Ñ', False), (ENTRY_ASCII, '¿', False),
     (ENTRY_ES, '?', False), (ENTRY_ES, 'ni?o', False), (ENTRY_ASCII, '№', False),
     (ENTRY_RU, '№ 7', True), ('¿Dónde? ¡Aquí!', '¡aquí', True), ('¿Dónde? ¡Aquí!', '!aquí', False),
+    # Search matches text, even when the atlas cannot draw the character.
+    ('At the 🛠 shed?', '🛠 shed', True), ('At the 🛠 shed', '? shed', False),
+    ('At the ? shed', '🛠 shed', False), ('At the 🐺 shed', '🛠 shed', False),
+    ('Gate 中 is shut', '中 is', True), ('Gate 中 is shut', '? is', False),
+    ('Gate θ is shut', '中 is', False), ('Order ŉ today', '? today', False),
+    ('Order ŉ today', 'ŉ today', True), ('2 × 3', '÷', False),
+    # Unsupported compositions are kept as distinct code points, not '?'.
+    ('q\u0301!', 'q\u0301!', True), ('q\u0301!', 'q?!', False),
+    ('q\u0301!', 'q\u0300!', False), ('q?!', 'q\u0301!', False),
+    ('\u0301!', '?', False), ('\u0301!', '\u0301!', True),
+    # Deprecated combining accent spellings with canonical equivalents.
+    ('Le café', 'cafe\u0341', True), ('Où sommes-nous ?', 'ou\u0340', True),
     # Decomposed base letters keep the distinction their composed form has.
     (ENTRY_ES, nfd('nino'), False), (ENTRY_ES, nfd('ñino'), False),
     (nfd(ENTRY_RU), 'елка', False), (nfd(ENTRY_RU), 'иод', False),
@@ -86,17 +99,27 @@ code = r'''
 #define SDL_arraysize(a) (sizeof(a)/sizeof((a)[0]))
 typedef uint16_t Uint16;
 typedef uint32_t Uint32;
-static Uint32 SDL_StepUTF8(const char** source,void* unused)
+/* Stand-in for SDL's UTF-8 API in this SDL-free fixture. */
+static Uint32 SDL_StepUTF8(const char** source,size_t* remaining)
 {
-    (void)unused;
+    size_t available=remaining ? *remaining : strlen(*source);
+    if(!available || !**source)return 0;
     const unsigned char* p=(const unsigned char*)*source;
-    Uint32 value=*p++;
-    if(value>=0xC0) {
-        unsigned extra=value<0xE0?1:value<0xF0?2:3;
-        value&=(1u<<(6-extra))-1;
-        while(extra--) {assert((*p&0xC0)==0x80);value=(value<<6)|(*p++&0x3F);}
-    }
-    *source=(const char*)p;return value;
+    unsigned width=p[0]<0x80?1:p[0]>=0xC2 && p[0]<=0xDF?2:
+        p[0]>=0xE0 && p[0]<=0xEF?3:p[0]>=0xF0 && p[0]<=0xF4?4:0;
+    Uint32 value=0xFFFD;
+    if(width && width<=available) {
+        Uint32 scalar=width==1?p[0]:p[0]&((1u<<(7-width))-1);
+        unsigned i=1;
+        for(;i<width && (p[i]&0xC0)==0x80;i++) scalar=(scalar<<6)|(p[i]&0x3F);
+        static const Uint32 minimum[]={0,0,0x80,0x800,0x10000};
+        if(i==width && scalar>=minimum[width] && scalar<=0x10FFFF
+            && (scalar<0xD800 || scalar>0xDFFF))value=scalar;
+        else width=1;
+    } else width=1;
+    *source+=width;
+    if(remaining)*remaining-=width;
+    return value;
 }
 static char* SDL_UCS4ToUTF8(Uint32 value,char* out)
 {
@@ -137,8 +160,24 @@ static void companion_journal_entry(int i,char* s,size_t n) {(void)i;SDL_strlcpy
 ''' + function('add_line') + r'''
 static void wrap_text(const char* text,int style,bool is_entry) {(void)is_entry;add_line(text,style,false);}
 '''
-for name in ('quest_filter_matches', 'fold', 'rebuild_book'):
+for name in ('quest_filter_matches', 'fold_search', 'fold_journal', 'fold_inventory', 'rebuild_book'):
     code += '\n' + function(name)
+code += r'''
+enum {SALE_REFUSED=-1, OBJ_F_TYPE=1, OBJ_TYPE_WEAPON, OBJ_TYPE_ARMOR, OBJ_TYPE_FOOD, OBJ_TYPE_SCROLL};
+static char inventory_query[128];
+static int inventory_filter;
+static const char* inventory_name;
+static bool obj_handle_is_valid(int64_t obj) {return obj==1;}
+static int modern_inventory_sale_status(int64_t obj) {(void)obj;return 0;}
+static int obj_field_int32_get(int64_t obj,int field) {(void)obj;(void)field;return OBJ_TYPE_WEAPON;}
+static void object_examine(int64_t obj,int pc,char* text) {(void)obj;(void)pc;SDL_strlcpy(text,inventory_name,2048);}
+static const char* game_text(const char* raw)
+{
+    static char utf8[4096];from_game(raw,utf8,sizeof(utf8));return utf8;
+}
+'''
+for name in ('inventory_match', 'inventory_query_edit'):
+    code += '\n' + function(name, panels)
 code += r'''
 static bool type_text(SDL_Event* event)
 {
@@ -164,6 +203,12 @@ static bool found(int tab,const char* text,const char* query)
     assert(!dirty && line_count);
     return matched_count==1;
 }
+static bool inventory_found(const char* text,const char* query)
+{
+    inventory_query[0]=0;inventory_name=text;
+    inventory_query_edit(query,false);
+    return inventory_match(1);
+}
 typedef struct {const char* text; const char* query; bool match;} Case;
 static const Case cases[]={
 ''' + ',\n'.join('{%s,%s,%d}' % (quoted(t), quoted(q), m) for t, q, m in cases) + r'''
@@ -185,20 +230,42 @@ int main(void)
             cases[i].match?"missed":"false match",cases[i].text,cases[i].query);
     for(size_t i=0;i<SDL_arraysize(pairs);i++) {
         char composed[64],decomposed[64];
-        fold(pairs[i][0],composed,sizeof(composed));fold(pairs[i][1],decomposed,sizeof(decomposed));
+        fold_journal(pairs[i][0],composed,sizeof(composed));fold_journal(pairs[i][1],decomposed,sizeof(decomposed));
         expect(!strcmp(composed,decomposed),"canonical pair",pairs[i][0],pairs[i][1]);
     }
-    /* A mark without a composed form is neither dropped nor merged. */
-    expect(!found(0,"q\314\201","q\314\200x"),"unpaired mark","q+0301","q+0300 x");
+    /* A second combining mark is neither dropped nor merged. */
     expect(!found(0,"\303\251t\303\251","\303\251\314\201t"),"second mark","ete","e+0301+0301 t");
 
-    /* A full buffer never leaves half a letter behind. */
-    for(size_t size=1;size<12;size++) {
-        char out[12];memset(out,'x',sizeof(out));
-        fold("a\303\261\321\221\342\204\226b",out,size);
-        assert(strlen(out)<size);
-        for(const char* p=out;*p;)SDL_StepUTF8(&p,NULL);
+    /* Inventory's production path keeps the upstream rules, not journal matching. */
+    assert(inventory_found("For\303\252t","FORET"));
+    assert(inventory_found("El ni\303\261o","ni?o"));
+    assert(inventory_found("El ni\303\261o","ni\303\261o"));
+    assert(inventory_found("ni\314\203o","ni?o"));
+    assert(!inventory_found("ni\314\203o","nio"));
+    assert(inventory_found("\320\201\320\266","\321\221\320\266"));
+    assert(inventory_found("At the \360\237\233\240 shed","? shed"));
+
+    /* A full buffer never leaves half a letter behind (1, 2, 3 and 4 bytes). */
+    const char* complete="a\303\261\321\221\342\204\226\360\237\233\240b";
+    size_t width=sizeof("a\303\261\321\221\342\204\226\360\237\233\240b");
+    for(size_t size=1;size<=width;size++) {
+        char out[32];memset(out,'x',sizeof(out));
+        fold_journal(complete,out,size);
+        assert(strlen(out)<size && out[size]=='x');
+        const char* p=complete;
+        while(*p) {
+            const char* next=p;
+            assert(SDL_StepUTF8(&next,NULL)!=0xFFFD);
+            if((size_t)(next-complete)>=size)break;
+            p=next;
+        }
+        assert(strlen(out)==(size_t)(p-complete) && !strncmp(out,complete,strlen(out)));
     }
+    /* Malformed text remains distinct from literal punctuation. */
+    char invalid[16];fold_journal("x\360",invalid,sizeof(invalid));
+    assert(!strcmp(invalid,"x\357\277\275"));
+    assert(!found(0,"bad \360text","bad ?text"));
+
     /* Typing past the limit is refused whole; backspace removes whole letters. */
     SDL_Event letter={SDL_EVENT_TEXT_INPUT,{"\321\221"}};
     search[0]=0;for(int i=0;i<200;i++)type_text(&letter);
